@@ -2,8 +2,8 @@
 
 | 字段          | 值                                                                      |
 | ------------- | ----------------------------------------------------------------------- |
-| 状态          | 待领取                                                                  |
-| 领取人 / 分支 | —                                                                       |
+| 状态          | 已完成                                                                  |
+| 领取人 / 分支 | ckq184 / `claude/thesis-32-db-split-tasks`                              |
 | 优先级        | P2                                                                      |
 | 类型          | 结构重构（搬代码，不改行为）                                            |
 | 依赖          | THESIS-19、20、26、34（都改 `src/db.ts`）；池外 ISSUE-26 已合入或已取消 |
@@ -54,4 +54,13 @@
 
 ## 交付记录
 
-（待填）
+- 分支 / 工作树：`claude/thesis-32-db-split-tasks` / `.claude/worktrees/thesis-32`。提交：立项 `039b937`、交付（本提交）；基线 `e3aa7dc`，未合入 main、未推送。
+- 符号搬迁：`src/db.ts` 任务域 51 函数 + 5 通知载荷类型原样搬入 `src/db/tasks.ts`；`toUtf8String` / `toUtf8StringOrNull` 移至 `src/db/shared.ts`；`src/db.ts` 9,081 → 5,778 行，只保留 `export { ... } from './db/tasks.js'` 与 `export type { ... }` 再导出。
+- 连接与依赖：`initDatabase()` 在 `ensureTaskTableColumns(ctx)` 后调用 `bindTasksDatabase(db, { ensureChatExists, storeMessageDirect })`，`closeDatabase()` 调用 `bindTasksDatabase(null)`；任务域无反向运行时导入，`typeof import('../db.js')` 仅为类型查询并在编译时擦除。
+- 测试：新增 `tests/thesis-32-db-split-tasks.test.ts` 7 用例（51 函数/5 类型定义、db.ts 不再定义并再导出、51 个 `db[name] === tasks[name]` 恒等、生产入口不直连 `src/db/**`、`src/db/tasks.ts` 无运行时 `../db.js` 导入、入口可用）；`tests/issue26-scheduler-residue.test.ts` 源码断言按 issue 约束改读 `src/db/tasks.ts`，负向断言同时覆盖两份文件，强度未降。
+- 门禁（交付前）：`npm run verify` 6/6 全绿（381 文件 3,181 通过 / 23 跳过）；`node scripts/check-scope.mjs` 8 路径通过；`docs:check` 171 个 Markdown 通过；`git grep -n "from '\\./db/" -- src ':!src/db.ts' ':!src/db/'` 无结果。
+- 规模：8 个路径（生产 3、测试 2、文档与声明 3）；生产净 −2,878（含 bind 与再导出），测试 +209/−3。
+- 审查：规格符合性有条件通过（Critical 0 / Major 1 / Minor 6）、代码质量通过（Critical 0 / Major 0 / Minor 5）；Major 与可修 Minor 已在交付前关闭，处置见 `docs/审查记录.md` 同名小节与计划 §9/§10。
+- 已知差异：`closeDatabase()` 解绑后任务访问器抛 undefined TypeError，基线为 `connection is not open`；全仓无按错误文案分支的代码，详见计划 §9。
+- 人工冒烟（用户）：新建、手动运行、暂停、恢复一个定时任务；查看运行记录与日志；重启服务后错过的周期任务记为 missed。
+- 未实机验收。
