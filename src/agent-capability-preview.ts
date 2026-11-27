@@ -180,7 +180,6 @@ export function buildAgentCapabilityPreview(options: {
   const mcpLayers: Array<{
     source: CapabilityLayerSource;
     ids: string[];
-    available?: boolean;
   }> = [];
   if (hostContext) {
     mcpLayers.push({

@@ -289,6 +289,27 @@ describe('managed MCP runtime secret boundary', () => {
     expect(raw).not.toContain('legacy-secret');
   });
 
+  test('loads the single store for a workspace without created_by', () => {
+    seedStore();
+
+    buildVolumeMounts(
+      {
+        name: 'no-owner',
+        folder: 'no-owner',
+        added_at: '2026-07-16T00:00:00.000Z',
+        is_home: true,
+      } as any,
+      false,
+    );
+
+    const settings = JSON.parse(
+      fs.readFileSync(settingsPath('no-owner'), 'utf8'),
+    ) as { mcpServers: Record<string, Record<string, unknown>> };
+    expect(settings.mcpServers.singleStdio).toMatchObject({
+      command: 'single-stdio-mcp',
+    });
+  });
+
   test('custom policy loads only the selected bare id', () => {
     seedStore();
 

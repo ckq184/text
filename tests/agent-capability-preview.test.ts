@@ -278,6 +278,9 @@ describe('buildAgentCapabilityPreview', () => {
         }),
       ]),
     );
+    for (const entry of preview.mcp.entries) {
+      expect(['host', 'workspace', 'managed']).toContain(entry.source);
+    }
   });
 
   test('marks managed MCP available without an owner role', () => {

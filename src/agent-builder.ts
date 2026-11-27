@@ -437,9 +437,9 @@ export async function publishAgentBuilderDraft(
       if (currentDraft.state !== 'ready') {
         throw new Error('Draft is no longer publishable');
       }
-      // Capability deletion and publication share these locks. Revalidate
-      // only after both scopes are held so a Skill/MCP cannot disappear in
-      // the gap between validation and commit.
+      // Capability deletion and publication share the account capability
+      // lock. Revalidate only after it is held so a Skill/MCP cannot disappear
+      // in the gap between validation and commit.
       validateDefinitionForActor(actor, currentDraft.definition);
       const target = currentDraft.target_agent_profile_id
         ? getActiveAgentProfile(currentDraft.target_agent_profile_id)

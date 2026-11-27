@@ -37,6 +37,7 @@ vi.mock('../src/middleware/auth.ts', () => ({
 const routes = (await import('../src/routes/mcp-servers.js')).default;
 const mcpUtils = await import('../src/mcp-utils.js');
 const profilePolicy = await import('../src/agent-profile-policy.js');
+const agentBuilder = await import('../src/agent-builder.js');
 const app = new Hono().route('/api/mcp-servers', routes);
 
 const fixedDir = path.join(root, 'mcp-servers');
@@ -103,6 +104,24 @@ describe('THESIS-37 MCP single scope storage', () => {
     });
   });
 
+  test('drops removed memberAccess fields instead of echoing them back', async () => {
+    writeStore({
+      legacy: { enabled: true, command: 'legacy', memberAccess: 'shared' },
+    });
+
+    expect(mcpUtils.loadMcpServers()).toEqual({
+      legacy: { command: 'legacy' },
+    });
+    expect(readStoredDefinitions().legacy).not.toHaveProperty('memberAccess');
+
+    const list = await app.request('/api/mcp-servers');
+    const listBody = await list.json();
+    expect(listBody).toEqual({
+      servers: [expect.objectContaining({ id: 'legacy', command: 'legacy' })],
+    });
+    expect(JSON.stringify(listBody)).not.toContain('memberAccess');
+  });
+
   test('resolves bare custom ids and reports legacy prefixed ids as missing', () => {
     writeStore({
       fixed: { enabled: true, command: 'fixed-mcp' },
@@ -142,6 +161,18 @@ describe('THESIS-37 MCP single scope storage', () => {
     });
     expect(legacy).not.toHaveProperty('restricted_system_mcp');
   });
+
+  test('builder capability catalog exposes bare references without scope', () => {
+    writeStore({ github: { enabled: true, command: 'github-mcp' } });
+    const catalog = agentBuilder.getAgentCapabilityCatalogForBuilder({
+      user: { id: 'owner', role: 'admin', status: 'active' },
+      sourceGroup: 'home',
+      sourceChatJid: 'web:home',
+    });
+    expect(catalog.mcp).toEqual([{ reference: 'github' }]);
+    expect(JSON.stringify(catalog.mcp)).not.toContain('system:');
+    expect(JSON.stringify(catalog.mcp)).not.toContain('user:');
+  });
 });
 
 describe('THESIS-37 MCP single scope routes', () => {
@@ -180,6 +211,12 @@ describe('THESIS-37 MCP single scope routes', () => {
     expect(readStoredDefinitions().single).toMatchObject({
       command: 'single-mcp',
     });
+    const createdSecrets = JSON.parse(
+      fs.readFileSync(path.join(fixedDir, 'secrets.json'), 'utf8'),
+    ).servers;
+    expect(createdSecrets.single).toEqual({
+      env: { SINGLE_TOKEN: 'single-secret' },
+    });
 
     const duplicate = await app.request('/api/mcp-servers', {
       method: 'POST',
@@ -193,6 +230,16 @@ describe('THESIS-37 MCP single scope routes', () => {
     const listBody = await list.json();
     expect(listBody.servers).toHaveLength(1);
     expect(listBody.servers[0]).toMatchObject({ id: 'single' });
+    for (const removed of [
+      'source',
+      'sourceKey',
+      'readonly',
+      'memberAccess',
+      'runtimeAvailable',
+      'unavailableReason',
+    ]) {
+      expect(listBody.servers[0]).not.toHaveProperty(removed);
+    }
     expect(JSON.stringify(listBody)).not.toContain('single-secret');
 
     const detail = await app.request('/api/mcp-servers/single?source=system');
@@ -216,6 +263,26 @@ describe('THESIS-37 MCP single scope routes', () => {
     });
     expect(remove.status).toBe(200);
     expect(readStoredDefinitions()).toEqual({});
+    expect(
+      JSON.parse(fs.readFileSync(path.join(fixedDir, 'secrets.json'), 'utf8'))
+        .servers,
+    ).toEqual({});
+  });
+
+  test('returns 404 for unknown ids on detail, update and delete', async () => {
+    for (const method of ['GET', 'PATCH', 'DELETE']) {
+      const response = await app.request('/api/mcp-servers/absent', {
+        method,
+        ...(method === 'GET'
+          ? {}
+          : {
+              headers: jsonHeaders,
+              body: JSON.stringify({ description: 'x' }),
+            }),
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: 'Server not found' });
+    }
   });
 
   test('rejects removed scope and memberAccess request fields instead of silently rewriting', async () => {

@@ -380,7 +380,7 @@ MCP：
 - `GET|PATCH|DELETE /api/mcp-servers/:id`：按 `id` 操作，`?source=` 不再使用。
 - `POST /api/mcp-servers/sync-host`：管理员把宿主机 `~/.claude` MCP 作为独立
   副本导入该单一列表；重复导入跳过同名项，不覆盖已有定义。
-- 请求体中的 `scope`、`memberAccess` 已删除；携带时返回 400。
+- POST/PATCH 请求体中的 `scope`、`memberAccess` 已删除；携带时返回 400。
 - Agent 档案的 `runtime_policy.mcp.ids` 只接受裸 id；带 `system:` / `user:`
   前缀的旧引用按缺失能力报错，需要在档案里重新选择（不做前缀剥离）。
 

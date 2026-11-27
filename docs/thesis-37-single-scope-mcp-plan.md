@@ -156,10 +156,18 @@ export function resolveMcpPolicy(
 - 带前缀的旧档案引用会让 Agent 配置校验失败，用户需在档案里重新选择；本机档案无此情况。
 - 回滚：`git revert <提交号>`。
 - 并行：THESIS-36 与本包共享 `agent-profile-policy`、`agent-builder`、`agent-capability-preview`、`container-runner` 四个文件的不同区域（Skills vs MCP），后合入方按本 plan 的单一作用域语义合并；`capability-lock.ts` 两者都改锁键，THESIS-36 若先合入，本包保留单一 `ACCOUNT_CAPABILITY_LOCK_KEY`。
+- 前向风险：MCP 写操作现在只要求登录，不区分角色（单账号恒为管理员）。若将来恢复多账号，需要重新加管理员门禁；已登记到 `docs/ACL-MATRIX.md` §1.4。
 
 ## 10. 执行偏差与审查处置
 
-（交付时填）
+- Red：新增契约测试首次运行 6/6 失败（`loadMcpServers`/`resolveMcpPolicy` 未实现，路由仍双作用域）；实现后通过。
+- 测试文件：未采用 plan §4 的 `routes-mcp-server-isolation.test.ts → routes-mcp-servers.test.ts` 重命名，而是删除 389 行多用户文件，把宿主导入、引用保护等保留用例并入 `tests/thesis-37-single-scope-mcp.test.ts`；新增契约与回归用例 10 条。
+- 行数：生产 +607/−1263（净 −656）、测试 +599/−841（净 −242）；测试净减低于 plan 预计 −700，因新增单作用域、运行时、Builder 与多键锁用例。
+- 额外加固：读取时剥离并回写存量 `memberAccess`（同旧 env/headers 迁移路径）；summary 先展开定义再显式写入 `id`；补 GET 列表被删字段断言、未知 id 404、DELETE 清理 secrets、preview 来源集合、无 `created_by` 工作区加载、多键锁顺序用例。
+- 规模：实现触及 36 个文件、总 38 个路径，超过 AGENTS.md §3 约 30 文件阈值；按 plan §8 单包交付，待用户追认。
+- 审查（2026-11-27，两个独立代理）：
+  - 规格：有条件通过（Critical 0 / Major 1 / Minor 6）。Major 为 `docs/ACL-MATRIX.md` 残留按用户 MCP、`system` 作用域与 `memberAccess` 表述，已修；Minor 的 GET 列表字段断言、preview 来源集合、无 `created_by` 用例、CLAUDE §8 文案与测试重命名偏差已处置；规模追认待用户。
+  - 质量：有条件通过（Critical 0 / Major 2 / Minor 6）。Major M1 存量 `memberAccess` 回显、M2 审查期间工作树未提交导致门禁证据失配，分别由本处置提交的剥离逻辑与重跑门禁处置；Minor 的 `id` 覆盖、死类型字段、未用变量、陈旧注释、ACL/CLAUDE 文案、测试收窄已修；前向角色门禁风险登记于 ACL §1.4 与 §9。
 
 ## 11. 审查
 

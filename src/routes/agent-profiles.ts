@@ -168,7 +168,6 @@ agentProfileRoutes.post(
   '/:id/effective-capabilities',
   authMiddleware,
   async (c) => {
-    const user = c.get('user') as AuthUser;
     const id = c.req.param('id');
     const existing = getActiveAgentProfile(id);
     if (!existing) return c.json({ error: '智能体配置不存在' }, 404);

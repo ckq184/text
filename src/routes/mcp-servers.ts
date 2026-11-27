@@ -223,8 +223,8 @@ function toMcpServerSummary(
   const hasEnvSecrets = Object.keys(secrets?.env ?? {}).length > 0;
   const hasHeaderSecrets = Object.keys(secrets?.headers ?? {}).length > 0;
   return {
-    id,
     ...entry,
+    id,
     envKeys: Object.keys(secrets?.env ?? {}),
     headerKeys: Object.keys(secrets?.headers ?? {}),
     hasEnvSecrets,

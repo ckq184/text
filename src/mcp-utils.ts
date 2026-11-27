@@ -300,8 +300,19 @@ export function readStoredMcpServers(): {
   let requiresMigration = false;
   for (const [id, raw] of Object.entries(rawServers)) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const { env: legacyEnv, headers: legacyHeaders, ...definition } = raw;
-    if (legacyEnv !== undefined || legacyHeaders !== undefined) {
+    const {
+      env: legacyEnv,
+      headers: legacyHeaders,
+      memberAccess: legacyMemberAccess,
+      ...definition
+    } = raw;
+    if (
+      legacyEnv !== undefined ||
+      legacyHeaders !== undefined ||
+      legacyMemberAccess !== undefined
+    ) {
+      // Removed single-scope field: strip it instead of echoing it back from a
+      // hand-copied legacy file.
       requiresMigration = true;
     }
     definitions.servers[id] =
