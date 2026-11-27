@@ -96,7 +96,7 @@ export function setImCallbacksHost(host: ImCallbacksHost): void {
 
 export function getImCallbacksHost(): ImCallbacksHost {
   if (!imCallbacksHost) {
-    throw new Error('ImCallbacksHost is not configured');
+    throw new Error('ImCallbacksHost 未配置：请在 src/index.ts 启动前注入');
   }
   return imCallbacksHost;
 }

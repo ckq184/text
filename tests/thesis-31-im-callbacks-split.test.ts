@@ -66,9 +66,10 @@ const ALL_STATE = Object.values(MODULE_STATE).flat();
 
 /** 剥离块注释与行注释，避免注释里的伪声明满足结构断言。 */
 function stripComments(source: string): string {
+  // 先剥行注释：index.ts 的行注释里有 `ipc/*`，若先剥块注释会误吞后续 13k 字符。
   return source
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+    .replace(/(^|[^:])\/\/.*$/gm, '$1')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 function definesFunction(source: string, name: string): boolean {
@@ -164,10 +165,24 @@ describe('THESIS-31 IM 连接回调拆分边界', () => {
   });
 
   test('宿主动作经 setImCallbacksHost 注入', () => {
-    expect(index).toMatch(
-      /setImCallbacksHost\(\{[\s\S]*?unbindImGroup,[\s\S]*?removeImGroupRecord,[\s\S]*?\}\);/,
-    );
-    expect(index).toMatch(
+    const start = index.indexOf('setImCallbacksHost({');
+    const end = index.indexOf('\n});', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const wiring = index.slice(start, end);
+    for (const member of [
+      'removeImGroupRecord,',
+      'markThreadMapWorkspace,',
+      'processAgentConversation,',
+      'activeAgentAdmissionHooks,',
+      'emptyCursor: EMPTY_CURSOR,',
+      'dispatchImCommand:',
+      'ensureFeishuSyncScheduler,',
+      'unbindImGroup,',
+    ]) {
+      expect(wiring, `接线缺少 ${member}`).toContain(member);
+    }
+    expect(wiring).toMatch(
       /dispatchImCommand:\s*\([^)]*\)\s*=>\s*handleCommand\(imCommandRuntime,/,
     );
     const host = read('src/im-callbacks/host.ts');
@@ -230,9 +245,9 @@ describe('THESIS-31 IM 连接回调拆分边界', () => {
     ];
     for (const site of resetSites) {
       expect(site).not.toBe('');
-      expect(site.match(/clearImHealthCheckFailureCount\(jid\)/g)).toHaveLength(
-        1,
-      );
+      expect(
+        site.match(/clearImHealthCheckFailureCount\(jid\)/g) ?? [],
+      ).toHaveLength(1);
     }
   });
 

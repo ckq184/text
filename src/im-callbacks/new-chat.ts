@@ -38,8 +38,8 @@ export function buildOnNewChat(
   accountId?: string,
   getOwnerOpenId?: () => string | undefined,
 ): (chatJid: string, chatName: string) => void {
-  const { isAdminHostOnlyPolicyActive, registerGroup } = getImCallbacksHost();
   return (chatJid, chatName) => {
+    const { isAdminHostOnlyPolicyActive, registerGroup } = getImCallbacksHost();
     const existing = getRegisteredGroups()[chatJid];
     if (existing) {
       // IM channel may now have the real group name.

@@ -9345,8 +9345,6 @@ async function main(): Promise<void> {
   > | null = null;
   let unsubscribeChannelReadyRecovery: (() => void) | null = null;
 
-  // --- Channel reload helpers (hot-reload on config save) ---
-
   // Graceful shutdown handlers
   let shutdownInProgress = false;
   const shutdown = async (signal: string) => {

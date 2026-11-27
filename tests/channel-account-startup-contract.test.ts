@@ -13,13 +13,15 @@ const accountRuntimeSource = fs.readFileSync(
 
 describe('channel account startup contract', () => {
   test('startup connects only first-class accounts without legacy config projection', () => {
-    expect(indexSource).not.toMatch(/\bconnectUserIMChannels\b/);
-
-    expect(indexSource).not.toContain('ensureLegacyDefaultChannelAccount(');
-    expect(indexSource).not.toContain('migrateSystemIMToPerUser');
-    expect(indexSource).not.toContain('getUserFeishuConfig');
-    expect(indexSource).not.toContain('getUserQQConfig');
-    expect(indexSource).not.toContain('getUserWeChatConfig');
+    // THESIS-31：连接装配已搬到 im-callbacks/channel-accounts.ts，负断言同步扩展。
+    for (const source of [indexSource, accountRuntimeSource]) {
+      expect(source).not.toMatch(/\bconnectUserIMChannels\b/);
+      expect(source).not.toContain('ensureLegacyDefaultChannelAccount(');
+      expect(source).not.toContain('migrateSystemIMToPerUser');
+      expect(source).not.toContain('getUserFeishuConfig');
+      expect(source).not.toContain('getUserQQConfig');
+      expect(source).not.toContain('getUserWeChatConfig');
+    }
     expect(indexSource).toContain(
       'listEnabledChannelAccounts().map((account) =>',
     );
