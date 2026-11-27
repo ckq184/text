@@ -40,7 +40,7 @@
 | [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否                 | 待领取 |
 | [THESIS-34](THESIS-34-drop-ownership-checks.md)    | 去数据归属：检查与过滤                       | P2、P10    | P1     | 19、20                       | −1,000~1,400 / −4,000 | 否                 | 已完成 |
 | [THESIS-35](THESIS-35-drop-per-user-runtime.md)    | 运行时结构去用户维度                         | P2         | P2     | 19、20、22、34               | −450 / −500           | 否                 | 已完成 |
-| [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否                 | 进行中 |
+| [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否                 | 已完成 |
 | [THESIS-37](THESIS-37-single-scope-mcp.md)         | MCP 单一作用域                               | P2、P8、P9 | P2     | 19、20                       | −500 / −700           | 否                 | 待领取 |
 
 合计：生产代码约 −7.5k 至 −9.5k 行，测试约 −7k 至 −9k 行；`src/index.ts` 由 15,036 行降到约 10k，`src/db.ts` 变为再导出入口加按领域的模块。

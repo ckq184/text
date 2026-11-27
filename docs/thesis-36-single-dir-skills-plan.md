@@ -145,15 +145,16 @@ function getSkillsManifestPath(): string {
 
 ## 9. 执行偏差与审查处置
 
-- **D2 扩为账户锁键统一（v1.1）**：只把 Skills 的锁键换成 `'account'` 会让 `agent-profiles`/`mcp-servers`/`agent-builder` 继续用 `user:{id}`，两类能力变更不再与 Agent 策略写入互斥。实现同步改了 5 个调用点；与已完成 THESIS-35 的同名改动一致，合并时取同值。`userCapabilityLockKey` 暂留（仅测试可达），由 THESIS-35 删除。
+- **D2 扩为账户锁键统一（v1.1，变基后由 THESIS-35 承接）**：只把 Skills 的锁键换成 `'account'` 会让 `agent-profiles`/`mcp-servers`/`agent-builder` 继续用 `user:{id}`，两类能力变更不再与 Agent 策略写入互斥。v1.1 曾同步改 5 个调用点；THESIS-35 先合入 main 后，这些改动由 35 提供，本包变基后只保留 Skills 侧使用（测试断言 5 个消费方共用账户键，防回退）。
 - **批量/单条删除边界**：`DELETE /api/skills/user-all` 只删除根级有 `SKILL.md`/`SKILL.md.disabled` 的真实 Skill 目录；单条删除也要求根级定义，旧 `data/skills/{userId}/` 这类目录返回 404 并保留。原实现会把固定根下所有非隐藏目录都搬走。
-- **隐藏事务目录**：`scanSkillDirectory` 跳过 `.` 开头条目；重装备份从 `<dir>.reinstall-bak` 改为隐藏且唯一的 `.reinstall-bak-{id}-{pid}-{ts}`，失败残留不会被扫描成 "ghost Skill" 或挂载进容器。
-- **测试补强**：新增详情、`POST /install`、单条删除旧目录、隐藏 ghost、IPC install 无 owner 用例；`tests/thesis-36-single-dir-skills.test.ts` 共 9 条。
-- **行数口径**：生产 `src/` 净 −72（`+166 / −238`，10 文件），低于 issue 估算 −150~200。原因是 issue 计数基于 `607d1b6`，而基线 `234ad7f` 上 `src/routes/skills.ts` 的 `userId` 已只剩 50 处（THESIS-26 等已收掉一部分）；本包按实际需要删除，未为凑数扩大范围。
-- **IPC 行为变化**：`install_skill`/`uninstall_skill` 不再要求来源工作区有 `created_by`，也不再写 "No user associated with this group" 失败结果；新增无 owner 用例。
+- **导入替换边界**：`installSkillDirectoriesTransactionally` 的 `replace` 只覆盖真实 Skill 目录；包/ZIP 顶层目录名撞上旧账号目录时返回 409，不再整棵删除。
+- **隐藏事务目录**：`scanSkillDirectory` 跳过 `.` 开头条目；重装备份从 `<dir>.reinstall-bak` 改为隐藏且唯一的 `.reinstall-bak-{id}-{pid}-{ts}`，失败残留不会被扫描成 "ghost Skill" 或挂载进容器。该过滤对四层扫描共用，但合法 Skill id 不含 `.`，实际只影响事务残留。
+- **测试补强**：新增详情、`POST /install`、单条删除旧目录、导入 replace 冲突、隐藏 ghost、IPC install/uninstall、ownerless 挂载、账户锁接线用例；`tests/thesis-36-single-dir-skills.test.ts` 共 12 条。
+- **行数口径**：变基后生产 `src/` `+207 / −227`，净 **−20**（9 文件；`skills.ts` 净 +12 主要来自删除/导入边界守卫与注释，`skill-registry-ops` −28、`container-runner` −17、`skill-import-service` +15、其余 −2）。低于 issue 估算 −150~200：issue 计数基于 `607d1b6`，而基线 `340520b` 上大部分 userId 已由 THESIS-26/35 收掉（`skills.ts` 仅剩 50 处）；本包按实际需要删除并补边界守卫，未为凑数扩大范围。
+- **IPC 行为变化**：`install_skill`/`uninstall_skill` 不再要求来源工作区有 `created_by`，也不再写 "No user associated with this group" 失败结果；install/uninstall 异常都写 `success:false` 结果文件；新增无 owner 用例。
 - **变基（v1.2）**：THESIS-35 合入 main（`340520b`）后，本分支 rebase 到该提交并解决 4 处冲突：`.gatescope.json`（取本任务声明、base 改 `340520b`）、`docs/issues4/README.md`（保留 35 已完成 + 36 进行中）、`src/routes/skills.ts`（取本包去 userId 的实现）、`agent-builder`/`agent-profiles`/`mcp-servers`（锁键改动已由 35 提供，取主线版本）。`capability-lock.ts` 的账户键与上述三处锁消费方因此不再出现在本包 diff。
-- **审查处置**：规格审查 Critical 0 / Major 1 / Minor 4（Major 为审查期间工作树未提交，已固化为 `8335eb7`；Minor 的单条删除守卫、install 用例、重装备份、CLAUDE 目录层级均已修）；质量审查 Critical 0 / Major 0 / Minor 3（幽灵备份目录、IPC install 用例、`userCapabilityLockKey` 暂留均已处置或登记）。详见 `docs/审查记录.md` 末尾 THESIS-36 一节。
+- **审查处置**：规格审查 Critical 0 / Major 1 / Minor 4（Major 为审查期间工作树未提交，已固化为 `8335eb7`；Minor 的单条删除守卫、install 用例、重装备份、CLAUDE 目录层级均已修）；质量审查 Critical 0 / Major 0 / Minor 3（幽灵备份目录、IPC install 用例、`userCapabilityLockKey` 暂留均已处置或登记）；窄范围复核追加的导入 replace 冲突、IPC uninstall 异常结果、ownerless 挂载用例、锁接线断言均已修，共享扫描器口径与行数偏差在本节登记。详见 `docs/审查记录.md` 末尾 THESIS-36 一节。
 
 ## 10. 审查
 
-两轮独立会话审查（规格符合性 / 代码质量），输入限本 plan、`git diff 234ad7f..HEAD` 与门禁输出；结论追加到 `docs/审查记录.md`。
+两轮独立会话审查（规格符合性 / 代码质量），输入限本 plan、`git diff 340520b..HEAD` 与门禁输出；结论追加到 `docs/审查记录.md`。变基前另做过两次窄范围复核，发现并入 §9。

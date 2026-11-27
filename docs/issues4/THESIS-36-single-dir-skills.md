@@ -2,7 +2,7 @@
 
 | 字段          | 值                                                                                                                                                                                                                                      |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 状态          | 进行中                                                                                                                                                                                                                                  |
+| 状态          | 已完成                                                                                                                                                                                                                                  |
 | 领取人 / 分支 | ZCode 会话 / `claude/thesis-36-single-dir-skills`（worktree `.claude/worktrees/thesis-36`）                                                                                                                                             |
 | 优先级        | P2                                                                                                                                                                                                                                      |
 | 类型          | 裁减（按用户存储）                                                                                                                                                                                                                      |
@@ -53,4 +53,17 @@
 
 ## 交付记录
 
-（待填）
+**状态：已完成。** 立项 `02d274e`，实现 `8e60391`，自检 `ec80ffd`，审查处置 `8335eb7`，变基/复核 `9073f73`，交付见本节所在提交。原开工基线 `234ad7f`；THESIS-35 合入 main 后按“后合入方先 rebase”变基到 `340520b`，解决 4 处冲突（`.gatescope.json`、README、`src/routes/skills.ts`，以及三处锁键文件取主线版本），账户锁键由 THESIS-35 提供。分支未推送、未合入 main。
+
+- **改动范围**：`data/skills/` 固定目录与 `.skills-manifest.json`；`data/config/user-cli/feishu-cli/` 固定目录；派生缓存改 `data/agent-profile-runtime/{profileId}/v{N}/skills`；skills 路由与 IPC 去 userId/owner 查找（install/uninstall 无 owner 仍可用）；agent-policy/builder/preview/context-resolver/container-runner 的 Skills 路径与挂载去 owner 段；删除/批量删除/导入 replace 只作用于真实 Skill 目录，旧账号目录保留；重装备份隐藏化，扫描器跳过隐藏事务目录。同步 `CLAUDE.md` §7、`docs/ACL-MATRIX.md` 与既有测试夹具，新增 `tests/thesis-36-single-dir-skills.test.ts` 12 条。
+- **验收 1**：`npm run verify` 六步全绿（378 文件，3162 通过 / 23 跳过，36.0s）；`node scripts/check-scope.mjs` 23 个路径通过（全在 `.gatescope.json` allow）；`docs:check` 166 个 Markdown 通过。
+- **验收 2（人工冒烟，用户）**：能力 → Skills 安装一个 Skill，给某个 Agent 选上并对话调用；容器模式与宿主机模式各一次。本机 `data/skills/`、`data/config/user-cli/`、`data/agent-profile-runtime/` 在开工前均不存在，无旧目录兼容影响。
+- **验收 3（行数口径）**：`git diff 340520b..HEAD` 生产 `src/` `+207 / −227`，净 **−20**；测试 `+457 / −30`。低于 issue 估算 −150~200：issue 基于 `607d1b6`，基线 `340520b` 上大部分 userId 已由 THESIS-26/35 收掉；本包按实际需要删除并补边界守卫，未为凑数扩范围。
+- **四门禁证据**：
+  - ① 测试：`npm run verify` 第 4 步 `npx vitest run` → 378 文件，3162 通过 / 23 跳过（36.0s，无失败）。
+  - ② 类型检查：`npm run verify` 第 3 步 `make typecheck` 等价链（root/web/runner `tsc --noEmit`）全部退出 0。
+  - ③ 构建：`npm run verify` 第 5 步 `npm run build:all`（后端/web/runner）退出 0。
+  - ④ 范围：`node scripts/check-scope.mjs` 23 路径通过；`git diff --check` 通过。
+- **行为变化**：旧 `data/skills/{userId}/`、`data/config/user-cli/{ownerId}/`、`data/agent-profile-runtime/{ownerId}/` 不再读取（不搬迁、不删除）；旧按账号 Skills 需重新安装，feishu-cli 需重新登录（方案 P8 已接受，本机当前无这些目录）；无 owner 工作区现在也挂载固定 Skills 与 feishu-cli 状态；IPC install/uninstall 不再因无 `created_by` 失败；派生缓存首次使用会按新路径重建；批量/单条删除与导入 replace 不会误删旧账号目录。
+- **审查**：规格符合性有条件通过（Critical 0 / Major 1 / Minor 4，Major 为审查期间工作树未提交、已固化）；代码质量有条件通过（Critical 0 / Major 0 / Minor 3）；窄范围复核追加的导入 replace 冲突、IPC uninstall 异常、ownerless 挂载用例、锁接线断言均已修。详见 `docs/审查记录.md` 末尾 THESIS-36 一节与 plan §9。
+- **风险/未做**：未跑真实容器/宿主机 Skill 调用（待用户冒烟）；旧目录不清理；派生缓存旧 owner 段不读取也不清理；变基后基线改为 `340520b`；范围声明增列 `src/skill-utils.ts`、`src/skill-import-service.ts`、`docs/ACL-MATRIX.md` 需用户追认；分支未推送、未合入 main。
