@@ -222,9 +222,21 @@ function toMcpServerSummary(
 ) {
   const hasEnvSecrets = Object.keys(secrets?.env ?? {}).length > 0;
   const hasHeaderSecrets = Object.keys(secrets?.headers ?? {}).length > 0;
+  // Project the contract shape explicitly. Spreading the stored object would
+  // echo hand-copied legacy keys (source, memberAccess, ...) back to clients.
   return {
-    ...entry,
     id,
+    enabled: entry.enabled,
+    ...(entry.command !== undefined ? { command: entry.command } : {}),
+    ...(entry.args !== undefined ? { args: entry.args } : {}),
+    ...(entry.type !== undefined ? { type: entry.type } : {}),
+    ...(entry.url !== undefined ? { url: entry.url } : {}),
+    ...(entry.description !== undefined
+      ? { description: entry.description }
+      : {}),
+    ...(entry.importedFromHost ? { importedFromHost: true } : {}),
+    ...(entry.syncedFromHost ? { syncedFromHost: true } : {}),
+    addedAt: entry.addedAt,
     envKeys: Object.keys(secrets?.env ?? {}),
     headerKeys: Object.keys(secrets?.headers ?? {}),
     hasEnvSecrets,

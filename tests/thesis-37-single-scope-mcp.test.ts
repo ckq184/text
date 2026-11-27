@@ -122,6 +122,41 @@ describe('THESIS-37 MCP single scope storage', () => {
     expect(JSON.stringify(listBody)).not.toContain('memberAccess');
   });
 
+  test('stored definitions cannot override the map key or inject removed fields', async () => {
+    writeStore({
+      real: {
+        id: 'shadow',
+        enabled: true,
+        command: 'node',
+        source: 'system',
+        sourceKey: 'system:real',
+        readonly: true,
+        runtimeAvailable: false,
+        memberAccess: 'shared',
+      },
+    });
+
+    const list = await app.request('/api/mcp-servers');
+    const listed = (await list.json()).servers[0];
+    expect(listed).toMatchObject({ id: 'real', command: 'node' });
+    for (const removed of [
+      'source',
+      'sourceKey',
+      'readonly',
+      'memberAccess',
+      'runtimeAvailable',
+    ]) {
+      expect(listed).not.toHaveProperty(removed);
+    }
+
+    const detail = await app.request('/api/mcp-servers/real');
+    expect(detail.status).toBe(200);
+    expect((await detail.json()).server).toMatchObject({
+      id: 'real',
+      command: 'node',
+    });
+  });
+
   test('resolves bare custom ids and reports legacy prefixed ids as missing', () => {
     writeStore({
       fixed: { enabled: true, command: 'fixed-mcp' },
@@ -283,6 +318,33 @@ describe('THESIS-37 MCP single scope routes', () => {
       expect(response.status).toBe(404);
       expect(await response.json()).toEqual({ error: 'Server not found' });
     }
+  });
+
+  test('deleting one server keeps other servers and their secrets intact', async () => {
+    writeStore(
+      {
+        first: { enabled: true, command: 'first-mcp' },
+        second: { enabled: true, command: 'second-mcp' },
+      },
+      {
+        first: { env: { FIRST_TOKEN: 'first-secret' } },
+        second: { env: { SECOND_TOKEN: 'second-secret' } },
+      },
+    );
+
+    const remove = await app.request('/api/mcp-servers/first', {
+      method: 'DELETE',
+    });
+    expect(remove.status).toBe(200);
+    expect(readStoredDefinitions()).toEqual({
+      second: expect.objectContaining({ command: 'second-mcp' }),
+    });
+    const secrets = JSON.parse(
+      fs.readFileSync(path.join(fixedDir, 'secrets.json'), 'utf8'),
+    ).servers;
+    expect(secrets).toEqual({
+      second: { env: { SECOND_TOKEN: 'second-secret' } },
+    });
   });
 
   test('rejects removed scope and memberAccess request fields instead of silently rewriting', async () => {

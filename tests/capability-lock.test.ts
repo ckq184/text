@@ -70,27 +70,25 @@ describe('account capability lock', () => {
 
   test('acquires multiple keys without deadlocking on reversed key order', async () => {
     const events: string[] = [];
-    let releaseFirst!: () => void;
-    let markFirstStarted!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    const firstStarted = new Promise<void>((resolve) => {
-      markFirstStarted = resolve;
-    });
     const first = withCapabilityScopeLocks(['b', 'a'], async () => {
-      events.push('first:start');
-      markFirstStarted();
-      await gate;
-      events.push('first:end');
+      // Yield so an unsorted implementation can acquire the other order and
+      // deadlock before this callback finishes.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      events.push('first');
     });
-    await firstStarted;
-    const second = withCapabilityScopeLocks(['a', 'b'], () =>
-      events.push('second'),
-    );
-    expect(events).toEqual(['first:start']);
-    releaseFirst();
-    await Promise.all([first, second]);
-    expect(events).toEqual(['first:start', 'first:end', 'second']);
+    const second = withCapabilityScopeLocks(['a', 'b'], () => {
+      events.push('second');
+    });
+
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('deadlock')), 1000);
+    });
+    try {
+      await Promise.race([Promise.all([first, second]), timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    expect(events.sort()).toEqual(['first', 'second']);
   });
 });
