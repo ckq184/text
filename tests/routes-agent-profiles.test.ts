@@ -63,12 +63,7 @@ beforeAll(() => {
     updated_at: now,
     must_change_password: false,
   });
-  const skillDir = path.join(
-    tmpDataDir,
-    'skills',
-    'routes-agent-user',
-    'research',
-  );
+  const skillDir = path.join(tmpDataDir, 'skills', 'research');
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(
     path.join(skillDir, 'SKILL.md'),

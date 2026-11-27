@@ -12,6 +12,13 @@ const capabilityLocks = new Map<string, LockState>();
  */
 export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account';
 
+/**
+ * Single-account installs have one account-scoped capability store; the lock
+ * no longer needs a per-user segment. Kept distinct from the system-scope lock
+ * so account-only and system-only operations can still proceed in parallel.
+ */
+export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account';
+
 export const SYSTEM_CAPABILITY_LOCK_KEY = 'system';
 
 async function acquireCapabilityLock(key: string): Promise<() => void> {

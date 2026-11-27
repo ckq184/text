@@ -65,7 +65,7 @@ describe('ClaudeContextResolver', () => {
     makeSkill(path.join(external, 'skills'), 'external-skill');
     makeSkill(path.join(dataDir, 'builtin-skills'), 'builtin-skill');
     makeSkill(path.join(projectRoot, 'container', 'skills'), 'project-skill');
-    makeSkill(path.join(dataDir, 'skills', 'admin'), 'user-skill');
+    makeSkill(path.join(dataDir, 'skills'), 'user-skill');
 
     const plan = buildClaudeContextPlan({
       executionMode: 'host',
@@ -127,7 +127,7 @@ describe('ClaudeContextResolver', () => {
       fs.readlinkSync(path.join(sessionDir, 'skills', 'project-skill')),
     ).toBe(path.join(projectRoot, 'container', 'skills', 'project-skill'));
     expect(fs.readlinkSync(path.join(sessionDir, 'skills', 'user-skill'))).toBe(
-      path.join(dataDir, 'skills', 'admin', 'user-skill'),
+      path.join(dataDir, 'skills', 'user-skill'),
     );
   });
 
@@ -214,7 +214,6 @@ describe('ClaudeContextResolver', () => {
     const selectedUserSkills = path.join(
       dataDir,
       'agent-profile-runtime',
-      'admin',
       'custom-agent',
       'v2',
       'skills',
@@ -264,7 +263,7 @@ describe('ClaudeContextResolver', () => {
     makeSkill(path.join(external, 'skills'), 'private-host-skill');
     makeSkill(path.join(dataDir, 'builtin-skills'), 'builtin-skill');
     makeSkill(path.join(projectRoot, 'container', 'skills'), 'project-skill');
-    makeSkill(path.join(dataDir, 'skills', 'admin'), 'user-skill');
+    makeSkill(path.join(dataDir, 'skills'), 'user-skill');
 
     const plan = buildClaudeContextPlan({
       executionMode: 'host',

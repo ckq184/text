@@ -82,7 +82,7 @@ export function processIpcRegisterGroup(input: IpcSkillRegistryInput): void {
 export async function processIpcInstallSkill(
   input: IpcSkillRegistryInput,
 ): Promise<void> {
-  const { data, sourceGroup, getRegisteredGroups, SAFE_REQUEST_ID_RE } = input;
+  const { data, sourceGroup, SAFE_REQUEST_ID_RE } = input;
   if (data.package && data.requestId) {
     const pkg = data.package;
     const requestId = data.requestId;
@@ -105,36 +105,14 @@ export async function processIpcInstallSkill(
       return;
     }
 
-    // Find the user who owns this group
-    const sourceGroupForSkill = Object.values(getRegisteredGroups()).find(
-      (g) => g.folder === sourceGroup,
-    );
-    const userId = sourceGroupForSkill?.created_by;
-
-    if (!userId) {
-      logger.warn(
-        { sourceGroup },
-        'Cannot install skill: no user associated with group',
-      );
-      const errorResult = JSON.stringify({
-        success: false,
-        error: 'No user associated with this group',
-      });
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, errorResult);
-      fs.renameSync(tmpPath, resultFilePath);
-      return;
-    }
-
     try {
-      const result = await installSkillForUser(userId, pkg);
+      const result = await installSkillForUser(pkg);
       const tmpPath = `${resultFilePath}.tmp`;
       fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
       fs.writeFileSync(tmpPath, JSON.stringify(result));
       fs.renameSync(tmpPath, resultFilePath);
       logger.info(
-        { sourceGroup, userId, pkg, success: result.success },
+        { sourceGroup, pkg, success: result.success },
         'Skill installation via IPC completed',
       );
     } catch (err) {
@@ -147,7 +125,7 @@ export async function processIpcInstallSkill(
       fs.writeFileSync(tmpPath, errorResult);
       fs.renameSync(tmpPath, resultFilePath);
       logger.error(
-        { sourceGroup, userId, pkg, err },
+        { sourceGroup, pkg, err },
         'Skill installation via IPC failed',
       );
     }
@@ -162,7 +140,7 @@ export async function processIpcInstallSkill(
 export async function processIpcUninstallSkill(
   input: IpcSkillRegistryInput,
 ): Promise<void> {
-  const { data, sourceGroup, getRegisteredGroups, SAFE_REQUEST_ID_RE } = input;
+  const { data, sourceGroup, SAFE_REQUEST_ID_RE } = input;
   if (data.skillId && data.requestId) {
     const skillId = data.skillId;
     const requestId = data.requestId;
@@ -185,34 +163,13 @@ export async function processIpcUninstallSkill(
       return;
     }
 
-    const sourceGroupForUninstall = Object.values(getRegisteredGroups()).find(
-      (g) => g.folder === sourceGroup,
-    );
-    const userId = sourceGroupForUninstall?.created_by;
-
-    if (!userId) {
-      logger.warn(
-        { sourceGroup },
-        'Cannot uninstall skill: no user associated with group',
-      );
-      const errorResult = JSON.stringify({
-        success: false,
-        error: 'No user associated with this group',
-      });
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, errorResult);
-      fs.renameSync(tmpPath, resultFilePath);
-      return;
-    }
-
-    const result = await deleteSkillForUser(userId, skillId);
+    const result = await deleteSkillForUser(skillId);
     const tmpPath = `${resultFilePath}.tmp`;
     fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
     fs.writeFileSync(tmpPath, JSON.stringify(result));
     fs.renameSync(tmpPath, resultFilePath);
     logger.info(
-      { sourceGroup, userId, skillId, success: result.success },
+      { sourceGroup, skillId, success: result.success },
       'Skill uninstall via IPC completed',
     );
   } else {

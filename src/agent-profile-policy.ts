@@ -55,7 +55,7 @@ export function validateRuntimePolicyReferences(
   };
 
   if (policy.skills.mode === 'custom') {
-    const root = path.join(DATA_DIR, 'skills', userId);
+    const root = path.join(DATA_DIR, 'skills');
     for (const id of policy.skills.ids) {
       if (
         !validateSkillId(id) ||

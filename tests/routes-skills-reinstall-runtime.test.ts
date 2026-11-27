@@ -100,14 +100,14 @@ const routes = (await import('../src/routes/skills.js')).default;
 const app = new Hono().route('/api/skills', routes);
 
 beforeAll(() => {
-  const skillDir = path.join(dataDir, 'skills', 'skills-owner', 'managed');
+  const skillDir = path.join(dataDir, 'skills', 'managed');
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(
     path.join(skillDir, 'SKILL.md'),
     '---\nname: Original\ndescription: old\n---\n',
   );
   fs.writeFileSync(
-    path.join(dataDir, 'skills', 'skills-owner', '.skills-manifest.json'),
+    path.join(dataDir, 'skills', '.skills-manifest.json'),
     JSON.stringify({
       skills: {
         managed: {
@@ -149,7 +149,7 @@ describe('Skill reinstall runtime invalidation', () => {
     expect(state.unblocked).toEqual([['web:workspace']]);
     expect(
       fs.readFileSync(
-        path.join(dataDir, 'skills', 'skills-owner', 'managed', 'SKILL.md'),
+        path.join(dataDir, 'skills', 'managed', 'SKILL.md'),
         'utf8',
       ),
     ).toContain('name: Reinstalled');

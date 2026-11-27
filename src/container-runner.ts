@@ -564,18 +564,17 @@ function resolveAgentProfileHostSkillPolicy(
 }
 
 function resolveAgentProfileUserSkillsPolicy(
-  ownerId: string | undefined,
   agentProfile?: RunnerAgentProfile,
 ): { mountUserSkills: boolean; userSkillsDirOverride?: string } {
   const policy = agentProfile?.runtimePolicy?.skills;
-  if (!ownerId || !policy || policy.mode === 'inherit') {
-    return { mountUserSkills: !!ownerId };
+  if (!policy || policy.mode === 'inherit') {
+    return { mountUserSkills: true };
   }
   if (policy.mode === 'disabled') {
     return { mountUserSkills: false };
   }
 
-  const sourceRoot = path.join(DATA_DIR, 'skills', ownerId);
+  const sourceRoot = path.join(DATA_DIR, 'skills');
   const selectedSkills = policy.ids.map((id) => {
     const source = path.join(sourceRoot, id);
     if (!validateSkillId(id) || !validateSkillPath(sourceRoot, source)) {
@@ -613,7 +612,6 @@ function resolveAgentProfileUserSkillsPolicy(
   const runtimeRoot = path.join(
     DATA_DIR,
     'agent-profile-runtime',
-    ownerId,
     sanitizeRuntimePolicyPathSegment(agentProfile.id),
     `v${agentProfile.version}`,
     'skills',
@@ -1062,10 +1060,7 @@ export function buildVolumeMounts(
       )
     : path.join(DATA_DIR, 'sessions', group.folder, '.claude');
   mkdirForContainer(groupSessionsDir);
-  const userSkillsPolicy = resolveAgentProfileUserSkillsPolicy(
-    ownerId,
-    agentProfile,
-  );
+  const userSkillsPolicy = resolveAgentProfileUserSkillsPolicy(agentProfile);
   const claudeContextPlan = buildClaudeContextPlan({
     executionMode: 'container',
     group,
@@ -1150,37 +1145,29 @@ export function buildVolumeMounts(
     });
   }
 
-  // Per-user native feishu-cli state (profiles, token.json, config.yaml).
-  // Without this mount, every container restart loses the user's feishu OAuth
-  // authorization, forcing re-auth every IDLE_TIMEOUT (#477). CKQClaw never
-  // creates or switches profiles here: the CLI keeps ownership of its native
-  // config, while a bound Bot's App credentials are overlaid via env below.
-  if (ownerId) {
-    const userFeishuCliDir = path.join(
-      DATA_DIR,
-      'config',
-      'user-cli',
-      ownerId,
-      'feishu-cli',
-    );
-    mkdirForContainer(userFeishuCliDir);
-    mounts.push({
-      hostPath: userFeishuCliDir,
-      containerPath: '/home/node/.feishu-cli',
-      readonly: false,
-    });
-    feishuCliBinding = resolveFeishuCliRuntimeBinding({
-      ownerUserId: ownerId,
-      channelContext,
-      workspaceChannelAccountId: group.channel_account_id,
-    });
-  } else {
-    feishuCliBinding = resolveFeishuCliRuntimeBinding({
-      ownerUserId: ownerId,
-      channelContext,
-      workspaceChannelAccountId: group.channel_account_id,
-    });
-  }
+  // Native feishu-cli state (profiles, token.json, config.yaml) lives in one
+  // fixed directory shared by the single account. Without this mount, every
+  // container restart loses the feishu OAuth authorization, forcing re-auth
+  // every IDLE_TIMEOUT (#477). CKQClaw never creates or switches profiles here:
+  // the CLI keeps ownership of its native config, while a bound Bot's App
+  // credentials are overlaid via env below.
+  const userFeishuCliDir = path.join(
+    DATA_DIR,
+    'config',
+    'user-cli',
+    'feishu-cli',
+  );
+  mkdirForContainer(userFeishuCliDir);
+  mounts.push({
+    hostPath: userFeishuCliDir,
+    containerPath: '/home/node/.feishu-cli',
+    readonly: false,
+  });
+  feishuCliBinding = resolveFeishuCliRuntimeBinding({
+    ownerUserId: ownerId,
+    channelContext,
+    workspaceChannelAccountId: group.channel_account_id,
+  });
 
   // Per-group IPC namespace: each group gets its own IPC directory
   // Sub-agents get their own IPC subdirectory under agents/{agentId}/
@@ -1562,12 +1549,11 @@ export async function runContainerAgent(
   );
   try {
     const isHome = input.isHome ?? input.isMain;
-    // Per-user skills: always mount if the group has an owner
-    const shouldMountUserSkills = !!group.created_by;
+    // Managed Skills live in one account-wide directory; every run may mount it.
     const mounts = buildVolumeMounts(
       group,
       isHome,
-      shouldMountUserSkills,
+      true,
       sessionAgentId,
       input.taskRunId,
       resolvedProvider,
@@ -1638,7 +1624,6 @@ export async function runContainerAgent(
       // 对齐（主会话 agentId 缺省落 'main' 键；Agent 会话带 agentId）。
       {
         const skillsPolicy = resolveAgentProfileUserSkillsPolicy(
-          group.created_by,
           input.agentProfile,
         );
         const audit = buildClaudeContextPlan({
@@ -1663,8 +1648,7 @@ export async function runContainerAgent(
           hostSkillPolicy: resolveAgentProfileHostSkillPolicy(
             input.agentProfile,
           ),
-          mountUserSkills:
-            shouldMountUserSkills && skillsPolicy.mountUserSkills,
+          mountUserSkills: skillsPolicy.mountUserSkills,
           userSkillsDirOverride: skillsPolicy.userSkillsDirOverride,
           managedSkillPolicy: input.agentProfile?.runtimePolicy?.skills,
         }).audit;
@@ -2174,7 +2158,6 @@ export async function runHostAgent(
   // Native instructions remain distinct from the host-authorized Workspace
   // Memory snapshot; Claude native auto-memory is disabled in settings.
   const hostUserSkillsPolicy = resolveAgentProfileUserSkillsPolicy(
-    group.created_by,
     input.agentProfile,
   );
   const hostClaudeContextPlan = buildClaudeContextPlan({
