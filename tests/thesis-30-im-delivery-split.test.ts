@@ -82,16 +82,23 @@ const MODULE_STATE: Record<string, string[]> = {
 const ALL_FUNCTIONS = Object.values(MODULE_FUNCTIONS).flat();
 const ALL_STATE = Object.values(MODULE_STATE).flat();
 
+/** 剥离块注释与行注释，避免注释里的伪声明满足结构断言。 */
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+}
+
 function definesFunction(source: string, name: string): boolean {
   return new RegExp(
     `(?:^|\\n)\\s*(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(`,
-  ).test(source);
+  ).test(stripComments(source));
 }
 
 function declaresState(source: string, name: string): boolean {
   return new RegExp(
     `(?:^|\\n)\\s*(?:export\\s+)?(?:const|let|interface)\\s+${name}\\b`,
-  ).test(source);
+  ).test(stripComments(source));
 }
 
 function importBlock(source: string, modulePath: string): string {
@@ -204,7 +211,7 @@ describe('THESIS-30 IM 投递拆分边界', () => {
     for (const file of files) {
       const source = read(`src/im-delivery/${file}`);
       expect(source, `${file} 反向 import index`).not.toMatch(
-        /from\s+['"]\.\.\/index(?:\.js)?['"]/,
+        /['"]\.\.\/index(?:\.(?:js|ts|mjs))?['"]/,
       );
     }
   });
@@ -214,13 +221,32 @@ describe('THESIS-30 IM 投递拆分边界', () => {
       /setImDeliveryHost\(\{[\s\S]*?removeImGroupRecord,[\s\S]*?sendMessageWithOutcome,[\s\S]*?\}\);/,
     );
     const host = read('src/im-delivery/host.ts');
-    expect(host).toContain('removeImGroupRecord');
-    expect(host).toContain('sendMessageWithOutcome');
+    expect(host).toMatch(
+      /removeImGroupRecord\(jid: string, reason: string\): void;/,
+    );
+    expect(host).toMatch(/sendMessageWithOutcome\(/);
     expect(host).toMatch(/export function setImDeliveryHost\(/);
 
-    // 计数 Map 已迁出：index 只剩三处复位调用（命令运行时复位、软解绑、整组移除）。
+    // 计数 Map 已迁出：命令运行时复位、软解绑、整组移除各恰好一处复位。
     expect(index).not.toContain('imSendFailCounts');
-    expect(index.match(/clearImSendFailureCount\(jid\)/g)).toHaveLength(3);
+    const resetSites = [
+      index.slice(
+        index.indexOf('resetImFailureCounters: (jid) => {'),
+        index.indexOf('createAutoImConversationAgent,'),
+      ),
+      index.slice(
+        index.indexOf('function unbindImGroup('),
+        index.indexOf('function removeImGroupRecord('),
+      ),
+      index.slice(
+        index.indexOf('export function removeImGroupRecord('),
+        index.indexOf('function resolveEffectiveFolder('),
+      ),
+    ];
+    for (const site of resetSites) {
+      expect(site).not.toBe('');
+      expect(site.match(/clearImSendFailureCount\(jid\)/g)).toHaveLength(1);
+    }
   });
 
   test('index.ts 顶部导览标注投递簇已迁出', () => {

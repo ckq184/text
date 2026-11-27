@@ -316,12 +316,13 @@ describe('workspace interaction runtime policy', () => {
     );
     const helper = notices.slice(
       notices.indexOf('async function deliverProactiveTailInterruptionNotice'),
-      notices.indexOf('function resolveDurableChannelRoute'),
+      notices.indexOf('async function deliverContainerImageUnavailableNotice'),
     );
     expect(helper).toContain('deliverIndependentChannelSystemNotice({');
     expect(helper).toContain("presentation: 'native'");
     expect(helper).toContain("sender: '__system__'");
     expect(helper).toContain('sendSystemMessage(');
+    expect(helper).toContain("noticeKey: 'proactive-tail-interruption'");
     expect(source).toContain(
       'await notifyProactiveTailInterruption(ipcReplyTurnTracker.inputTurnId)',
     );
