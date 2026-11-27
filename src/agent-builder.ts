@@ -6,8 +6,8 @@
  *   （`确认发布 AGENT-XXXX`）——同一条消息、缺失短语或旧草稿一律拒绝，
  *   防止 Agent 自己或重放旧上下文完成发布；
  * - 主 CKQClaw（is_default）禁止经 Builder 自改；
- * - 发布持「系统 + 用户」能力锁与 Agent 档案锁，技能/MCP 删除与发布互斥，
- *   且引用校验只在双锁持稳后复验（防校验与提交间隙内能力消失）；
+ * - 发布持账户能力锁与 Agent 档案锁，技能/MCP 删除与发布互斥，
+ *   且引用校验只在锁持稳后复验（防校验与提交间隙内能力消失）；
  * - 提交外围用 quiesceWorkspaceRunnersAroundCommit 排空受影响工作区的
  *   在途运行；提交后清理失败则对该工作区置运行安全阻断（fail-closed）。
  *
@@ -19,7 +19,7 @@ import path from 'node:path';
 import { AgentProfileCreateSchema } from './schemas.js';
 import { DATA_DIR } from './config.js';
 import { getEffectiveExternalDir } from './runtime-config.js';
-import { loadManagedMcpLayers } from './mcp-utils.js';
+import { loadMcpServers } from './mcp-utils.js';
 import { scanSkillDirectory } from './skill-utils.js';
 import {
   commitAgentBuilderDraft,
@@ -45,7 +45,6 @@ import {
   WorkspaceRuntimeQuiesceError,
 } from './agent-profile-runtime.js';
 import {
-  SYSTEM_CAPABILITY_LOCK_KEY,
   ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from './capability-lock.js';
@@ -120,11 +119,7 @@ function validateDefinitionForActor(
   if (hasEmptyCustomHostSkillSelection(definition.runtime_policy)) {
     throw new Error('Custom host skills require at least one selected skill');
   }
-  const invalid = validateRuntimePolicyReferences(
-    actor.user.id,
-    definition.runtime_policy,
-    actor.user.role === 'admin',
-  );
+  const invalid = validateRuntimePolicyReferences(definition.runtime_policy);
   if (hasInvalidRuntimePolicyReferences(invalid)) {
     throw new Error(
       `Agent definition references unavailable capabilities: ${JSON.stringify(invalid)}`,
@@ -193,7 +188,7 @@ export function listAgentProfilesForBuilder(): {
 export function getAgentCapabilityCatalogForBuilder(actor: AgentBuilderActor): {
   skills: Array<{ id: string; name: string; description: string }>;
   host_skills: Array<{ id: string; name: string; description: string }>;
-  mcp: Array<{ reference: string; scope: 'system' | 'user' }>;
+  mcp: Array<{ reference: string }>;
 } {
   const skills = scanSkillDirectory(path.join(DATA_DIR, 'skills'), 'user')
     .filter((skill) => skill.enabled)
@@ -212,22 +207,10 @@ export function getAgentCapabilityCatalogForBuilder(actor: AgentBuilderActor): {
       name: skill.name,
       description: skill.description,
     }));
-  const layers = loadManagedMcpLayers(actor.user.id, {
-    allowAdminOnlySystemMcp: actor.user.role === 'admin',
-  });
   return {
     skills,
     host_skills: hostSkills,
-    mcp: [
-      ...Object.keys(layers.system).map((id) => ({
-        reference: `system:${id}`,
-        scope: 'system' as const,
-      })),
-      ...Object.keys(layers.user).map((id) => ({
-        reference: `user:${id}`,
-        scope: 'user' as const,
-      })),
-    ],
+    mcp: Object.keys(loadMcpServers()).map((id) => ({ reference: id })),
   };
 }
 
@@ -439,66 +422,52 @@ export async function publishAgentBuilderDraft(
     );
   }
   const lockId = draft.target_agent_profile_id ?? `draft:${draft.id}`;
-  return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-    () =>
-      withAgentProfileLocks([lockId], async () => {
-        // A concurrent publisher may have completed while this request waited
-        // for the lock. Refresh before any state/version decision so duplicate
-        // publishes return idempotently and repair a fail-closed runtime gate.
-        const currentDraft = getAgentBuilderDraft(draft.id);
-        if (!currentDraft) throw new Error('Draft not found');
-        if (currentDraft.revision !== expectedDraftRevision) {
-          throw new Error('Draft revision conflict');
-        }
-        const concurrentlyPublished = await returnPublishedDraft(currentDraft);
-        if (concurrentlyPublished) return concurrentlyPublished;
-        if (currentDraft.state !== 'ready') {
-          throw new Error('Draft is no longer publishable');
-        }
-        // Capability deletion and publication share these locks. Revalidate
-        // only after both scopes are held so a Skill/MCP cannot disappear in
-        // the gap between validation and commit.
-        validateDefinitionForActor(actor, currentDraft.definition);
-        const target = currentDraft.target_agent_profile_id
-          ? getActiveAgentProfile(currentDraft.target_agent_profile_id)
-          : undefined;
-        if (currentDraft.target_agent_profile_id && !target) {
-          throw new Error('Target Agent not found');
-        }
-        if (target?.is_default) {
-          throw new Error(
-            'The main CKQClaw cannot edit itself through Agent Builder',
-          );
-        }
-        if (target && target.version !== currentDraft.base_agent_version) {
-          throw new Error(
-            `Agent version conflict: expected ${currentDraft.base_agent_version}, current ${target.version}`,
-          );
-        }
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
+    withAgentProfileLocks([lockId], async () => {
+      // A concurrent publisher may have completed while this request waited
+      // for the lock. Refresh before any state/version decision so duplicate
+      // publishes return idempotently and repair a fail-closed runtime gate.
+      const currentDraft = getAgentBuilderDraft(draft.id);
+      if (!currentDraft) throw new Error('Draft not found');
+      if (currentDraft.revision !== expectedDraftRevision) {
+        throw new Error('Draft revision conflict');
+      }
+      const concurrentlyPublished = await returnPublishedDraft(currentDraft);
+      if (concurrentlyPublished) return concurrentlyPublished;
+      if (currentDraft.state !== 'ready') {
+        throw new Error('Draft is no longer publishable');
+      }
+      // Capability deletion and publication share these locks. Revalidate
+      // only after both scopes are held so a Skill/MCP cannot disappear in
+      // the gap between validation and commit.
+      validateDefinitionForActor(actor, currentDraft.definition);
+      const target = currentDraft.target_agent_profile_id
+        ? getActiveAgentProfile(currentDraft.target_agent_profile_id)
+        : undefined;
+      if (currentDraft.target_agent_profile_id && !target) {
+        throw new Error('Target Agent not found');
+      }
+      if (target?.is_default) {
+        throw new Error(
+          'The main CKQClaw cannot edit itself through Agent Builder',
+        );
+      }
+      if (target && target.version !== currentDraft.base_agent_version) {
+        throw new Error(
+          `Agent version conflict: expected ${currentDraft.base_agent_version}, current ${target.version}`,
+        );
+      }
 
-        const commit = () => {
-          const result = commitAgentBuilderDraft(
-            currentDraft.id,
-            expectedDraftRevision,
-            (currentDraft) => {
-              const definition = currentDraft.definition;
-              if (!target) {
-                return createAgentProfile({
-                  profileId: currentDraft.id,
-                  ownerUserId: actor.user.id,
-                  name: definition.name,
-                  identityPrompt: definition.identity_prompt,
-                  soulPrompt: definition.soul_prompt,
-                  agentsPrompt: definition.agents_prompt,
-                  toolsPrompt: definition.tools_prompt,
-                  promptMode: definition.prompt_mode,
-                  avatarEmoji: definition.avatar_emoji,
-                  avatarColor: definition.avatar_color,
-                  runtimePolicy: definition.runtime_policy,
-                });
-              }
-              const updated = updateAgentProfile(target.id, {
+      const commit = () => {
+        const result = commitAgentBuilderDraft(
+          currentDraft.id,
+          expectedDraftRevision,
+          (currentDraft) => {
+            const definition = currentDraft.definition;
+            if (!target) {
+              return createAgentProfile({
+                profileId: currentDraft.id,
+                ownerUserId: actor.user.id,
                 name: definition.name,
                 identityPrompt: definition.identity_prompt,
                 soulPrompt: definition.soul_prompt,
@@ -509,58 +478,68 @@ export async function publishAgentBuilderDraft(
                 avatarColor: definition.avatar_color,
                 runtimePolicy: definition.runtime_policy,
               });
-              if (!updated) throw new Error('Target Agent disappeared');
-              return updated;
-            },
-          );
-          if (!result) throw new Error('Draft revision conflict');
-          return result;
-        };
-
-        const workspaces = target
-          ? listWorkspaceGroupsForAgentProfile(target.id)
-          : [];
-        const deps = getWebDeps();
-        if (deps && workspaces.length > 0) {
-          try {
-            const result = await quiesceWorkspaceRunnersAroundCommit(
-              deps,
-              workspaces.map((workspace) => ({
-                folder: workspace.group.folder,
-                primaryJid: workspace.jid,
-              })),
-              {
-                reason: `Agent Builder published draft ${currentDraft.id}`,
-                onPostCommitFailure: (runtimeJids) =>
-                  deps.queue.blockGroupsForRuntimeSafety(
-                    runtimeJids,
-                    `Agent Builder draft ${currentDraft.id} runtime cleanup failed after publication`,
-                  ),
-              },
-              commit,
-            );
-            deps.queue.unblockGroupsForRuntimeSafety(result.runtimeJids);
-            return {
-              ...result.value,
-              invalidated_runtime_jids: result.runtimeJids.length,
-            };
-          } catch (error) {
-            if (
-              error instanceof WorkspaceRuntimeQuiesceError &&
-              error.persisted
-            ) {
-              const persisted = error.committedValue as ReturnType<
-                typeof commit
-              >;
-              throw new Error(
-                `Agent was published but runtime cleanup failed: ${persisted.profile.id}`,
-              );
             }
-            throw error;
+            const updated = updateAgentProfile(target.id, {
+              name: definition.name,
+              identityPrompt: definition.identity_prompt,
+              soulPrompt: definition.soul_prompt,
+              agentsPrompt: definition.agents_prompt,
+              toolsPrompt: definition.tools_prompt,
+              promptMode: definition.prompt_mode,
+              avatarEmoji: definition.avatar_emoji,
+              avatarColor: definition.avatar_color,
+              runtimePolicy: definition.runtime_policy,
+            });
+            if (!updated) throw new Error('Target Agent disappeared');
+            return updated;
+          },
+        );
+        if (!result) throw new Error('Draft revision conflict');
+        return result;
+      };
+
+      const workspaces = target
+        ? listWorkspaceGroupsForAgentProfile(target.id)
+        : [];
+      const deps = getWebDeps();
+      if (deps && workspaces.length > 0) {
+        try {
+          const result = await quiesceWorkspaceRunnersAroundCommit(
+            deps,
+            workspaces.map((workspace) => ({
+              folder: workspace.group.folder,
+              primaryJid: workspace.jid,
+            })),
+            {
+              reason: `Agent Builder published draft ${currentDraft.id}`,
+              onPostCommitFailure: (runtimeJids) =>
+                deps.queue.blockGroupsForRuntimeSafety(
+                  runtimeJids,
+                  `Agent Builder draft ${currentDraft.id} runtime cleanup failed after publication`,
+                ),
+            },
+            commit,
+          );
+          deps.queue.unblockGroupsForRuntimeSafety(result.runtimeJids);
+          return {
+            ...result.value,
+            invalidated_runtime_jids: result.runtimeJids.length,
+          };
+        } catch (error) {
+          if (
+            error instanceof WorkspaceRuntimeQuiesceError &&
+            error.persisted
+          ) {
+            const persisted = error.committedValue as ReturnType<typeof commit>;
+            throw new Error(
+              `Agent was published but runtime cleanup failed: ${persisted.profile.id}`,
+            );
           }
+          throw error;
         }
-        return { ...commit(), invalidated_runtime_jids: 0 };
-      }),
+      }
+      return { ...commit(), invalidated_runtime_jids: 0 };
+    }),
   );
 }
 

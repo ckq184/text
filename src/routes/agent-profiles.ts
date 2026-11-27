@@ -38,7 +38,6 @@ import {
   updateAgentProfile,
 } from '../db.js';
 import {
-  SYSTEM_CAPABILITY_LOCK_KEY,
   ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
@@ -126,50 +125,43 @@ agentProfileRoutes.post('/', authMiddleware, async (c) => {
       400,
     );
   }
-  return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-    () => {
-      const invalidReferences = validateRuntimePolicyReferences(
-        user.id,
-        runtimePolicy,
-        user.role === 'admin',
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () => {
+    const invalidReferences = validateRuntimePolicyReferences(runtimePolicy);
+    if (hasInvalidRuntimePolicyReferences(invalidReferences)) {
+      return c.json(
+        {
+          error: 'Runtime policy references unavailable capabilities',
+          invalid_runtime_policy: invalidReferences,
+        },
+        400,
       );
-      if (hasInvalidRuntimePolicyReferences(invalidReferences)) {
-        return c.json(
-          {
-            error: 'Runtime policy references unavailable capabilities',
-            invalid_runtime_policy: invalidReferences,
-          },
-          400,
-        );
-      }
-      const profile = createAgentProfile({
-        ownerUserId: user.id,
-        name: parsed.data.name,
-        ...(usesFourPartPromptPayload(parsed.data)
-          ? {
-              identityPrompt: parsed.data.identity_prompt ?? '',
-              soulPrompt: parsed.data.soul_prompt ?? '',
-              agentsPrompt: parsed.data.agents_prompt ?? '',
-              toolsPrompt: parsed.data.tools_prompt ?? '',
-            }
-          : {
-              identityPrompt: '',
-              soulPrompt: '',
-              agentsPrompt: parsed.data.identity_prompt ?? '',
-              toolsPrompt: '',
-            }),
-        promptMode:
-          parsed.data.prompt_mode ??
-          promptModeFromLegacyPreset(parsed.data.include_claude_preset),
-        avatarEmoji: parsed.data.avatar_emoji,
-        avatarColor: parsed.data.avatar_color,
-        modelConfigId: parsed.data.model_config_id,
-        runtimePolicy,
-      });
-      return c.json({ profile }, 201);
-    },
-  );
+    }
+    const profile = createAgentProfile({
+      ownerUserId: user.id,
+      name: parsed.data.name,
+      ...(usesFourPartPromptPayload(parsed.data)
+        ? {
+            identityPrompt: parsed.data.identity_prompt ?? '',
+            soulPrompt: parsed.data.soul_prompt ?? '',
+            agentsPrompt: parsed.data.agents_prompt ?? '',
+            toolsPrompt: parsed.data.tools_prompt ?? '',
+          }
+        : {
+            identityPrompt: '',
+            soulPrompt: '',
+            agentsPrompt: parsed.data.identity_prompt ?? '',
+            toolsPrompt: '',
+          }),
+      promptMode:
+        parsed.data.prompt_mode ??
+        promptModeFromLegacyPreset(parsed.data.include_claude_preset),
+      avatarEmoji: parsed.data.avatar_emoji,
+      avatarColor: parsed.data.avatar_color,
+      modelConfigId: parsed.data.model_config_id,
+      runtimePolicy,
+    });
+    return c.json({ profile }, 201);
+  });
 });
 
 agentProfileRoutes.post(
@@ -237,7 +229,6 @@ agentProfileRoutes.post(
     const preview = buildAgentCapabilityPreview({
       profile: previewProfile,
       workspace,
-      ownerRole: user.role,
     });
     const runContext = workspace ? getRunContextSnapshot(workspace.jid) : null;
     return c.json({
@@ -326,186 +317,179 @@ agentProfileRoutes.patch('/:id', authMiddleware, async (c) => {
   ) {
     return c.json({ error: 'No changes provided' }, 400);
   }
-  return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-    () =>
-      withAgentProfileLocks([id], async () => {
-        // Membership mutations for this profile use the same lock. Reading the
-        // profile and workspace snapshot here prevents a new A-owned workspace
-        // from being published between snapshot and post-commit cleanup.
-        const existing = getActiveAgentProfile(id);
-        if (!existing) return c.json({ error: '智能体配置不存在' }, 404);
-        if (
-          parsed.data.model_config_id &&
-          !modelConfigExists(parsed.data.model_config_id)
-        ) {
-          return c.json({ error: '所选模型配置不存在' }, 400);
-        }
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
+    withAgentProfileLocks([id], async () => {
+      // Membership mutations for this profile use the same lock. Reading the
+      // profile and workspace snapshot here prevents a new A-owned workspace
+      // from being published between snapshot and post-commit cleanup.
+      const existing = getActiveAgentProfile(id);
+      if (!existing) return c.json({ error: '智能体配置不存在' }, 404);
+      if (
+        parsed.data.model_config_id &&
+        !modelConfigExists(parsed.data.model_config_id)
+      ) {
+        return c.json({ error: '所选模型配置不存在' }, 400);
+      }
 
-        const effectiveRuntimePolicy =
-          parsed.data.runtime_policy === undefined
-            ? existing.runtime_policy
-            : mergeAgentProfileRuntimePolicy(
-                existing.runtime_policy,
-                parsed.data.runtime_policy,
-              );
-        if (hasEmptyCustomHostSkillSelection(effectiveRuntimePolicy)) {
-          return c.json(
-            { error: 'Custom host skills require at least one selected skill' },
-            400,
-          );
-        }
-        const invalidReferences = validateRuntimePolicyReferences(
-          user.id,
-          effectiveRuntimePolicy,
-          user.role === 'admin',
+      const effectiveRuntimePolicy =
+        parsed.data.runtime_policy === undefined
+          ? existing.runtime_policy
+          : mergeAgentProfileRuntimePolicy(
+              existing.runtime_policy,
+              parsed.data.runtime_policy,
+            );
+      if (hasEmptyCustomHostSkillSelection(effectiveRuntimePolicy)) {
+        return c.json(
+          { error: 'Custom host skills require at least one selected skill' },
+          400,
         );
-        if (hasInvalidRuntimePolicyReferences(invalidReferences)) {
+      }
+      const invalidReferences =
+        validateRuntimePolicyReferences(effectiveRuntimePolicy);
+      if (hasInvalidRuntimePolicyReferences(invalidReferences)) {
+        return c.json(
+          {
+            error: 'Runtime policy references unavailable capabilities',
+            invalid_runtime_policy: invalidReferences,
+          },
+          400,
+        );
+      }
+
+      // Direct DB/API consumers created before v48 may still have content in the
+      // old identity column. Migrated and newly-created legacy HTTP profiles put
+      // that all-purpose prompt in AGENTS. Route legacy PATCHes to whichever
+      // representation the profile currently uses so retries remain no-ops.
+      const legacyPromptTargetsIdentity =
+        existing.identity_prompt.length > 0 &&
+        existing.agents_prompt.length === 0;
+
+      const sensitiveConfigurationChanged =
+        (parsed.data.name !== undefined &&
+          parsed.data.name !== existing.name) ||
+        (usesFourPartPromptPayload(parsed.data)
+          ? (parsed.data.identity_prompt !== undefined &&
+              parsed.data.identity_prompt !== existing.identity_prompt) ||
+            (parsed.data.soul_prompt !== undefined &&
+              parsed.data.soul_prompt !== existing.soul_prompt) ||
+            (parsed.data.agents_prompt !== undefined &&
+              parsed.data.agents_prompt !== existing.agents_prompt) ||
+            (parsed.data.tools_prompt !== undefined &&
+              parsed.data.tools_prompt !== existing.tools_prompt)
+          : parsed.data.identity_prompt !== undefined &&
+            parsed.data.identity_prompt !==
+              (legacyPromptTargetsIdentity
+                ? existing.identity_prompt
+                : existing.agents_prompt)) ||
+        ((parsed.data.prompt_mode !== undefined ||
+          parsed.data.include_claude_preset !== undefined) &&
+          (parsed.data.prompt_mode ??
+            promptModeFromLegacyPreset(parsed.data.include_claude_preset)) !==
+            existing.prompt_mode) ||
+        (parsed.data.runtime_policy !== undefined &&
+          JSON.stringify(effectiveRuntimePolicy) !==
+            JSON.stringify(
+              normalizeAgentProfileRuntimePolicy(existing.runtime_policy),
+            )) ||
+        (parsed.data.model_config_id !== undefined &&
+          parsed.data.model_config_id !== existing.model_config_id);
+
+      let invalidatedRuntimeJids = 0;
+      const fourPartPromptPayload = usesFourPartPromptPayload(parsed.data);
+      const commit = () => {
+        const promptUpdates = fourPartPromptPayload
+          ? {
+              identityPrompt: parsed.data.identity_prompt,
+              soulPrompt: parsed.data.soul_prompt,
+              agentsPrompt: parsed.data.agents_prompt,
+              toolsPrompt: parsed.data.tools_prompt,
+            }
+          : {
+              ...(legacyPromptTargetsIdentity
+                ? { identityPrompt: parsed.data.identity_prompt }
+                : { agentsPrompt: parsed.data.identity_prompt }),
+            };
+        return updateAgentProfile(id, {
+          name: parsed.data.name,
+          ...promptUpdates,
+          promptMode:
+            parsed.data.prompt_mode ??
+            (parsed.data.include_claude_preset === undefined
+              ? undefined
+              : promptModeFromLegacyPreset(parsed.data.include_claude_preset)),
+          avatarEmoji: parsed.data.avatar_emoji,
+          avatarColor: parsed.data.avatar_color,
+          modelConfigId: parsed.data.model_config_id,
+          runtimePolicy: parsed.data.runtime_policy,
+        });
+      };
+      let profile;
+      const deps = getWebDeps();
+      const profileWorkspaces = deps
+        ? listWorkspaceGroupsForAgentProfile(id)
+        : [];
+      const runtimeWasSafetyBlocked =
+        deps != null &&
+        profileWorkspaces.some(
+          ({ jid }) => deps.queue.isGroupRuntimeSafetyBlocked?.(jid) ?? false,
+        );
+      const shouldQuiesce =
+        sensitiveConfigurationChanged || runtimeWasSafetyBlocked;
+      const workspaces = shouldQuiesce ? profileWorkspaces : [];
+      if (shouldQuiesce && deps && workspaces.length > 0) {
+        try {
+          const result = await quiesceWorkspaceRunnersAroundCommit(
+            deps,
+            workspaces.map((workspace) => ({
+              folder: workspace.group.folder,
+              primaryJid: workspace.jid,
+            })),
+            {
+              reason: `Agent profile ${id} sensitive configuration changed`,
+              onPostCommitFailure: (runtimeJids) =>
+                deps.queue.blockGroupsForRuntimeSafety?.(
+                  runtimeJids,
+                  `Agent profile ${id} runtime cleanup failed after configuration commit`,
+                ),
+            },
+            commit,
+          );
+          profile = result.value;
+          invalidatedRuntimeJids = result.runtimeJids.length;
+          deps.queue.unblockGroupsForRuntimeSafety?.(result.runtimeJids);
+        } catch (err) {
+          if (!(err instanceof WorkspaceRuntimeQuiesceError)) throw err;
+          const persistedProfile = err.persisted
+            ? (err.committedValue as ReturnType<typeof commit>)
+            : undefined;
+          logger.error(
+            { err, agentProfileId: id, persisted: err.persisted },
+            err.persisted
+              ? 'Agent profile persisted but post-commit runtime cleanup failed'
+              : 'Agent profile update aborted before persistence',
+          );
           return c.json(
             {
-              error: 'Runtime policy references unavailable capabilities',
-              invalid_runtime_policy: invalidReferences,
+              error: err.persisted
+                ? '智能体配置已更新，但运行时清理失败；请重试相同请求'
+                : '无法停止活动工作区；智能体配置未更新',
+              persisted: err.persisted,
+              retryable: true,
+              profile: persistedProfile,
             },
-            400,
+            503,
           );
         }
+      } else {
+        profile = commit();
+      }
+      if (!profile) return c.json({ error: '智能体配置不存在' }, 404);
 
-        // Direct DB/API consumers created before v48 may still have content in the
-        // old identity column. Migrated and newly-created legacy HTTP profiles put
-        // that all-purpose prompt in AGENTS. Route legacy PATCHes to whichever
-        // representation the profile currently uses so retries remain no-ops.
-        const legacyPromptTargetsIdentity =
-          existing.identity_prompt.length > 0 &&
-          existing.agents_prompt.length === 0;
-
-        const sensitiveConfigurationChanged =
-          (parsed.data.name !== undefined &&
-            parsed.data.name !== existing.name) ||
-          (usesFourPartPromptPayload(parsed.data)
-            ? (parsed.data.identity_prompt !== undefined &&
-                parsed.data.identity_prompt !== existing.identity_prompt) ||
-              (parsed.data.soul_prompt !== undefined &&
-                parsed.data.soul_prompt !== existing.soul_prompt) ||
-              (parsed.data.agents_prompt !== undefined &&
-                parsed.data.agents_prompt !== existing.agents_prompt) ||
-              (parsed.data.tools_prompt !== undefined &&
-                parsed.data.tools_prompt !== existing.tools_prompt)
-            : parsed.data.identity_prompt !== undefined &&
-              parsed.data.identity_prompt !==
-                (legacyPromptTargetsIdentity
-                  ? existing.identity_prompt
-                  : existing.agents_prompt)) ||
-          ((parsed.data.prompt_mode !== undefined ||
-            parsed.data.include_claude_preset !== undefined) &&
-            (parsed.data.prompt_mode ??
-              promptModeFromLegacyPreset(parsed.data.include_claude_preset)) !==
-              existing.prompt_mode) ||
-          (parsed.data.runtime_policy !== undefined &&
-            JSON.stringify(effectiveRuntimePolicy) !==
-              JSON.stringify(
-                normalizeAgentProfileRuntimePolicy(existing.runtime_policy),
-              )) ||
-          (parsed.data.model_config_id !== undefined &&
-            parsed.data.model_config_id !== existing.model_config_id);
-
-        let invalidatedRuntimeJids = 0;
-        const fourPartPromptPayload = usesFourPartPromptPayload(parsed.data);
-        const commit = () => {
-          const promptUpdates = fourPartPromptPayload
-            ? {
-                identityPrompt: parsed.data.identity_prompt,
-                soulPrompt: parsed.data.soul_prompt,
-                agentsPrompt: parsed.data.agents_prompt,
-                toolsPrompt: parsed.data.tools_prompt,
-              }
-            : {
-                ...(legacyPromptTargetsIdentity
-                  ? { identityPrompt: parsed.data.identity_prompt }
-                  : { agentsPrompt: parsed.data.identity_prompt }),
-              };
-          return updateAgentProfile(id, {
-            name: parsed.data.name,
-            ...promptUpdates,
-            promptMode:
-              parsed.data.prompt_mode ??
-              (parsed.data.include_claude_preset === undefined
-                ? undefined
-                : promptModeFromLegacyPreset(
-                    parsed.data.include_claude_preset,
-                  )),
-            avatarEmoji: parsed.data.avatar_emoji,
-            avatarColor: parsed.data.avatar_color,
-            modelConfigId: parsed.data.model_config_id,
-            runtimePolicy: parsed.data.runtime_policy,
-          });
-        };
-        let profile;
-        const deps = getWebDeps();
-        const profileWorkspaces = deps
-          ? listWorkspaceGroupsForAgentProfile(id)
-          : [];
-        const runtimeWasSafetyBlocked =
-          deps != null &&
-          profileWorkspaces.some(
-            ({ jid }) => deps.queue.isGroupRuntimeSafetyBlocked?.(jid) ?? false,
-          );
-        const shouldQuiesce =
-          sensitiveConfigurationChanged || runtimeWasSafetyBlocked;
-        const workspaces = shouldQuiesce ? profileWorkspaces : [];
-        if (shouldQuiesce && deps && workspaces.length > 0) {
-          try {
-            const result = await quiesceWorkspaceRunnersAroundCommit(
-              deps,
-              workspaces.map((workspace) => ({
-                folder: workspace.group.folder,
-                primaryJid: workspace.jid,
-              })),
-              {
-                reason: `Agent profile ${id} sensitive configuration changed`,
-                onPostCommitFailure: (runtimeJids) =>
-                  deps.queue.blockGroupsForRuntimeSafety?.(
-                    runtimeJids,
-                    `Agent profile ${id} runtime cleanup failed after configuration commit`,
-                  ),
-              },
-              commit,
-            );
-            profile = result.value;
-            invalidatedRuntimeJids = result.runtimeJids.length;
-            deps.queue.unblockGroupsForRuntimeSafety?.(result.runtimeJids);
-          } catch (err) {
-            if (!(err instanceof WorkspaceRuntimeQuiesceError)) throw err;
-            const persistedProfile = err.persisted
-              ? (err.committedValue as ReturnType<typeof commit>)
-              : undefined;
-            logger.error(
-              { err, agentProfileId: id, persisted: err.persisted },
-              err.persisted
-                ? 'Agent profile persisted but post-commit runtime cleanup failed'
-                : 'Agent profile update aborted before persistence',
-            );
-            return c.json(
-              {
-                error: err.persisted
-                  ? '智能体配置已更新，但运行时清理失败；请重试相同请求'
-                  : '无法停止活动工作区；智能体配置未更新',
-                persisted: err.persisted,
-                retryable: true,
-                profile: persistedProfile,
-              },
-              503,
-            );
-          }
-        } else {
-          profile = commit();
-        }
-        if (!profile) return c.json({ error: '智能体配置不存在' }, 404);
-
-        return c.json({
-          profile,
-          invalidated_runtime_jids: invalidatedRuntimeJids,
-        });
-      }),
+      return c.json({
+        profile,
+        invalidated_runtime_jids: invalidatedRuntimeJids,
+      });
+    }),
   );
 });
 
@@ -646,78 +630,76 @@ agentProfileRoutes.delete('/:id', authMiddleware, async (c) => {
 agentProfileRoutes.post('/:id/runtime-cleanup', authMiddleware, async (c) => {
   const user = c.get('user') as AuthUser;
   const id = c.req.param('id');
-  return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-    () =>
-      withAgentProfileLocks([id], async () => {
-        const profile = getActiveAgentProfile(id);
-        if (!profile) return c.json({ error: '智能体配置不存在' }, 404);
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
+    withAgentProfileLocks([id], async () => {
+      const profile = getActiveAgentProfile(id);
+      if (!profile) return c.json({ error: '智能体配置不存在' }, 404);
 
-        const deps = getWebDeps();
-        const profileWorkspaces = deps
-          ? listWorkspaceGroupsForAgentProfile(id)
-          : [];
-        if (!deps || profileWorkspaces.length === 0) {
-          return c.json({
-            success: true,
-            cleaned_runtime_jids: 0,
-            runtime_cleanup_pending: false,
-          });
-        }
-        const targets = profileWorkspaces.map((workspace) => ({
-          folder: workspace.group.folder,
-          primaryJid: workspace.jid,
-        }));
-        const runtimeJids = Array.from(
-          new Set(
-            targets.flatMap((target) =>
-              getWorkspaceRuntimeJids(deps, target.folder, target.primaryJid),
-            ),
+      const deps = getWebDeps();
+      const profileWorkspaces = deps
+        ? listWorkspaceGroupsForAgentProfile(id)
+        : [];
+      if (!deps || profileWorkspaces.length === 0) {
+        return c.json({
+          success: true,
+          cleaned_runtime_jids: 0,
+          runtime_cleanup_pending: false,
+        });
+      }
+      const targets = profileWorkspaces.map((workspace) => ({
+        folder: workspace.group.folder,
+        primaryJid: workspace.jid,
+      }));
+      const runtimeJids = Array.from(
+        new Set(
+          targets.flatMap((target) =>
+            getWorkspaceRuntimeJids(deps, target.folder, target.primaryJid),
           ),
+        ),
+      );
+      try {
+        const result = await quiesceWorkspaceRunnersAroundCommit(
+          deps,
+          targets,
+          {
+            reason: `Retry pending runtime cleanup for Agent profile ${id}`,
+            onPostCommitFailure: (failedRuntimeJids) =>
+              deps.queue.blockGroupsForRuntimeSafety?.(
+                failedRuntimeJids,
+                `Agent profile ${id} runtime cleanup retry failed`,
+              ),
+          },
+          () => undefined,
         );
-        try {
-          const result = await quiesceWorkspaceRunnersAroundCommit(
-            deps,
-            targets,
-            {
-              reason: `Retry pending runtime cleanup for Agent profile ${id}`,
-              onPostCommitFailure: (failedRuntimeJids) =>
-                deps.queue.blockGroupsForRuntimeSafety?.(
-                  failedRuntimeJids,
-                  `Agent profile ${id} runtime cleanup retry failed`,
-                ),
-            },
-            () => undefined,
-          );
-          deps.queue.unblockGroupsForRuntimeSafety?.(result.runtimeJids);
-          return c.json({
-            success: true,
-            cleaned_runtime_jids: result.runtimeJids.length,
-            runtime_cleanup_pending: false,
-          });
-        } catch (err) {
-          if (!(err instanceof WorkspaceRuntimeQuiesceError)) throw err;
-          // Keep the profile fail-closed even if a cleanup-only retry fails
-          // before its no-op commit. The original configuration is already
-          // durable, so every user can safely retry this owner-scoped endpoint.
-          deps.queue.blockGroupsForRuntimeSafety?.(
-            runtimeJids,
-            `Agent profile ${id} runtime cleanup retry failed`,
-          );
-          logger.error(
-            { err, agentProfileId: id },
-            'Agent profile runtime cleanup retry failed',
-          );
-          return c.json(
-            {
-              error: '工作区运行时清理失败，请重试',
-              retryable: true,
-              runtime_cleanup_pending: true,
-            },
-            503,
-          );
-        }
-      }),
+        deps.queue.unblockGroupsForRuntimeSafety?.(result.runtimeJids);
+        return c.json({
+          success: true,
+          cleaned_runtime_jids: result.runtimeJids.length,
+          runtime_cleanup_pending: false,
+        });
+      } catch (err) {
+        if (!(err instanceof WorkspaceRuntimeQuiesceError)) throw err;
+        // Keep the profile fail-closed even if a cleanup-only retry fails
+        // before its no-op commit. The original configuration is already
+        // durable, so every user can safely retry this owner-scoped endpoint.
+        deps.queue.blockGroupsForRuntimeSafety?.(
+          runtimeJids,
+          `Agent profile ${id} runtime cleanup retry failed`,
+        );
+        logger.error(
+          { err, agentProfileId: id },
+          'Agent profile runtime cleanup retry failed',
+        );
+        return c.json(
+          {
+            error: '工作区运行时清理失败，请重试',
+            retryable: true,
+            runtime_cleanup_pending: true,
+          },
+          503,
+        );
+      }
+    }),
   );
 });
 

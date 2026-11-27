@@ -64,17 +64,12 @@ import {
   deleteSession,
   getActiveAccount,
   getAgentProfile,
-  getUserById,
   getSessionProviderId,
   setSessionProviderId,
 } from './db.js';
 import { isApiError } from './agent-output-parser.js';
 import type { ClaudeProviderConfig } from './runtime-config.js';
-import {
-  loadManagedMcpLayers,
-  resolveManagedMcpPolicy,
-  type ManagedMcpLayers,
-} from './mcp-utils.js';
+import { loadMcpServers, resolveMcpPolicy } from './mcp-utils.js';
 import {
   loadClaudeContextMcpServers,
   mergeMcpServerLayers,
@@ -511,19 +506,6 @@ interface ResolvedProvider {
 
 type RunnerAgentProfile = NonNullable<ContainerInput['agentProfile']>;
 
-function ownerCanUseAdminOnlySystemMcp(
-  ownerId: string | null | undefined,
-): boolean {
-  if (!ownerId) return false;
-  try {
-    const owner = getUserById(ownerId);
-    return owner?.role === 'admin' && owner.status === 'active';
-  } catch {
-    // Database initialization/test harness failures must never widen access.
-    return false;
-  }
-}
-
 function sanitizeRuntimePolicyPathSegment(value: string): string {
   return (
     value
@@ -639,15 +621,15 @@ function resolveAgentProfileUserSkillsPolicy(
 }
 
 function resolveAgentProfileMcpPolicy(
-  layers: ManagedMcpLayers,
+  servers: Record<string, Record<string, unknown>>,
   agentProfile?: RunnerAgentProfile,
 ): {
   servers: Record<string, Record<string, unknown>>;
   replaceMcpServers: boolean;
 } {
   const policy = agentProfile?.runtimePolicy?.mcp;
-  const resolved = resolveManagedMcpPolicy(
-    layers,
+  const resolved = resolveMcpPolicy(
+    servers,
     policy ?? { mode: 'inherit', ids: [] },
   );
   if (resolved.missing.length > 0) {
@@ -667,15 +649,8 @@ function resolveRuntimeMcpServers(
   group: RegisteredGroup,
   agentProfile?: RunnerAgentProfile,
 ): Record<string, Record<string, unknown>> {
-  const managedLayers = group.created_by
-    ? loadManagedMcpLayers(group.created_by, {
-        allowAdminOnlySystemMcp: ownerCanUseAdminOnlySystemMcp(
-          group.created_by,
-        ),
-      })
-    : { system: {}, user: {}, restrictedSystemIds: [] };
   const managed = resolveAgentProfileMcpPolicy(
-    managedLayers,
+    loadMcpServers(),
     agentProfile,
   ).servers;
   const context = loadClaudeContextMcpServers({

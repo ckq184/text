@@ -28,7 +28,7 @@
 | `/api/tasks`                       | `src/routes/tasks.ts`            | 定时任务和运行               |
 | `/api/memory`                      | `src/routes/memory.ts`           | Workspace Memory v2          |
 | `/api/skills`                      | `src/routes/skills.ts`           | 用户 Skills                  |
-| `/api/mcp-servers`                 | `src/routes/mcp-servers.ts`      | 用户/系统 MCP                |
+| `/api/mcp-servers`                 | `src/routes/mcp-servers.ts`      | 托管 MCP 单一列表            |
 | `/api/browse`                      | `src/routes/browse.ts`           | Host 目录选择                |
 | `/api`                             | `src/routes/monitor.ts`          | 健康、状态和 Docker 构建     |
 | `/api/messages`、`/api/follow-ups` | `src/web.ts`                     | 消息发送和 Follow-up         |
@@ -369,9 +369,20 @@ Skills：
 
 MCP：
 
+托管 MCP 只有一份列表和一份存储（`data/mcp-servers/servers.json` 与
+`secrets.json`），不再区分系统/个人作用域，也不按账号分目录。
+
 - `GET|POST /api/mcp-servers`
-- `GET|PATCH|DELETE /api/mcp-servers/:id`
-- `POST /api/mcp-servers/sync-host`
+  - 列表返回 `{ servers: [...] }`；每项含 `id`、定义字段，以及
+    `envKeys`、`headerKeys`、`hasEnvSecrets`、`hasHeaderSecrets`。
+  - 不返回值密钥，也不再返回 `source`、`sourceKey`、`readonly`、
+    `memberAccess`、`runtimeAvailable`。
+- `GET|PATCH|DELETE /api/mcp-servers/:id`：按 `id` 操作，`?source=` 不再使用。
+- `POST /api/mcp-servers/sync-host`：管理员把宿主机 `~/.claude` MCP 作为独立
+  副本导入该单一列表；重复导入跳过同名项，不覆盖已有定义。
+- 请求体中的 `scope`、`memberAccess` 已删除；携带时返回 400。
+- Agent 档案的 `runtime_policy.mcp.ids` 只接受裸 id；带 `system:` / `user:`
+  前缀的旧引用按缺失能力报错，需要在档案里重新选择（不做前缀剥离）。
 
 ## Workspace Memory v2
 

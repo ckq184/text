@@ -11,11 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { McpServerCreate } from '../../stores/mcp-servers';
-import type { McpServerSource } from '../../utils/mcp-servers';
 
 interface AddMcpServerDialogProps {
   open: boolean;
-  isAdmin: boolean;
   onClose: () => void;
   onAdd: (server: McpServerCreate) => Promise<void>;
 }
@@ -26,12 +24,10 @@ type ServerType = 'stdio' | 'http' | 'sse';
 
 export function AddMcpServerDialog({
   open,
-  isAdmin,
   onClose,
   onAdd,
 }: AddMcpServerDialogProps) {
   const [id, setId] = useState('');
-  const [scope, setScope] = useState<McpServerSource>('user');
   const [serverType, setServerType] = useState<ServerType>('stdio');
   const [command, setCommand] = useState('');
   const [args, setArgs] = useState<string[]>([]);
@@ -45,7 +41,6 @@ export function AddMcpServerDialog({
 
   const reset = () => {
     setId('');
-    setScope('user');
     setServerType('stdio');
     setCommand('');
     setArgs([]);
@@ -97,7 +92,6 @@ export function AddMcpServerDialog({
         }
         await onAdd({
           id: id.trim(),
-          scope,
           type: serverType as 'http' | 'sse',
           url: url.trim(),
           headers: Object.keys(headersObj).length > 0 ? headersObj : undefined,
@@ -111,7 +105,6 @@ export function AddMcpServerDialog({
         }
         await onAdd({
           id: id.trim(),
-          scope,
           command: command.trim(),
           args: args.length > 0 ? args : undefined,
           env: Object.keys(envObj).length > 0 ? envObj : undefined,
@@ -135,37 +128,6 @@ export function AddMcpServerDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {isAdmin && (
-            <div>
-              <Label className="mb-1">归属范围</Label>
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    ['user', '我的 MCP', '仅你和你的智能体可用'],
-                    ['system', '系统 MCP', '所有账号可见，在此统一维护'],
-                  ] as const
-                ).map(([value, title, description]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => setScope(value)}
-                    className={`rounded-lg border px-3 py-2 text-left transition-colors ${
-                      scope === value
-                        ? 'border-primary bg-brand-50 ring-1 ring-primary'
-                        : 'border-border hover:bg-muted/60'
-                    }`}
-                  >
-                    <span className="block text-sm font-medium">{title}</span>
-                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                      {description}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* ID */}
           <div>
             <Label htmlFor="mcp-id" className="mb-1">

@@ -227,7 +227,7 @@ data/
 ├── memory/
 ├── skills/
 ├── builtin-skills/
-├── mcp-servers/{userId}/
+├── mcp-servers/
 ├── agent-profile-runtime/
 ├── env/
 └── extra/

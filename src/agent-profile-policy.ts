@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { DATA_DIR } from './config.js';
-import { loadManagedMcpLayers, resolveManagedMcpPolicy } from './mcp-utils.js';
+import { loadMcpServers, resolveMcpPolicy } from './mcp-utils.js';
 import { getEffectiveExternalDir } from './runtime-config.js';
 import { validateSkillId, validateSkillPath } from './skill-utils.js';
 import type { AgentProfileRuntimePolicy } from './types.js';
@@ -38,20 +38,16 @@ export function hasEmptyCustomHostSkillSelection(
 }
 
 export function validateRuntimePolicyReferences(
-  userId: string,
   policy: AgentProfileRuntimePolicy,
-  allowAdminOnlySystemMcp: boolean,
 ): {
   skills: string[];
   host_skills: string[];
   mcp: string[];
-  restricted_system_mcp: string[];
 } {
   const invalid = {
     skills: [] as string[],
     host_skills: [] as string[],
     mcp: [] as string[],
-    restricted_system_mcp: [] as string[],
   };
 
   if (policy.skills.mode === 'custom') {
@@ -81,19 +77,7 @@ export function validateRuntimePolicyReferences(
   }
 
   if (policy.mcp.mode === 'custom') {
-    const layers = loadManagedMcpLayers(userId, {
-      allowAdminOnlySystemMcp,
-    });
-    invalid.mcp.push(...resolveManagedMcpPolicy(layers, policy.mcp).missing);
-    if (!allowAdminOnlySystemMcp) {
-      const restricted = new Set(layers.restrictedSystemIds);
-      invalid.restricted_system_mcp.push(
-        ...policy.mcp.ids.filter((reference) => {
-          if (!reference.startsWith('system:')) return false;
-          return restricted.has(reference.slice('system:'.length));
-        }),
-      );
-    }
+    invalid.mcp.push(...resolveMcpPolicy(loadMcpServers(), policy.mcp).missing);
   }
   return invalid;
 }

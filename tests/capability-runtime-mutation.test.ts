@@ -72,12 +72,14 @@ beforeEach(() => {
 });
 
 describe('capability runtime mutation invalidation', () => {
-  test('system MCP mutation targets every inherit or source-qualified custom Agent', async () => {
+  test('MCP mutation targets every inherit or bare-id custom Agent', async () => {
     state.profiles.push(
       profile('u1-inherit', { mode: 'inherit', ids: [] }),
       profile('u1-disabled', { mode: 'disabled', ids: [] }),
-      profile('u2-custom', { mode: 'custom', ids: ['system:platform'] }),
-      profile('u2-other', { mode: 'custom', ids: ['system:other'] }),
+      profile('u2-custom', { mode: 'custom', ids: ['platform'] }),
+      // Legacy prefixed references no longer identify the managed server, so
+      // they must not quiesce that Agent's workspaces on a platform mutation.
+      profile('u2-other', { mode: 'custom', ids: ['system:platform'] }),
     );
     state.workspaces.set('u1-inherit', workspace('u1-inherit-folder'));
     state.workspaces.set('u1-disabled', workspace('u1-disabled-folder'));
@@ -88,10 +90,9 @@ describe('capability runtime mutation invalidation', () => {
     const result = await runtime.mutateCapabilityAroundRuntimeQuiesce(
       {
         kind: 'mcp',
-        scope: 'system',
         ids: ['platform'],
       },
-      'system MCP updated',
+      'MCP updated',
       () => {
         committed = true;
       },
@@ -117,7 +118,6 @@ describe('capability runtime mutation invalidation', () => {
     const repaired = await runtime.repairCapabilityRuntimeSafetyBlock(
       {
         kind: 'mcp',
-        scope: 'user',
         ids: ['private'],
       },
       'retry cleanup',

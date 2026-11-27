@@ -220,16 +220,13 @@ export type CapabilityLayerSource =
   | 'host'
   | 'project'
   | 'workspace'
-  | 'managed'
-  | 'system'
-  | 'user';
+  | 'managed';
 
 export interface EffectiveCapabilityEntry {
   id: string;
   source: CapabilityLayerSource;
   overrides: CapabilityLayerSource[];
   available: boolean;
-  unavailableReason?: 'system_admin_only';
 }
 
 export interface AgentCapabilityPreview {

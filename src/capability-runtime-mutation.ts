@@ -15,7 +15,6 @@ export type CapabilityMutationImpact =
     }
   | {
       kind: 'mcp';
-      scope: 'system' | 'user';
       /** Omit when a bulk import may add/update more than one MCP server. */
       ids?: string[];
     };
@@ -45,18 +44,7 @@ function profileUsesCapability(
   if (!impact.ids || impact.ids.length === 0) return true;
 
   const ids = new Set(impact.ids);
-  if (impact.kind === 'skills') {
-    return policy.ids.some((id) => ids.has(id));
-  }
-  return policy.ids.some((reference) => {
-    if (impact.scope === 'system') {
-      return reference.startsWith('system:') && ids.has(reference.slice(7));
-    }
-    // Bare MCP ids are legacy user-scope references.
-    return reference.startsWith('user:')
-      ? ids.has(reference.slice(5))
-      : !reference.startsWith('system:') && ids.has(reference);
-  });
+  return policy.ids.some((id) => ids.has(id));
 }
 
 function listCapabilityMutationRuntimeTargets(

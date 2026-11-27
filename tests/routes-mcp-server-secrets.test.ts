@@ -2,7 +2,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ckqclaw-mcp-secrets-'));
 
@@ -25,7 +33,7 @@ vi.mock('../src/middleware/auth.ts', () => ({
 }));
 
 const routes = (await import('../src/routes/mcp-servers.js')).default;
-const { loadUserMcpServers } = await import('../src/mcp-utils.js');
+const { loadMcpServers } = await import('../src/mcp-utils.js');
 const app = new Hono().route('/api/mcp-servers', routes);
 
 // POSIX-only mode assertion: NTFS has no permission-bit semantics (stat
@@ -38,11 +46,14 @@ function expectSecretsFileMode0600(secretsPath: string): void {
 }
 
 beforeAll(() => fs.mkdirSync(tmpDir, { recursive: true }));
+beforeEach(() => {
+  fs.rmSync(path.join(tmpDir, 'mcp-servers'), { recursive: true, force: true });
+});
 afterAll(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 describe('MCP secret exposure boundary', () => {
   test('first runtime read atomically migrates legacy embedded secrets and is idempotent', () => {
-    const root = path.join(tmpDir, 'mcp-servers', 'legacy-owner');
+    const root = path.join(tmpDir, 'mcp-servers');
     fs.mkdirSync(root, { recursive: true });
     const definitionsPath = path.join(root, 'servers.json');
     fs.writeFileSync(
@@ -59,7 +70,7 @@ describe('MCP secret exposure boundary', () => {
       }),
     );
 
-    expect(loadUserMcpServers('legacy-owner').legacy).toMatchObject({
+    expect(loadMcpServers().legacy).toMatchObject({
       env: { TOKEN: 'legacy-secret' },
     });
     expect(fs.readFileSync(definitionsPath, 'utf8')).not.toContain(
@@ -70,14 +81,14 @@ describe('MCP secret exposure boundary', () => {
     expect(firstSecrets).toContain('legacy-secret');
     expectSecretsFileMode0600(secretsPath);
 
-    expect(loadUserMcpServers('legacy-owner').legacy).toMatchObject({
+    expect(loadMcpServers().legacy).toMatchObject({
       env: { TOKEN: 'legacy-secret' },
     });
     expect(fs.readFileSync(secretsPath, 'utf8')).toBe(firstSecrets);
   });
 
   test('reclaims a pre-existing stale migration lock without leaving plaintext secrets', () => {
-    const root = path.join(tmpDir, 'mcp-servers', 'stale-lock-owner');
+    const root = path.join(tmpDir, 'mcp-servers');
     fs.mkdirSync(root, { recursive: true });
     const definitionsPath = path.join(root, 'servers.json');
     const secretsPath = path.join(root, 'secrets.json');
@@ -109,7 +120,7 @@ describe('MCP secret exposure boundary', () => {
     const staleAt = new Date(Date.now() - 60 * 60 * 1000);
     fs.utimesSync(lockPath, staleAt, staleAt);
 
-    expect(loadUserMcpServers('stale-lock-owner').legacy).toMatchObject({
+    expect(loadMcpServers().legacy).toMatchObject({
       env: { TOKEN: 'stale-lock-secret' },
     });
     expect(fs.existsSync(lockPath)).toBe(false);
@@ -125,7 +136,7 @@ describe('MCP secret exposure boundary', () => {
   });
 
   test('does not remove a live migration lock owned by this process', () => {
-    const root = path.join(tmpDir, 'mcp-servers', 'live-lock-owner');
+    const root = path.join(tmpDir, 'mcp-servers');
     fs.mkdirSync(root, { recursive: true });
     const definitionsPath = path.join(root, 'servers.json');
     const lockPath = path.join(root, '.secret-migration.lock');
@@ -149,7 +160,7 @@ describe('MCP secret exposure boundary', () => {
     };
     fs.writeFileSync(lockPath, JSON.stringify(liveOwner), { mode: 0o600 });
 
-    expect(loadUserMcpServers('live-lock-owner').legacy).toMatchObject({
+    expect(loadMcpServers().legacy).toMatchObject({
       env: { TOKEN: 'live-lock-secret' },
     });
     expect(JSON.parse(fs.readFileSync(lockPath, 'utf8'))).toMatchObject(
@@ -160,7 +171,7 @@ describe('MCP secret exposure boundary', () => {
     );
 
     fs.rmSync(lockPath);
-    loadUserMcpServers('live-lock-owner');
+    loadMcpServers();
     expect(fs.readFileSync(definitionsPath, 'utf8')).not.toContain(
       'live-lock-secret',
     );
@@ -204,7 +215,7 @@ describe('MCP secret exposure boundary', () => {
     });
     expect(JSON.stringify(detailBody)).not.toContain('top-secret');
 
-    const root = path.join(tmpDir, 'mcp-servers', 'mcp-secret-user');
+    const root = path.join(tmpDir, 'mcp-servers');
     expect(
       fs.readFileSync(path.join(root, 'servers.json'), 'utf8'),
     ).not.toContain('top-secret');
@@ -231,7 +242,7 @@ describe('MCP secret exposure boundary', () => {
       body: JSON.stringify({ description: 'updated without secret fields' }),
     });
     expect(preserve.status).toBe(200);
-    expect(loadUserMcpServers('mcp-secret-user').patch_secret).toMatchObject({
+    expect(loadMcpServers().patch_secret).toMatchObject({
       env: { PATCH_TOKEN: 'patch-secret' },
     });
 
@@ -244,9 +255,7 @@ describe('MCP secret exposure boundary', () => {
     expect(await clear.json()).toMatchObject({
       server: { envKeys: [], hasEnvSecrets: false },
     });
-    expect(
-      loadUserMcpServers('mcp-secret-user').patch_secret,
-    ).not.toHaveProperty('env');
+    expect(loadMcpServers().patch_secret).not.toHaveProperty('env');
   });
 
   test('does not echo HTTP header values from create or list responses', async () => {

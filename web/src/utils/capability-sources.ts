@@ -6,8 +6,6 @@ const SOURCE_LABELS: Record<CapabilityLayerSource, string> = {
   project: '系统强制',
   workspace: '工作区项目',
   managed: '系统附加',
-  system: '系统 MCP',
-  user: '我的 MCP',
 };
 
 export function capabilitySourceLabel(source: CapabilityLayerSource): string {

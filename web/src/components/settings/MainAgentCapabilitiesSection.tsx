@@ -7,10 +7,7 @@ import { useAgentProfilesStore } from '../../stores/agent-profiles';
 import { useMcpServersStore } from '../../stores/mcp-servers';
 import { useSkillsStore } from '../../stores/skills';
 import type { AgentEffortLevel, AgentProfileRuntimePolicy } from '../../types';
-import {
-  buildMcpPolicyOptions,
-  normalizeMcpPolicyReferences,
-} from '../../utils/mcp-servers';
+import { buildMcpPolicyOptions } from '../../utils/mcp-servers';
 import { PolicyResourcePicker } from '../agents/PolicyResourcePicker';
 import { AgentSkillsPolicyEditor } from '../agents/AgentSkillsPolicyEditor';
 import { EffectiveCapabilitiesPreview } from '../agents/EffectiveCapabilitiesPreview';
@@ -91,7 +88,7 @@ export function MainAgentCapabilitiesSection() {
     setHostSkillsMode(hostPolicy.mode);
     setHostSkillIds(hostPolicy.ids);
     setMcpMode(profile.runtime_policy.mcp.mode);
-    setMcpIds(normalizeMcpPolicyReferences(profile.runtime_policy.mcp.ids));
+    setMcpIds(profile.runtime_policy.mcp.ids);
     setModelConfigId(profile.model_config_id ?? 'inherit');
     setEffort(profile.runtime_policy.reasoning?.effort ?? 'inherit');
   }, [profile?.id, profile?.updated_at]);
@@ -178,9 +175,7 @@ export function MainAgentCapabilitiesSection() {
         JSON.stringify(persistedHostPolicy?.ids ?? []) ||
       mcpMode !== profile.runtime_policy.mcp.mode ||
       JSON.stringify(mcpIds) !==
-        JSON.stringify(
-          normalizeMcpPolicyReferences(profile.runtime_policy.mcp.ids),
-        ));
+        JSON.stringify(profile.runtime_policy.mcp.ids));
 
   const currentRuntimePolicy = useMemo<AgentProfileRuntimePolicy | null>(
     () =>

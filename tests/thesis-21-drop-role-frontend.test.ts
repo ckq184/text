@@ -11,7 +11,8 @@ import { removeTmpDirRecursive } from './helpers/remove-tmp-dir.js';
 // 公开用户对象保留 role: 'admin' 并去掉只对多用户有意义的字段。
 //
 // MCP 页面按 issue 非目标“不改 MCP 页面（THESIS-37）”豁免：系统/个人
-// 作用域与“导入宿主机副本”的角色门随 THESIS-37 一起删除。
+// 作用域已随 THESIS-37 删除；“导入宿主机副本”按钮仍按管理员显隐，
+// 对应的后端路由也保留管理员校验（宿主机导入属于非目标）。
 const MCP_ROLE_GATE_EXEMPT = new Set([
   'web/src/pages/McpServersPage.tsx',
   'web/src/components/mcp-servers/AddMcpServerDialog.tsx',

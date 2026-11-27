@@ -76,7 +76,7 @@ Origin 校验独立于 HTTP CORS：同源放行；存在 Origin 但不在白名�
 | `/api/agent-profiles/*`                             | 登录；不按 `owner_user_id` 过滤                          |
 | `/api/channel-accounts/*`                           | 登录；不按 `owner_user_id` 过滤，渠道多账号仍各自独立    |
 | `/api/skills/*`                                     | 登录；固定托管目录 `data/skills/` 读写（不按账号分目录） |
-| 用户级 `/api/mcp-servers/*`                         | 登录；按账号存储目录读写                                 |
+| `/api/mcp-servers/*`                                | 登录；读写单一托管列表，不再按账号或作用域分目录         |
 
 渠道账号的“多账号”指同一 Provider 下的多个机器人身份，不是多个 Web 用户：每个渠道 JID 与挂载仍携带 `channel_account_id`，凭据只在对应账号的加密 secret 里，互不串用。
 

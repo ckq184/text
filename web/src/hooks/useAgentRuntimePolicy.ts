@@ -1,8 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import {
-  buildMcpPolicyOptions,
-  normalizeMcpPolicyReferences,
-} from '../utils/mcp-servers';
+import { buildMcpPolicyOptions } from '../utils/mcp-servers';
 import {
   getAgentContextSource,
   type AgentContextSource,
@@ -82,7 +79,7 @@ export function useAgentRuntimePolicy() {
     };
     setHostSkillsSaveStatus('idle');
     setMcpMode(normalized.mcp.mode);
-    setMcpIds(normalizeMcpPolicyReferences(normalized.mcp.ids));
+    setMcpIds(normalized.mcp.ids);
     setContextSource(getAgentContextSource(normalized));
     setStoredAutoCompactWindow(normalized.context?.auto_compact_window ?? 0);
     setStoredAutoCompactPercentage(

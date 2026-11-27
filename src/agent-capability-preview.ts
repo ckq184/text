@@ -3,11 +3,7 @@ import path from 'node:path';
 import { DATA_DIR, GROUPS_DIR } from './config.js';
 import { buildEffectiveMcpManifest } from './effective-mcp-manifest.js';
 import { getEffectiveExternalDir } from './runtime-config.js';
-import {
-  loadManagedMcpLayers,
-  parseManagedMcpReference,
-  resolveManagedMcpPolicy,
-} from './mcp-utils.js';
+import { loadMcpServers, resolveMcpPolicy } from './mcp-utils.js';
 import {
   getHostClaudeMcpSourcePaths,
   loadClaudeContextMcpServers,
@@ -29,16 +25,13 @@ export type CapabilityLayerSource =
   | 'host'
   | 'project'
   | 'workspace'
-  | 'managed'
-  | 'system'
-  | 'user';
+  | 'managed';
 
 export interface EffectiveCapabilityEntry {
   id: string;
   source: CapabilityLayerSource;
   overrides: CapabilityLayerSource[];
   available: boolean;
-  unavailableReason?: 'system_admin_only';
 }
 
 export interface AgentCapabilityPreview {
@@ -89,8 +82,6 @@ function mergeLayers(
   layers: Array<{
     source: CapabilityLayerSource;
     ids: string[];
-    available?: boolean;
-    unavailableReason?: EffectiveCapabilityEntry['unavailableReason'];
   }>,
 ): { entries: EffectiveCapabilityEntry[]; conflicts: string[] } {
   const entries = new Map<string, EffectiveCapabilityEntry>();
@@ -107,10 +98,7 @@ function mergeLayers(
               (source, index, all) => all.indexOf(source) === index,
             )
           : [],
-        available: layer.available !== false,
-        ...(layer.available === false && layer.unavailableReason
-          ? { unavailableReason: layer.unavailableReason }
-          : {}),
+        available: true,
       });
     }
   }
@@ -129,7 +117,6 @@ function mcpIds(filePath: string): string[] {
 export function buildAgentCapabilityPreview(options: {
   profile: AgentProfile;
   workspace?: { jid: string; group: RegisteredGroup };
-  ownerRole?: 'admin';
 }): AgentCapabilityPreview {
   const { profile, workspace } = options;
   const policy = profile.runtime_policy;
@@ -181,39 +168,19 @@ export function buildAgentCapabilityPreview(options: {
     conflicts: skillManifest.conflicts,
   };
 
-  const allowAdminOnlySystemMcp = options.ownerRole === 'admin';
-  const managedMcpLayers = loadManagedMcpLayers(profile.owner_user_id, {
-    // Preview needs the complete catalogue so it can explain why a system
-    // server is unavailable instead of making it disappear.
-    allowAdminOnlySystemMcp: true,
-  });
-  const restrictedSystemIds = new Set(
-    allowAdminOnlySystemMcp ? [] : managedMcpLayers.restrictedSystemIds,
-  );
-  let selectedSystemMcpIds: string[] = [];
-  let selectedUserMcpIds: string[] = [];
-  if (policy.mcp.mode === 'inherit') {
-    selectedSystemMcpIds = Object.keys(managedMcpLayers.system);
-    selectedUserMcpIds = Object.keys(managedMcpLayers.user);
-  } else if (policy.mcp.mode === 'custom') {
-    for (const reference of policy.mcp.ids) {
-      const parsed = parseManagedMcpReference(reference);
-      if (
-        Object.prototype.hasOwnProperty.call(
-          managedMcpLayers[parsed.scope],
-          parsed.id,
-        )
-      ) {
-        if (parsed.scope === 'system') selectedSystemMcpIds.push(parsed.id);
-        else selectedUserMcpIds.push(parsed.id);
-      }
-    }
-  }
+  const managedMcpServers = loadMcpServers();
+  const selectedManagedMcpIds =
+    policy.mcp.mode === 'inherit'
+      ? Object.keys(managedMcpServers)
+      : policy.mcp.mode === 'custom'
+        ? policy.mcp.ids.filter((id) =>
+            Object.prototype.hasOwnProperty.call(managedMcpServers, id),
+          )
+        : [];
   const mcpLayers: Array<{
     source: CapabilityLayerSource;
     ids: string[];
     available?: boolean;
-    unavailableReason?: EffectiveCapabilityEntry['unavailableReason'];
   }> = [];
   if (hostContext) {
     mcpLayers.push({
@@ -231,30 +198,10 @@ export function buildAgentCapabilityPreview(options: {
       ],
     });
   }
-  mcpLayers.push({
-    source: 'system',
-    ids: selectedSystemMcpIds.filter((id) => !restrictedSystemIds.has(id)),
-  });
-  mcpLayers.push({
-    source: 'system',
-    ids: selectedSystemMcpIds.filter((id) => restrictedSystemIds.has(id)),
-    available: false,
-    unavailableReason: 'system_admin_only',
-  });
-  mcpLayers.push({ source: 'user', ids: selectedUserMcpIds });
+  mcpLayers.push({ source: 'managed', ids: selectedManagedMcpIds });
   const mcp = mergeLayers(mcpLayers);
-  const runtimeManagedLayers = allowAdminOnlySystemMcp
-    ? managedMcpLayers
-    : {
-        ...managedMcpLayers,
-        system: Object.fromEntries(
-          Object.entries(managedMcpLayers.system).filter(
-            ([id]) => !restrictedSystemIds.has(id),
-          ),
-        ),
-      };
-  const runtimeManagedServers = resolveManagedMcpPolicy(
-    runtimeManagedLayers,
+  const runtimeManagedServers = resolveMcpPolicy(
+    managedMcpServers,
     policy.mcp,
   ).servers;
   const contextMcpServers = workspaceDir
@@ -289,14 +236,7 @@ export function buildAgentCapabilityPreview(options: {
     );
   }
   if (mcp.conflicts.length > 0)
-    notes.push(
-      '同名 MCP 按宿主机 → 工作区 → 系统 MCP → 用户 MCP 的稳定顺序覆盖。',
-    );
-  if (restrictedSystemIds.size > 0) {
-    notes.push(
-      `有 ${restrictedSystemIds.size} 个系统 MCP 当前不可用，智能体不会继承。`,
-    );
-  }
+    notes.push('同名 MCP 按宿主机 → 工作区 → CKQClaw 附加的稳定顺序覆盖。');
 
   return {
     workspace: workspace

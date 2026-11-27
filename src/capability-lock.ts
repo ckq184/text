@@ -6,13 +6,11 @@ type LockState = {
 const capabilityLocks = new Map<string, LockState>();
 
 /**
- * Single-account installs have one account-scoped capability store; the lock
- * no longer needs a per-user segment. Kept distinct from the system-scope lock
- * so account-only and system-only operations can still proceed in parallel.
+ * Single-account installs have one account-scoped capability store. The lock
+ * no longer needs a per-user or per-scope segment: Skills, MCP servers and
+ * Agent policy commits all serialize on this key.
  */
 export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account';
-
-export const SYSTEM_CAPABILITY_LOCK_KEY = 'system';
 
 async function acquireCapabilityLock(key: string): Promise<() => void> {
   let state = capabilityLocks.get(key);
@@ -43,8 +41,8 @@ async function acquireCapabilityLock(key: string): Promise<() => void> {
 
 /**
  * Serializes Agent policy validation/commit with capability mutations. Keys
- * are acquired lexically so operations spanning system + user scopes cannot
- * deadlock with single-scope mutations.
+ * are acquired lexically so a future multi-key operation cannot deadlock with
+ * single-key mutations.
  */
 export async function withCapabilityScopeLocks<T>(
   keys: string[],

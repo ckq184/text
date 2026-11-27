@@ -1,18 +1,9 @@
 import { create } from 'zustand';
 import { api } from '../api/client';
-import {
-  mcpServerEndpoint,
-  normalizeMcpServers,
-  type McpServerSource,
-} from '../utils/mcp-servers';
+import { mcpServerEndpoint } from '../utils/mcp-servers';
 
 export interface McpServer {
   id: string;
-  source: McpServerSource;
-  sourceKey: string;
-  readonly: boolean;
-  conflictSources: McpServerSource[];
-  effective: boolean;
   // stdio type
   command?: string;
   args?: string[];
@@ -23,9 +14,6 @@ export interface McpServer {
   url?: string;
   headerKeys?: string[];
   hasHeaderSecrets?: boolean;
-  memberAccess?: 'admin_only' | 'shared';
-  runtimeAvailable?: boolean;
-  unavailableReason?: 'system_admin_only';
   // metadata
   enabled: boolean;
   importedFromHost?: boolean;
@@ -43,7 +31,6 @@ interface SyncHostResult {
 
 export interface McpServerCreate {
   id: string;
-  scope: McpServerSource;
   command?: string;
   args?: string[];
   env?: Record<string, string>;
@@ -51,7 +38,6 @@ export interface McpServerCreate {
   url?: string;
   headers?: Record<string, string>;
   description?: string;
-  memberAccess?: 'admin_only' | 'shared';
 }
 
 interface McpServerUpdate {
@@ -63,7 +49,6 @@ interface McpServerUpdate {
   headers?: Record<string, string> | null;
   description?: string;
   enabled?: boolean;
-  memberAccess?: 'admin_only' | 'shared';
 }
 
 interface McpServersState {
@@ -74,11 +59,19 @@ interface McpServersState {
 
   loadServers: () => Promise<void>;
   addServer: (server: McpServerCreate) => Promise<void>;
-  getServer: (sourceKey: string) => Promise<McpServer>;
-  updateServer: (sourceKey: string, updates: McpServerUpdate) => Promise<void>;
-  toggleServer: (sourceKey: string, enabled: boolean) => Promise<void>;
-  deleteServer: (sourceKey: string) => Promise<void>;
+  getServer: (id: string) => Promise<McpServer>;
+  updateServer: (id: string, updates: McpServerUpdate) => Promise<void>;
+  toggleServer: (id: string, enabled: boolean) => Promise<void>;
+  deleteServer: (id: string) => Promise<void>;
   syncHostServers: () => Promise<SyncHostResult>;
+}
+
+function withSecretKeyDefaults(server: McpServer): McpServer {
+  return {
+    ...server,
+    envKeys: server.envKeys ?? [],
+    headerKeys: server.headerKeys ?? [],
+  };
 }
 
 export const useMcpServersStore = create<McpServersState>((set, get) => ({
@@ -92,12 +85,7 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
     try {
       const data = await api.get<{ servers: McpServer[] }>('/api/mcp-servers');
       set({
-        servers: normalizeMcpServers(data.servers).map((server) => ({
-          ...server,
-          readonly: server.readonly ?? false,
-          envKeys: server.envKeys ?? [],
-          headerKeys: server.headerKeys ?? [],
-        })),
+        servers: data.servers.map(withSecretKeyDefaults),
         loading: false,
         error: null,
       });
@@ -120,22 +108,14 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
     }
   },
 
-  getServer: async (sourceKey) => {
-    const data = await api.get<{ server: McpServer }>(
-      mcpServerEndpoint(sourceKey),
-    );
-    const [server] = normalizeMcpServers([data.server]);
-    return {
-      ...server,
-      readonly: server.readonly ?? false,
-      envKeys: server.envKeys ?? [],
-      headerKeys: server.headerKeys ?? [],
-    };
+  getServer: async (id) => {
+    const data = await api.get<{ server: McpServer }>(mcpServerEndpoint(id));
+    return withSecretKeyDefaults(data.server);
   },
 
-  updateServer: async (sourceKey, updates) => {
+  updateServer: async (id, updates) => {
     try {
-      await api.patch(mcpServerEndpoint(sourceKey), updates);
+      await api.patch(mcpServerEndpoint(id), updates);
       set({ error: null });
       await get().loadServers();
     } catch (err) {
@@ -144,9 +124,9 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
     }
   },
 
-  toggleServer: async (sourceKey, enabled) => {
+  toggleServer: async (id, enabled) => {
     try {
-      await api.patch(mcpServerEndpoint(sourceKey), {
+      await api.patch(mcpServerEndpoint(id), {
         enabled,
       });
       set({ error: null });
@@ -158,9 +138,9 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
     }
   },
 
-  deleteServer: async (sourceKey) => {
+  deleteServer: async (id) => {
     try {
-      await api.delete(mcpServerEndpoint(sourceKey));
+      await api.delete(mcpServerEndpoint(id));
       set({ error: null });
       await get().loadServers();
     } catch (err) {

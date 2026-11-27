@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import {
   ACCOUNT_CAPABILITY_LOCK_KEY,
-  SYSTEM_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../src/capability-lock.js';
 
-describe('capability scope lock', () => {
-  test('serializes Agent policy validation/commit with an account mutation', async () => {
+describe('account capability lock', () => {
+  test('serializes Agent policy validation/commit with a capability mutation', async () => {
     const events: string[] = [];
     let releasePolicy!: () => void;
     let markPolicyStarted!: () => void;
@@ -16,13 +15,15 @@ describe('capability scope lock', () => {
     const policyStarted = new Promise<void>((resolve) => {
       markPolicyStarted = resolve;
     });
-    const keys = [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY];
-    const policy = withCapabilityScopeLocks(keys, async () => {
-      events.push('policy:validate');
-      markPolicyStarted();
-      await policyGate;
-      events.push('policy:commit');
-    });
+    const policy = withCapabilityScopeLocks(
+      [ACCOUNT_CAPABILITY_LOCK_KEY],
+      async () => {
+        events.push('policy:validate');
+        markPolicyStarted();
+        await policyGate;
+        events.push('policy:commit');
+      },
+    );
     await policyStarted;
     const mutation = withCapabilityScopeLocks(
       [ACCOUNT_CAPABILITY_LOCK_KEY],
@@ -34,36 +35,35 @@ describe('capability scope lock', () => {
     expect(events).toEqual(['policy:validate', 'policy:commit', 'mutation']);
   });
 
-  test('system mutation cannot race any account policy that selects system MCP', async () => {
+  test('serializes two capability mutations on the single account key', async () => {
     const events: string[] = [];
-    let releaseSystem!: () => void;
-    let markSystemStarted!: () => void;
+    let releaseFirst!: () => void;
+    let markFirstStarted!: () => void;
     const gate = new Promise<void>((resolve) => {
-      releaseSystem = resolve;
+      releaseFirst = resolve;
     });
-    const systemStarted = new Promise<void>((resolve) => {
-      markSystemStarted = resolve;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
     });
-    const mutation = withCapabilityScopeLocks(
-      [SYSTEM_CAPABILITY_LOCK_KEY],
+    const first = withCapabilityScopeLocks(
+      [ACCOUNT_CAPABILITY_LOCK_KEY],
       async () => {
-        events.push('system:check-references');
-        markSystemStarted();
+        events.push('mcp:check-references');
+        markFirstStarted();
         await gate;
-        events.push('system:delete');
+        events.push('mcp:delete');
       },
     );
-    await systemStarted;
-    const policy = withCapabilityScopeLocks(
-      [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-      () => events.push('policy:commit'),
+    await firstStarted;
+    const second = withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
+      events.push('policy:commit'),
     );
-    expect(events).toEqual(['system:check-references']);
-    releaseSystem();
-    await Promise.all([mutation, policy]);
+    expect(events).toEqual(['mcp:check-references']);
+    releaseFirst();
+    await Promise.all([first, second]);
     expect(events).toEqual([
-      'system:check-references',
-      'system:delete',
+      'mcp:check-references',
+      'mcp:delete',
       'policy:commit',
     ]);
   });
