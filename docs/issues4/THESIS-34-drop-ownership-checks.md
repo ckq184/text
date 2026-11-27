@@ -2,7 +2,7 @@
 
 | 字段          | 值                                                                                                                                                                                                                                                                                                                                                                                                         |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 状态          | 进行中                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 状态          | 已完成                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 领取人 / 分支 | ZCode 会话 / `claude/thesis-34-drop-ownership-checks`（worktree `.claude/worktrees/thesis-34`）                                                                                                                                                                                                                                                                                                            |
 | 优先级        | P1                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 类型          | 裁减（多用户归属）                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -60,4 +60,17 @@ Web 账号侧不再有"这个资源属于哪个用户"的判断：归属检查�
 
 ## 交付记录
 
-（待填）
+- 交付提交：本提交（立项 `7c81969`、实现 `682198e`、规格审查处置 `5ddaddf`、质量审查处置 `be43559`）；分支 `claude/thesis-34-drop-ownership-checks`，基线 `efcf4ba`。
+- 改动范围：删 `canAccessGroup`/`canModifyGroup`/`canDeleteGroup`、`groupAccessDeniedResponse`、`*ForUser`/`*ByOwner` 访问器与按归属列过滤的 SQL、`src/owner-gate.ts` 与 `src/task-utils.ts`；新增 `getActiveAccount()`，`getUserHomeGroup` 改 `getHomeGroup`；`src/task-acl.ts` 收成存在性判断；`is_my_home` 改 `is_home`，`can_modify` 与监控页 `ownerUsername` 删除；改写主工作区与内置档案绑定、飞书白名单回填、渠道账号默认工作区、任务输出路由四处；`isAdminHostOnlyOwner` 改名 `isAdminHostOnlyPolicyActive`；`ACL-MATRIX` 改三层，`CLAUDE.md` §8、`README.md`、`docs/API.md` 同步。
+- 逐条验收：
+  1. 归属符号在 `src/`、`web/src/`、`web/tests` 零出现：`tests/thesis-34-drop-ownership-checks.test.ts` 24 条扫描断言通过（`git grep` 另核）。
+  2. 不存在的工作区仍 404（10 条路由）、主工作区不可删（`DELETE` 与 `delete-impact` 均 404）：契约测试通过。
+  3. 任务输出仍路由到 IM（direct、broadcast、none 三态与全量登记群匹配）：契约测试与 `task-routing-decision`、`im-broadcast-folder` 通过。
+  4. 归属列写入路径保留：契约测试 4 条（新建工作区、置顶、REST 与 IPC 建任务）加 DB 层 3 条，变异检查确认非空断言。
+  5. `npm run verify` 6/6 全绿（373 文件，3091 通过 / 23 跳过，约 32s）；`node scripts/check-scope.mjs` 112 路径通过；Playwright e2e 7 条实跑通过。
+  6. 文档同步：`ACL-MATRIX` 三层、`CLAUDE.md` §8、`README.md`、`docs/API.md`，`thesis-13` 断言随之更新。
+  7. Red 证据：基线 `efcf4ba` 源码上运行契约测试 `40 failed | 4 passed (44)`（交付时补跑，见 plan §9.4）。
+- 与 issue 的偏差：见 [plan §9](../thesis-34-drop-ownership-checks-plan.md)。要点——测试净增 359 行（issue 估 −4,000，因外科式处理、保留全部行为用例并新增契约测试）；生产代码净减 1,308 行（估 −1,000~1,400）；范围声明增列 `src/im-command-utils.ts` 与 `web/tests/e2e/**`；监控页删列而非显示 `-`；`unpinGroup` 去 `user_id` 过滤；`createUser` 无 active 账号时跳过内置档案创建。
+- 审查：规格审查"有条件通过"（Critical 0 / Major 3 / Minor 7，全部处置或记账）；质量审查"有条件通过"（Critical 0 / Major 2 / Minor 8，Major 与可修 Minor 已修，3 项延后）。结论见 `docs/审查记录.md`。
+- 剩余风险：遗留多账号库里其他 active 账号可访问第一个账号的数据（`/login` 不限定唯一账号），本机均为测试账号，方案 v1.1 已接受，建议后续启动时检测 active 账号数大于 1 就告警；`isAgentBuilderOwnerInput`、`isOwnerProfileOwnerInput` 不再比对 `created_by`（授权放宽，单账号下等价）；`resolveEffectiveAgentProfile` 的 Host 开关仍读 `owner_user_id`（归 THESIS-35/36/37）；三个响应字段（`is_my_home`、`can_modify`、`ownerUsername`）删除，只有内置前端消费，外部脚本读取会失效。
+- 未实机验收：待用户重启后冒烟工作区列表、新建与删除工作区（主工作区不可删）、Agent 档案列表与编辑、渠道账号列表、定时任务列表与运行结果推送到 IM。

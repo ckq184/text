@@ -3,7 +3,7 @@
 > 来源：[THESIS-34](issues4/THESIS-34-drop-ownership-checks.md)、[personal-slim 方案 §8.1](issues4/task-personal-slim-plan.md) 与台账 P2、P10。方案定范围与裁决，本文件定怎么落地。
 > 依赖：THESIS-19、20 已完成并合入 main（`efcf4ba`）。
 > 基线：`efcf4ba`（main，开工前 HEAD，回滚点）。基线测试实测：372 文件，3059 通过 / 23 跳过。
-> 版本：v1（2026-11-27）。
+> 版本：v1.1（2026-11-27）。v1.1 为交付后补记：更正 §5 T5/T6 与 §6 范围声明，填写 §9 执行偏差；设计决定与验收条件未改。
 
 ## 1. 目标与完成条件
 
@@ -166,8 +166,8 @@ issue 把 8 个文件约 3.85k 行整体记为"隔离测试"。逐条看标题�
 | T2  | Red 契约           | `tests/thesis-34-drop-ownership-checks.test.ts`                                                                                                                                                                                              | 在基线上失败，失败原因定位到归属残留                       |
 | T3  | DB 访问器          | `src/db.ts`（D1、D8、D9 的 SQL 部分）、`src/host-execution-policy.ts`                                                                                                                                                                        | 契约里的访问器用例通过；归属列写入路径不变                 |
 | T4  | Web 路由与服务     | `src/web-context.ts`、`src/routes/**`、`src/web.ts`、`src/memory-service.ts`、`src/channel-mount-service.ts`、`src/channel-account-routing.ts`、`src/agent-profile-runtime.ts`、`src/agent-builder.ts`、`src/capability-runtime-mutation.ts` | `can*Group` 零出现；404 与 Home 不可删用例通过             |
-| T5  | 任务、IPC 与运行时 | `src/task-acl.ts`、`src/owner-gate.ts`、`src/task-utils.ts`、`src/task-routing.ts`、`src/task-scheduler.ts`、`src/index.ts`、`src/ipc/**`、`src/container-runner.ts`、`src/agent-builder-turn-auth.ts`                                       | owner 闸门零出现；任务路由用例通过；非 Home 脚本任务仍拒绝 |
-| T6  | 前端               | `web/src/**`（9 个 `is_my_home` 文件、`can_modify` 门控、监控页）                                                                                                                                                                            | 前端类型检查通过；无孤儿导出                               |
+| T5  | 任务、IPC 与运行时 | `src/task-acl.ts`、`src/owner-gate.ts`、`src/task-utils.ts`、`src/task-routing.ts`、`src/task-scheduler.ts`、`src/index.ts`、`src/ipc/**`、`src/container-runner.ts`、`src/agent-builder-turn-auth.ts`、`src/im-command-utils.ts`（仅注释）  | owner 闸门零出现；任务路由用例通过；非 Home 脚本任务仍拒绝 |
+| T6  | 前端               | `web/src/**`、`web/tests/e2e/**`（9 个 `is_my_home` 文件、`can_modify` 门控、监控页）                                                                                                                                                        | 前端类型检查通过；无孤儿导出                               |
 | T7  | 测试收敛           | `tests/**`                                                                                                                                                                                                                                   | 全量 vitest 通过；行为用例无丢失                           |
 | T8  | 文档               | `docs/ACL-MATRIX.md`、`docs/API.md`、`CLAUDE.md`、`README.md`、`docs/审查记录.md`                                                                                                                                                            | `npm run docs:check` 通过                                  |
 | T9  | 门禁、审查与交付   | 全范围                                                                                                                                                                                                                                       | verify 六步 + check-scope；两轮独立审查；三处状态同步      |
@@ -176,13 +176,15 @@ issue 把 8 个文件约 3.85k 行整体记为"隔离测试"。逐条看标题�
 
 ## 6. 范围声明（`.gatescope.json` allow）
 
-`.gatescope.json`、本文件、`docs/issues4/THESIS-34-drop-ownership-checks.md`、`docs/issues4/README.md`、`docs/审查记录.md`、`docs/ACL-MATRIX.md`、`docs/API.md`、`CLAUDE.md`、`README.md`、`src/routes/**`、`src/ipc/**`、`web/src/**`、`tests/**`，以及 `src/` 下 20 个具名文件：`web-context.ts`、`web.ts`、`db.ts`、`task-acl.ts`、`owner-gate.ts`、`task-utils.ts`、`task-routing.ts`、`task-scheduler.ts`、`index.ts`、`container-runner.ts`、`host-execution-policy.ts`、`memory-service.ts`、`channel-mount-service.ts`、`channel-account-routing.ts`、`agent-profile-runtime.ts`、`agent-builder.ts`、`agent-builder-turn-auth.ts`、`capability-runtime-mutation.ts`、`im-manager.ts`、`group-owner.ts`。
+`.gatescope.json`、本文件、`docs/issues4/THESIS-34-drop-ownership-checks.md`、`docs/issues4/README.md`、`docs/审查记录.md`、`docs/ACL-MATRIX.md`、`docs/API.md`、`CLAUDE.md`、`README.md`、`src/routes/**`、`src/ipc/**`、`web/src/**`、`web/tests/e2e/**`、`tests/**`，以及 `src/` 下 21 个具名文件：`web-context.ts`、`web.ts`、`db.ts`、`task-acl.ts`、`owner-gate.ts`、`task-utils.ts`、`task-routing.ts`、`task-scheduler.ts`、`index.ts`、`container-runner.ts`、`host-execution-policy.ts`、`memory-service.ts`、`channel-mount-service.ts`、`channel-account-routing.ts`、`agent-profile-runtime.ts`、`agent-builder.ts`、`agent-builder-turn-auth.ts`、`capability-runtime-mutation.ts`、`im-manager.ts`、`group-owner.ts`、`im-command-utils.ts`。
 
 与 issue 预计路径的差异：
 
 - 增列 `src/task-routing.ts`（`hasCreatedBy` 参数与 `getGroupsByOwner` 依赖）、`src/web.ts`、`src/memory-service.ts`（三处都有归属检查）、`src/agent-builder.ts`、`src/agent-builder-turn-auth.ts`、`src/agent-profile-runtime.ts`、`src/capability-runtime-mutation.ts`（`*ForUser` 调用方）、`src/host-execution-policy.ts`（错误文案）；
 - 增列 `src/im-manager.ts`：只改 `getDefaultChannelAccount` / `getLegacyChannelAccount` 两处调用实参，不改映射结构；
 - 增列 `src/group-owner.ts`：只改一条引用了被删函数的注释；
+- 增列 `src/im-command-utils.ts`（实现中增列）：只改一条注释里的 `owner-gate` 字样，使契约扫描对该词清零；
+- 增列 `web/tests/e2e/**`（质量审查 M-2 增列）：Playwright harness 与 spec 仍引用已删字段 `is_my_home`、`can_modify`，原 allow 只含 `web/src/**`；
 - `src/index.ts`、`src/container-runner.ts` 只改 §3 登记的调用点，不动归 THESIS-35、36、37 的部分。
 
 ## 7. 验收条件
@@ -204,4 +206,43 @@ issue 把 8 个文件约 3.85k 行整体记为"隔离测试"。逐条看标题�
 
 ## 9. 执行偏差（实现后补记）
 
-（待填）
+以下均已落地并经两轮独立审查；标 ★ 的请用户在验收时追认。
+
+### 9.1 范围与口径
+
+1. **范围声明两次增列**：`src/im-command-utils.ts`（注释）与 `web/tests/e2e/**`（见 §6）。
+2. ★ **监控页删列而不是显示 `-`**（D7）：字段删除后卡片行只在有值时渲染，表格列会恒为 `-`，所以直接删除"账号"列与卡片行。
+3. **`ChatView` 的 `isOwnHome` 收成 `isHome`**：它拿 `group.created_by === currentUser.id` 做比较，等价于旧的 `is_my_home`；顺带删掉不再使用的 `currentUser`。
+4. **IM 命令里的 `created_by` 前置判断**：`/list`、`/bind`、`/allow` 原来为取账号而要求 `created_by`，现已去掉；`collectWorkspaces`、`resolveBindingTarget`、`resolveSpawnWorkspace` 随之去掉 `userId` 参数。
+5. **`routes-agents-acl` 的并发属主变更用例改写而不是删除**：plan §2.3 判它为纯隔离，实际它测的 await 之后复查渠道账号一致性在 D10 中保留，改写为"并发渠道账号变更被拒绝（400）"。
+6. **`unpinGroup(jid)` 去掉 `user_id` 过滤**（规格审查发现）：plan §2.1 数的"置顶 2 条过滤 SQL"包含它，D8 表漏列，读取置顶已是全量而取消置顶仍按写入账号删，现已一致。
+7. **契约测试与既有测试处置**：删 `tests/owner-gate.test.ts`；改写 `task-acl`、`user-home-isolation`；5 个 ACL 路由套件只删或改写纯隔离用例（共 9 条，改写保住 404 覆盖）；另有 fork 处置的非属主 404 用例（`routes-ckqclaw-owner-profile`、`routes-workspace-memory` 各 1 条，`routes-workspace-interaction-mode`、`routes-channel-accounts` 各半条）；`feishu-allowlist-backfill` 删被删函数的 5 条（4 条重复，1 条迁为 backfill 新用例）；`task-routing-decision` 删 `hasCreatedBy false` 1 条。逐条清单见交付提交与 `git diff efcf4ba..HEAD -- tests`。其中 `routes-workspace-memory` 的非属主用例不在 §2.3 清单，规格审查 F1 要求补回覆盖，已补 2 条。
+
+### 9.2 行为变化（单账号下无影响，遗留多账号库可见）
+
+1. `createUser` 在没有 active 账号时跳过内置档案创建（内置档案的归属列取自 active 账号）；`thesis-19` 夹具还原为直接建 disabled 账号。
+2. `getAgentProfileForWorkspace(folder)` 不再有"无属主返回 undefined"分支，总会回落并写入默认档案映射；`host-integration` 保存在改动 Host 上下文或默认压缩设置时会对每个组触发它。
+3. 群模式任务提示消息的发送者：任务无 `created_by` 时由 `system`/`定时任务` 变为当前账号。
+4. `ensureUserHomeGroup`：已有 Home 时直接复用（不再按账号另建 `web:home-{id}`），并认领无属主的既有 Home。
+5. `forceActiveAdminRuntimesToHost` 覆盖所有工作区，包括 `created_by` 为空或属于非 active 账号的行。
+6. 遗留多账号库里别的账号名下的工作区、档案、渠道账号、置顶会出现在唯一账号的列表里（方案 v1.1 已接受），置顶可被取消。
+7. 用户可见文案：`Group not found or access denied` → `Group not found`；`Default workspace does not belong to the current user` → `Default workspace not found`；宿主机错误文案 `owner` → `account`；config 绑定路由里"会话所属工作区不存在"由 403 改 404；恢复默认挂载解析不出渠道时原因由 `missing_owner` 并入 `account_mismatch`。
+8. `send_file` 任务广播分支：来源行没有 `created_by` 时不再依赖非空断言，空尝试收尾为 `skipped`（质量审查 M-1）。
+
+### 9.3 授权放宽与登记的例外
+
+1. ★ **`isAgentBuilderOwnerInput`、`isOwnerProfileOwnerInput` 不再比对来源登记的 `created_by`**（plan §2.2）：仍要求 `owner_im_id` 加宿主校验过的 claim source，Web 侧 sender 必须等于唯一账号 id。单账号下等价，但它是授权判定放宽。
+2. ★ **登录不限定唯一账号**：`/login` 只校验 `status === 'active'`。遗留多账号库里任何其他 active 账号现在都能访问第一个账号的工作区、`/env`、文件、终端、记忆与渠道账号；全新单账号安装不受影响。建议后续启动时检测 active 账号数大于 1 就告警（本包未做）。
+3. **仍读归属列的例外**（归 THESIS-35/36/37 或另行处理）：`resolveEffectiveAgentProfile` 用 `profile.owner_user_id` 对应账号的状态决定 Host 上下文与 Host Skills，与 D2 的"宿主机闸门只看唯一账号"口径不一，已写入 CLAUDE.md §8 与 ACL-MATRIX，建议随运行时结构包收口。
+
+### 9.4 数字
+
+- 生产代码（`src/`、`web/src/`）净减 1,308 行（+836 / −2,144），在 issue 估算 −1,000~1,400 之内。
+- ★ 测试净增 359 行（+1,376 / −1,017），与 issue 估算的 −4,000 相反：plan 从 v1 起改为外科式处理、不整文件删，保留全部行为用例，另新增契约测试 44 条（含写入路径 4 条）、memory 路由 2 条、`send_file` 广播 2 条、认领无属主 Home 1 条、文档断言 1 条。
+- Red 证据：在基线 `efcf4ba` 的源码上运行当前 `tests/thesis-34-drop-ownership-checks.test.ts`，44 条中 40 条失败、4 条通过（不存在的工作区 404、主工作区不可删、新建工作区写 `created_by`、非任务消息不路由，均为"保持不变"的行为守卫）。输出：`Tests  40 failed | 4 passed (44)`。注：契约测试与实现先后写在同一工作区，立项时未单独留存基线失败输出，此处为交付时补跑。
+
+### 9.5 延后
+
+- 契约测试各 describe 共享一个库，后面的用例依赖前面种的数据，`-t` 过滤单跑会失败（质量审查 m-6）；`agent-profiles-db` 的用例共用同一份内置默认档案。
+- 命名与残留：`forceActiveAdminRuntimesToHost` 名中的 "ActiveAdmin" 已无含义（`thesis-19` 按名锁定）；`visibleTaskIds`、`filteredRunningIds` 的 "visible" 命名（质量审查 m-4）。
+- 无 provider 的 JID 单独给原因码；`paired-chats` 的账号不一致仍返回 403（该判断是渠道账号一致性，不是归属，质量审查 m-3）。

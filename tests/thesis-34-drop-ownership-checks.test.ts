@@ -173,7 +173,7 @@ describe('THESIS-34 source contract', () => {
   );
 
   test.each(REMOVED_IDENTIFIERS)(
-    'identifier %s is gone from src/ and web/src/',
+    'identifier %s is gone from src/, web/src/ and web/tests/',
     (identifier) => {
       const pattern = new RegExp(`\\b${identifier}\\b`);
       const offenders = sources
