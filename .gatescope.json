@@ -1,21 +1,14 @@
 {
-  "task": "THESIS-28 index.ts 拆分（一）- 四个模块级状态收进 src/host-state.ts 并提供读写器；index.ts 全部访问点改走读写器；未用 import 清理（单独提交）",
+  "task": "ISSUE-26 调度器旧收尾残留 - 删除 finalizeRecurringRun 恒早退链（含 safeComputeNextRun、preserveDefinitionCursor、activeDurableTaskIds）、无写入方的 pendingManualTaskIds 与无调用方的 isTaskReserved，删 updateTaskAfterRun/pauseTaskAfterRun 并改写测试夹具；补 V2 损坏 schedule 暂停行为锚点",
   "base": "c8509ce",
   "allow": [
     ".gatescope.json",
-    "docs/thesis-28-index-state-accessors-plan.md",
-    "docs/issues4/THESIS-28-index-state-accessors.md",
-    "docs/issues4/README.md",
+    "docs/issue26-scheduler-legacy-residue-plan.md",
+    "docs/issues/ISSUE-26-scheduler-legacy-finalize-and-manual-reservation.md",
+    "docs/issues/README.md",
     "docs/审查记录.md",
-    "src/host-state.ts",
-    "src/index.ts",
+    "src/task-scheduler.ts",
     "src/db.ts",
-    "src/container-runner.ts",
-    "src/feishu.ts",
-    "src/ipc/watcher.ts",
-    "src/routes/config.ts",
-    "src/wechat.ts",
-    "src/routes/agents.ts",
     "tests/**"
   ]
 }
