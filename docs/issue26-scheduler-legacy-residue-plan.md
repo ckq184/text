@@ -140,3 +140,4 @@ npx vitest run tests/issue26-scheduler-residue.test.ts tests/task-restart-recove
 - 代码质量（独立代理）：通过，Critical 0 / Major 0 / Minor 4；死夹具与未用 import、JSDoc、`runTask` 注释、释放顺序均在 `dee7e28` 处置；早退用例缺口在本节与 §9 登记。
 - 复核（独立代理，只看 `dee7e28`）：有条件通过，Critical 0 / Major 1 / Minor 2；Major 为 `safeUpdateTaskRunLog` 注释归因仍不符（`updateTaskRunLog` 抛错不会跳过外层 finally，真正价值是防止中断 `finalizeRunLog` 收尾与误判失败），Minor 为 V2 下“scheduler 跳过”表述过时、早退/顺序变更未登记。三者已在 `49e0a1c` 与本节处置。
 - 终验：`npm run verify` 6/6 全绿（379 文件，3169 通过 / 23 跳过）；`node scripts/check-scope.mjs` 7 路径通过；`docs:check` 通过。未实机验收；未合入 main、未推送。
+- 变基/合入：合入前变基到含 THESIS-28 的 main `26aade6`，解决 `.gatescope.json` 与审查记录冲突（保留两任务两节）；范围声明 base 更新为 `26aade6`。变基后分支 verify 6/6（380 文件，3174 通过 / 23 跳过，40.1s）、check-scope 10 路径、docs:check 170；合并树 `a6cd82a` verify 6/6（380 文件，3174 通过 / 23 跳过，39.5s）、check-scope 10 路径。已合入 main（未推送），THESIS-32 前置解除。

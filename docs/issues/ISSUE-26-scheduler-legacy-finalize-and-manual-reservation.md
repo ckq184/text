@@ -29,7 +29,7 @@
 
 ## 交付记录
 
-- 状态：已完成（2026-11-27）。分支 `claude/issue-26-scheduler-residue`；提交 `2cadee2`（立项）、`4ba8f78`（实现）、`dee7e28`（审查处置）、`49e0a1c`（复核处置）与本节交付提交；未合入 main、未推送（由用户发起）。
+- 状态：已完成（2026-11-27），已合入 main `a6cd82a`（未推送）。分支 `claude/issue-26-scheduler-residue`；原提交 `2cadee2`/`4ba8f78`/`dee7e28`/`49e0a1c`/`950b7ae`，变基到含 THESIS-28 的 main `26aade6` 后为 `15f9c74`/`bf3e879`/`2462a00`/`2f3c347`/`157c437`；合入前分支 verify 6/6（380 文件，3174 通过 / 23 跳过，40.1s）。
 - 范围：全删 `finalizeRecurringRun` / `safeComputeNextRun` / `preserveDefinitionCursor` / `activeDurableTaskIds`（恒早退链）、`pendingManualTaskIds` / `isTaskReserved`（无写入方/无调用方）、`updateTaskAfterRun` / `pauseTaskAfterRun`（删调用方后生产零引用）；改写 `task-restart-recovery`、`task-continuation-scheduler` 夹具；新增 `tests/issue26-scheduler-residue.test.ts` 契约与 V2 行为锚点。
 - 设计意图核实：`materializeDueOccurrences()` 对损坏 schedule 物化 `missed` 记录并置 `paused`、`next_run = null`；`completeTaskRun()` 写 `last_run`/`last_result` 并完成 `once + next_run IS NULL → completed` 翻转。原 `finalizeRecurringRun` 分支在生产中不可达，删除不改变 V2 行为；无需先修掉线逻辑。
 - 数据/接口：无 schema、迁移、SQL、事务边界、路由或对外函数签名变更；删除的仅为内部参数（`runScriptTask` 的 `durableRun`、`runGroupModeTask` 的 `manualRun`）。
