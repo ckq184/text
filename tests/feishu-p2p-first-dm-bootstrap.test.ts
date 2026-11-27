@@ -216,7 +216,6 @@ async function connectAccount(
   managers.push(manager);
   const dispatcherIndex = controls.dispatchers.length;
   const connected = await manager.connectChannel(
-    OWNER_ID,
     'feishu',
     createFeishuChannel({
       appId: 'app_p2p_bootstrap',

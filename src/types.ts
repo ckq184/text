@@ -860,7 +860,6 @@ export type WsMessageOut =
   | { type: 'docker_pull_complete'; success: boolean; error?: string }
   | {
       type: 'channel_account_status';
-      userId: string;
       accountId: string;
       transportStatus: ChannelTransportStatus;
       lastError?: string | null;

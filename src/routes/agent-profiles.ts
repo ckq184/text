@@ -39,7 +39,7 @@ import {
 } from '../db.js';
 import {
   SYSTEM_CAPABILITY_LOCK_KEY,
-  userCapabilityLockKey,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import { promptModeFromLegacyPreset } from '../agent-profile-prompts.js';
@@ -127,7 +127,7 @@ agentProfileRoutes.post('/', authMiddleware, async (c) => {
     );
   }
   return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey(user.id)],
+    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
     () => {
       const invalidReferences = validateRuntimePolicyReferences(
         user.id,
@@ -327,7 +327,7 @@ agentProfileRoutes.patch('/:id', authMiddleware, async (c) => {
     return c.json({ error: 'No changes provided' }, 400);
   }
   return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey(user.id)],
+    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
     () =>
       withAgentProfileLocks([id], async () => {
         // Membership mutations for this profile use the same lock. Reading the
@@ -647,7 +647,7 @@ agentProfileRoutes.post('/:id/runtime-cleanup', authMiddleware, async (c) => {
   const user = c.get('user') as AuthUser;
   const id = c.req.param('id');
   return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey(user.id)],
+    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
     () =>
       withAgentProfileLocks([id], async () => {
         const profile = getActiveAgentProfile(id);

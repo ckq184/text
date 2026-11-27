@@ -1583,7 +1583,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
 
   // Unbind mode
   if (body.unbind === true) {
-    const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+    const { chatInfo } = await fetchLiveChatInfo(imJid);
     // Re-read + re-check the account after the await — fetchLiveChatInfo
     // yields the event loop on a live network call, during which the row's
     // account or binding state may have changed. restoreDefaultChannelMount
@@ -1662,7 +1662,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     if (!ownerGroup) {
       return c.json({ error: 'Workspace not found' }, 404);
     }
-    const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+    const { chatInfo } = await fetchLiveChatInfo(imJid);
     // Re-read after the await: fetchLiveChatInfo makes a live network call
     // that yields the event loop, during which a concurrent bind request or
     // the message router's owner-learning path can commit a new mount for
@@ -1778,7 +1778,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     if (!targetGroup) {
       return c.json({ error: 'Target workspace not found' }, 404);
     }
-    const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+    const { chatInfo } = await fetchLiveChatInfo(imJid);
     // Re-read + re-check the account after the await — see the analogous
     // comment in the session-bind branch above.
     const freshImGroup = getRegisteredGroup(imJid);

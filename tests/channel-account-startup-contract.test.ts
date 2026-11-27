@@ -27,7 +27,7 @@ describe('channel account startup contract', () => {
       "if (connected && account.provider === 'feishu')",
     );
     expect(indexSource).toContain('ensureFeishuSyncScheduler();');
-    expect(indexSource).toContain('imManager.syncAllFeishuGroups(uid)');
-    expect(indexSource).toContain('Feishu user group sync failed; continuing');
+    expect(indexSource).toContain('imManager.syncAllFeishuGroups()');
+    expect(indexSource).toContain('Feishu group sync failed; continuing');
   });
 });

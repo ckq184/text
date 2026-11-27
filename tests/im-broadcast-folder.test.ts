@@ -36,7 +36,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,
@@ -63,7 +62,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'home-u',
       new Set<string>(),
       sendFn,
@@ -88,7 +86,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'some-other-folder',
       new Set<string>(),
       sendFn,
@@ -114,7 +111,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set(['feishu:F1']),
       sendFn,
@@ -147,7 +143,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-main',
       new Set(['feishu:source']),
       sendFn,
@@ -173,7 +168,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,
@@ -197,14 +191,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
       resolveJidFolder: () => null,
     };
 
-    broadcastToOwnerIMChannels(
-      'user-1',
-      'ws-x',
-      new Set<string>(),
-      sendFn,
-      null,
-      deps,
-    );
+    broadcastToOwnerIMChannels('ws-x', new Set<string>(), sendFn, null, deps);
 
     expect(sendFn).toHaveBeenCalledTimes(2);
     expect(sendFn).toHaveBeenCalledWith('feishu:F1');
@@ -227,7 +214,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,
@@ -252,7 +238,6 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,
@@ -299,7 +284,6 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,
@@ -331,7 +315,6 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'home-u',
       new Set<string>(),
       sendFn,
@@ -361,7 +344,6 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'home-u',
       new Set<string>(),
       sendFn,
@@ -400,7 +382,6 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'flow-legacy-42',
       new Set<string>(),
       sendFn,
@@ -427,7 +408,6 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     };
 
     broadcastToOwnerIMChannels(
-      'user-1',
       'ws-x',
       new Set<string>(),
       sendFn,

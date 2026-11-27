@@ -28,6 +28,7 @@
     "src/routes/skills.ts",
     "src/routes/channel-accounts.ts",
     "src/routes/agents.ts",
+    "src/routes/config.ts",
     "src/routes/tasks.ts",
     "src/ipc/message-delivery.ts",
     "src/ipc/image-delivery.ts",

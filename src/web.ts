@@ -90,7 +90,6 @@ import {
   updateChatName,
   listQueuedFollowUps,
 } from './db.js';
-import { getGroupAllowedUserIds } from './group-broadcast-acl.js';
 import {
   hasBoundWorkspaceReference,
   resolveBoundWorkspaceJid,
@@ -1075,7 +1074,6 @@ function setupWebSocket(server: any): WebSocketServer {
       : undefined;
     wsClients.set(ws, {
       sessionId: sessionId || '',
-      userId: connSession?.user_id || '',
     });
 
     // Push an authoritative logical-run snapshot on every connection. A warm
@@ -1084,7 +1082,6 @@ function setupWebSocket(server: any): WebSocketServer {
     // stream card after a reconnect. This must precede stream_snapshot so the
     // client can fence each projection against its exact attempt.
     if (connSession && deps) {
-      const userId = connSession.user_id;
       const queueStatus = deps.queue.getStatus();
       const runs: Array<{
         chatJid: string;
@@ -1094,10 +1091,7 @@ function setupWebSocket(server: any): WebSocketServer {
       }> = [];
       const queuedChatJids: string[] = [];
       for (const g of queueStatus.groups) {
-        const baseJid = stripRuntimeJidSuffix(g.jid);
         const jid = normalizeRuntimeJid(g.jid);
-        const allowed = getGroupAllowedUserIds(baseJid);
-        if (allowed === null || !allowed.has(userId)) continue;
         // A pending message/retry timer has no exact attempt identity yet, so
         // it cannot be a `runs` entry: emitting runId:null would create a wait
         // state that can never receive a matching run_finished terminal. It
@@ -1128,9 +1122,8 @@ function setupWebSocket(server: any): WebSocketServer {
       }
     }
 
-    // Push streaming snapshots for active groups this user can access.
+    // Push streaming snapshots for active groups.
     if (connSession && streamingSnapshots.size > 0) {
-      const userId = connSession.user_id;
       for (const [jid, snap] of streamingSnapshots) {
         // Skip stale snapshots (> 30 min)
         // Extended from 5 min to 30 min to support long-running sub-agents.
@@ -1152,10 +1145,6 @@ function setupWebSocket(server: any): WebSocketServer {
         ) {
           continue;
         }
-        // Strip #agent: suffix for ACL lookup (virtual JIDs not in registered_groups)
-        const baseJid = jid.includes('#agent:') ? jid.split('#agent:')[0] : jid;
-        const allowed = getGroupAllowedUserIds(baseJid);
-        if (allowed === null || !allowed.has(userId)) continue;
         try {
           ws.send(
             JSON.stringify({
@@ -1481,19 +1470,14 @@ function setupWebSocket(server: any): WebSocketServer {
 // --- Broadcast Functions ---
 
 /**
- * Broadcast a WebSocket message with access control filtering.
+ * Broadcast a WebSocket message to every authenticated session.
+ *
+ * Authentication stays per connection (session presence, expiry, status);
+ * single-account installs no longer filter broadcasts by workspace owner.
  *
  * @param msg - The message to broadcast
- * @param allowedUserIds - Group access filtering:
- *   - undefined: no user-level filtering (e.g. system-wide broadcasts)
- *   - null: ownership unresolvable → default-deny (drop for ALL recipients).
- *     这是有意的硬拒绝，避免 ACL 解析失败时意外看到本不该看的群组事件。
- *   - Set<string>: only these workspace owners
  */
-function safeBroadcast(
-  msg: WsMessageOut,
-  allowedUserIds?: Set<string> | null,
-): void {
+function safeBroadcast(msg: WsMessageOut): void {
   const data = JSON.stringify(msg);
   for (const [client, clientInfo] of wsClients) {
     if (client.readyState !== WebSocket.OPEN) {
@@ -1528,15 +1512,6 @@ function safeBroadcast(
       continue;
     }
 
-    // Group isolation: only the workspace owner can see this group's events.
-    // allowedUserIds === null means ownership unresolvable → default-deny EVERYONE
-    // (including admin). 故意这样：解析失败时宁可不广播也不要意外泄漏。
-    if (allowedUserIds !== undefined) {
-      if (allowedUserIds === null || !allowedUserIds.has(session.user_id)) {
-        continue;
-      }
-    }
-
     try {
       client.send(data);
     } catch {
@@ -1545,14 +1520,6 @@ function safeBroadcast(
   }
 }
 
-/**
- * Get the set of user IDs allowed to receive broadcasts for a group.
- * Admin is not automatically included; the account must own the workspace.
- *
- * Returns:
- * - Set<string>: the owner user ID
- * - null: ownership unresolvable → default-deny
- */
 /**
  * Normalize chatJid for WebSocket broadcasts.
  *
@@ -1609,17 +1576,13 @@ export function broadcastToWebClients(
 ): void {
   const timestamp = new Date().toISOString();
   const jid = normalizeHomeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(chatJid);
-  safeBroadcast(
-    {
-      type: 'agent_reply',
-      chatJid: jid,
-      text,
-      timestamp,
-      notice: options?.notice,
-    },
-    allowedUserIds,
-  );
+  safeBroadcast({
+    type: 'agent_reply',
+    chatJid: jid,
+    text,
+    timestamp,
+    notice: options?.notice,
+  });
 }
 
 export function broadcastNewMessage(
@@ -1637,7 +1600,6 @@ export function broadcastNewMessage(
     if (!effectiveAgentId) effectiveAgentId = parts[1];
   }
   const jid = normalizeHomeJid(baseChatJid);
-  const allowedUserIds = getGroupAllowedUserIds(baseChatJid);
   const wsMsg: WsMessageOut = {
     type: 'new_message',
     chatJid: jid,
@@ -1645,7 +1607,7 @@ export function broadcastNewMessage(
     ...(effectiveAgentId ? { agentId: effectiveAgentId } : {}),
     ...(source ? { source } : {}),
   };
-  safeBroadcast(wsMsg, allowedUserIds);
+  safeBroadcast(wsMsg);
 }
 
 export function broadcastFollowUpUpdate(
@@ -1660,7 +1622,6 @@ export function broadcastFollowUpUpdate(
     agentId = parts[1];
   }
   const jid = normalizeHomeJid(baseChatJid);
-  const allowedUserIds = getGroupAllowedUserIds(baseChatJid);
   const items = listQueuedFollowUps(chatJid);
   const msg: WsMessageOut = {
     type: 'follow_up_update',
@@ -1669,7 +1630,7 @@ export function broadcastFollowUpUpdate(
     ...(agentId ? { agentId } : {}),
     ...(transition ? { transition } : {}),
   };
-  safeBroadcast(msg, allowedUserIds);
+  safeBroadcast(msg);
 }
 
 // ─── Streaming Snapshot Accumulation ─────────────────────────────────
@@ -2089,7 +2050,6 @@ export function broadcastStreamEvent(
   agentId?: string,
 ): void {
   const jid = normalizeHomeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(chatJid);
   // Agent streams use virtual JID format (jid#agent:agentId) as the exact
   // query-lifecycle key. turnId ownership survives an A→B replacement so a
   // delayed callback from A cannot be relabelled as B.
@@ -2122,7 +2082,7 @@ export function broadcastStreamEvent(
         event,
         runId: decision.runId,
       };
-  safeBroadcast(msg, allowedUserIds);
+  safeBroadcast(msg);
 
   // Accumulate snapshot for both main and agent streams.
   updateStreamingSnapshot(snapshotJid, event, decision.runId);
@@ -2132,24 +2092,17 @@ export function broadcastStreamEvent(
  * ISSUE-16 A(a)：`group_created` 的唯一生产者。不经 Web 的工作区创建路径
  * （IM `/new` 命令、Agent `register_group` 工具）经 src/index.ts 的
  * registerGroup 统一出口调用，前端 AppLayout 收到后刷新侧边栏与任务列表。
- * 只投递给工作区所有者；无所有者（启动期默认组）不广播，避免向其他用户
- * 泄露工作区名称。
+ * 单账号下所有已登录会话都是同一账号，不再按工作区所有者过滤。
  */
 export function broadcastGroupCreated(
   jid: string,
   folder: string,
   name: string,
-  ownerUserId: string | null | undefined,
 ): void {
-  if (!ownerUserId) return;
-  safeBroadcast(
-    { type: 'group_created', jid, folder, name },
-    new Set([ownerUserId]),
-  );
+  safeBroadcast({ type: 'group_created', jid, folder, name });
 }
 
 export function broadcastChannelAccountStatus(
-  userId: string,
   accountId: string,
   state: {
     transportStatus: import('./types.js').ChannelTransportStatus;
@@ -2160,13 +2113,11 @@ export function broadcastChannelAccountStatus(
     nextRetryMs?: number;
   },
 ): void {
-  const msg: WsMessageOut = {
+  safeBroadcast({
     type: 'channel_account_status',
-    userId,
     accountId,
     ...state,
-  };
-  safeBroadcast(msg, new Set([userId]));
+  });
 }
 
 export function broadcastAgentStatus(
@@ -2180,7 +2131,6 @@ export function broadcastAgentStatus(
   titleGenerating?: boolean,
 ): void {
   const jid = normalizeHomeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(chatJid);
   // Resolve kind from DB if not provided
   const resolvedKind = kind || getAgent(agentId)?.kind;
   const msg: WsMessageOut = {
@@ -2194,7 +2144,7 @@ export function broadcastAgentStatus(
     resultSummary,
     titleGenerating,
   };
-  safeBroadcast(msg, allowedUserIds);
+  safeBroadcast(msg);
 }
 
 export function broadcastAgentRemoved(
@@ -2245,13 +2195,12 @@ export function broadcastRunnerState(
 ): void {
   const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(baseJid);
   const msg: WsMessageOut = {
     type: 'runner_state',
     chatJid: jid,
     state,
   };
-  safeBroadcast(msg, allowedUserIds);
+  safeBroadcast(msg);
   if (state === 'idle') pruneOrphanedAgentSnapshots(jid);
 }
 
@@ -2287,21 +2236,17 @@ export function broadcastRunStarted(
 ): void {
   const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(baseJid);
   activeLogicalRuns.set(jid, { runId, startedAt });
   streamRunFence.start(jid, runId);
   // New exact attempt supersedes the previous attempt's late-event tombstone.
   snapshotTombstones.delete(jid);
-  safeBroadcast(
-    {
-      type: 'run_started',
-      chatJid: jid,
-      runId,
-      startedAt: new Date(startedAt).toISOString(),
-      phase: 'preparing',
-    },
-    allowedUserIds,
-  );
+  safeBroadcast({
+    type: 'run_started',
+    chatJid: jid,
+    runId,
+    startedAt: new Date(startedAt).toISOString(),
+    phase: 'preparing',
+  });
 }
 
 export function broadcastRunFinished(
@@ -2312,21 +2257,17 @@ export function broadcastRunFinished(
 ): void {
   const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
-  const allowedUserIds = getGroupAllowedUserIds(baseJid);
   const current = activeLogicalRuns.get(jid);
 
   // Always publish the exact terminal event so clients can fence it. Only
   // mutate server-side projection when it still belongs to this attempt.
-  safeBroadcast(
-    {
-      type: 'run_finished',
-      chatJid: jid,
-      runId,
-      reason,
-      finishedAt: new Date(finishedAt).toISOString(),
-    },
-    allowedUserIds,
-  );
+  safeBroadcast({
+    type: 'run_finished',
+    chatJid: jid,
+    runId,
+    reason,
+    finishedAt: new Date(finishedAt).toISOString(),
+  });
 
   if (current?.runId !== runId) return;
   activeLogicalRuns.delete(jid);

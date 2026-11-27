@@ -13,7 +13,7 @@ describe('provider connector initial failure safety contract', () => {
   test('manager cleans rejected connectors before releasing credential claims', () => {
     const manager = source('src/im-manager.ts');
     expect(manager).toContain('const cleanupRejectedChannel = async');
-    expect(manager).toContain('conn.channels.set(channelKey, channel)');
+    expect(manager).toContain('this.channels.set(channelKey, channel)');
     expect(manager).toContain('if (await cleanupRejectedChannel())');
   });
 

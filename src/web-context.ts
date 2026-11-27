@@ -19,7 +19,6 @@ import type { ChannelAccountSecret } from './channel-account-secrets.js';
 
 interface WsClientInfo {
   sessionId: string;
-  userId: string;
 }
 
 export interface WebDeps {
@@ -63,17 +62,6 @@ export interface WebDeps {
     chatJid: string,
     agentId: string,
   ) => Promise<void | boolean>;
-  getFeishuChatInfo?: (
-    userId: string,
-    chatId: string,
-  ) => Promise<{
-    avatar?: string;
-    name?: string;
-    user_count?: string;
-    chat_type?: string;
-    chat_mode?: string;
-    group_message_type?: string;
-  } | null>;
   getChannelChatInfo?: (jid: string) => Promise<
     | {
         avatar?: string;
@@ -86,8 +74,8 @@ export interface WebDeps {
     | null
     | undefined
   >;
-  /** Refresh the current user's discoverable IM chats from connected bots. */
-  syncUserImGroups?: (userId: string) => Promise<{ feishuAccounts: number }>;
+  /** Refresh discoverable IM chats from all connected bots. */
+  syncImGroups?: () => Promise<{ feishuAccounts: number }>;
   clearImFailCounts?: (jid: string) => void;
   /**
    * Fully remove an IM group's registered_groups entry (plus jid-scoped data

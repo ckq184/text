@@ -61,8 +61,7 @@ describe('WeChat admission and lifecycle wiring', () => {
     const onPairAttempt = vi.fn(async () => true);
     const onConnectionStateChange = vi.fn();
 
-    await manager.connectUserWeChat(
-      'owner',
+    await manager.connectWeChat(
       { botToken: 'token', ilinkBotId: 'bot' },
       vi.fn(),
       {
@@ -105,8 +104,7 @@ describe('WeChat admission and lifecycle wiring', () => {
   test('one iLink bot identity cannot be polled by two accounts', async () => {
     const manager = new IMConnectionManager();
     await expect(
-      manager.connectUserWeChat(
-        'owner-a',
+      manager.connectWeChat(
         { botToken: 'token-a', ilinkBotId: 'same-ilink-bot' },
         vi.fn(),
         { accountId: 'wechat-account-a' },
@@ -114,8 +112,7 @@ describe('WeChat admission and lifecycle wiring', () => {
     ).resolves.toBe(true);
 
     await expect(
-      manager.connectUserWeChat(
-        'owner-b',
+      manager.connectWeChat(
         { botToken: 'token-b', ilinkBotId: 'same-ilink-bot' },
         vi.fn(),
         { accountId: 'wechat-account-b' },

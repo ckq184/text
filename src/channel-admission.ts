@@ -30,19 +30,19 @@ interface ChannelRouteTarget {
   sourceJid?: string;
 }
 
+/**
+ * Check that an inbound route belongs to the channel account it claims.
+ * Single-account installs no longer compare workspace owners or account
+ * owners here; the remaining authority is the channel-account binding itself.
+ */
 export function matchesChannelAccountAuthorization(input: {
   scopedAccountId?: string | null;
-  groupOwnerUserId?: string | null;
   groupAccountId?: string | null;
-  userId: string;
   expectedAccountId?: string;
-  expectedAccountOwnerUserId?: string | null;
   expectedAccountIsLegacyDefault?: boolean;
   allowLegacyUnscoped?: boolean;
 }): boolean {
-  if (input.groupOwnerUserId !== input.userId) return false;
   if (input.expectedAccountId) {
-    if (input.expectedAccountOwnerUserId !== input.userId) return false;
     if (input.groupAccountId !== input.expectedAccountId) return false;
     return input.scopedAccountId
       ? input.scopedAccountId === input.expectedAccountId
@@ -50,10 +50,7 @@ export function matchesChannelAccountAuthorization(input: {
   }
   if (input.scopedAccountId) return false;
   if (!input.groupAccountId) return true;
-  return (
-    input.expectedAccountOwnerUserId === input.userId &&
-    input.expectedAccountIsLegacyDefault === true
-  );
+  return input.expectedAccountIsLegacyDefault === true;
 }
 
 export function matchesChannelPairTarget(input: {

@@ -158,7 +158,6 @@ import {
   getHomeGroup,
   forceActiveAdminRuntimesToHost,
   initDatabase,
-  listUsers,
   setLastGroupSync,
   setRegisteredGroup,
   setRouterState,
@@ -4154,21 +4153,11 @@ function loadState(): void {
     }
   }
 
-  // Ensure every active user has an owner-specific home group (is_home=true).
+  // Ensure the single active account has a home group (is_home=true).
   try {
-    // Paginate through all active users
-    const activeUsers: Array<{ id: string; username: string }> = [];
-    {
-      let page = 1;
-      while (true) {
-        const result = listUsers({ status: 'active', page, pageSize: 200 });
-        activeUsers.push(...result.users);
-        if (activeUsers.length >= result.total) break;
-        page++;
-      }
-    }
-    for (const user of activeUsers) {
-      const homeJid = ensureUserHomeGroup(user.id, user.username);
+    const account = getActiveAccount();
+    if (account) {
+      const homeJid = ensureUserHomeGroup(account.id, account.username);
       // Always refresh this entry from DB to pick up any patches (is_home, executionMode, etc.)
       const freshGroup = getRegisteredGroup(homeJid);
       if (freshGroup) {
@@ -4178,7 +4167,7 @@ function loadState(): void {
       }
     }
   } catch (err) {
-    logger.warn({ err }, 'Failed to ensure user home groups');
+    logger.warn({ err }, 'Failed to ensure the home group');
   }
 
   // Enforce execution mode on all is_home groups: Home always runs on host.
@@ -4335,9 +4324,9 @@ function registerGroup(jid: string, group: RegisteredGroup): void {
   const groupDir = path.join(GROUPS_DIR, group.folder);
   fs.mkdirSync(path.join(groupDir, 'logs'), { recursive: true });
 
-  // ISSUE-16 A(a)：非 Web 创建路径（IM /new、Agent register_group）通知所有者
-  // 的 Web 客户端刷新侧边栏；Web POST 创建路径不经此函数。
-  broadcastGroupCreated(jid, group.folder, group.name, group.created_by);
+  // ISSUE-16 A(a)：非 Web 创建路径（IM /new、Agent register_group）通知
+  // 已登录 Web 客户端刷新侧边栏；Web POST 创建路径不经此函数。
+  broadcastGroupCreated(jid, group.folder, group.name);
 
   logger.info(
     { jid, name: group.name, folder: group.folder },
@@ -4367,18 +4356,14 @@ async function syncGroupMetadata(force = false): Promise<void> {
   // Every Feishu bot has its own visible group set. Sync all connected
   // account-scoped sockets; stopping after the first/default bot leaves stale
   // metadata for every secondary account.
-  const connectedUserIds = imManager.getConnectedUserIds();
   let syncedAccounts = 0;
-  for (const uid of connectedUserIds) {
-    try {
-      syncedAccounts += await imManager.syncAllFeishuGroups(uid);
-    } catch (error) {
-      logger.warn({ error, uid }, 'Feishu user group sync failed; continuing');
-    }
+  try {
+    syncedAccounts = await imManager.syncAllFeishuGroups();
+  } catch (error) {
+    logger.warn({ error }, 'Feishu group sync failed; continuing');
   }
-  // A manual per-user discovery must not postpone this shared daily repair
-  // pass for every other user. Only the all-user scheduler advances the legacy
-  // global checkpoint.
+  // A manual discovery must not postpone this shared daily repair pass. Only
+  // the all-account scheduler advances the global checkpoint.
   if (syncedAccounts > 0) setLastGroupSync();
 }
 
@@ -4510,14 +4495,11 @@ function collectMessageImages(
   return images;
 }
 
-/** A paired/registered direct chat is already bound to one CKQClaw user.
+/** A paired/registered direct chat is already bound to this CKQClaw install.
  * Learn that chat's provider-native owner identity from its first durable human
  * message so natural-language owner workflows do not require a bootstrap slash
  * command. Group chats remain explicit-claim only. */
-function learnDirectMessageOwners(
-  ownerUserId: string,
-  messages: NewMessage[],
-): void {
+function learnDirectMessageOwners(messages: NewMessage[]): void {
   for (const message of messages) {
     if (
       message.task_id ||
@@ -4531,9 +4513,7 @@ function learnDirectMessageOwners(
     if (!isDirectMessageJid(conversationJid)) continue;
     const sourceGroup =
       registeredGroups[conversationJid] ?? getRegisteredGroup(conversationJid);
-    if (!sourceGroup || sourceGroup.created_by !== ownerUserId) {
-      continue;
-    }
+    if (!sourceGroup) continue;
     const ownerImId = resolveTrustedDirectOwnerUpgrade(
       sourceJid,
       message.sender,
@@ -4544,7 +4524,7 @@ function learnDirectMessageOwners(
     const claimed = claimOwner(sourceGroup, ownerImId, 'trusted_direct');
     persistGroupUpdate(conversationJid, claimed, registeredGroups);
     logger.info(
-      { conversationJid, ownerUserId },
+      { conversationJid },
       'Learned IM owner from a trusted direct message',
     );
   }
@@ -4817,9 +4797,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   // send_message outputs to the correct IM channel.
   activeImReplyRoutes.set(effectiveGroup.folder, replySourceImJid);
 
-  if (effectiveGroup.created_by) {
-    learnDirectMessageOwners(effectiveGroup.created_by, missedMessages);
-  }
+  learnDirectMessageOwners(missedMessages);
 
   const retrySnapshot = createIpcDeliveryTarget(chatJid, missedMessages);
   if (retrySnapshot) {
@@ -8553,14 +8531,12 @@ function resolveIpcOutputRuntimeChatJid(
 // from ./task-routing.js directly and pass their own deps — that file has no
 // side effects, unlike this one (which runs main() at module load).
 function broadcastToOwnerIMChannels(
-  userId: string,
   sourceFolder: string,
   alreadySentJids: Set<string>,
   sendFn: (jid: string) => void,
   notifyChannels?: string[] | null,
 ): void {
   broadcastToOwnerIMChannelsPure(
-    userId,
     sourceFolder,
     alreadySentJids,
     sendFn,
@@ -11148,9 +11124,7 @@ async function startMessageLoop(): Promise<void> {
           });
           const imagesForAgent = images.length > 0 ? images : undefined;
 
-          if (group.created_by) {
-            learnDirectMessageOwners(group.created_by, messagesToSend);
-          }
+          learnDirectMessageOwners(messagesToSend);
 
           // Determine the IM source JID for route update on successful injection
           const lastSourceJidForRoute =
@@ -11610,115 +11584,103 @@ async function ensureDockerRunning(): Promise<void> {
 
 /**
  * Build the onNewChat callback for IM connections.
- * Feishu chats auto-register to the user's home group folder.
+ * Feishu chats auto-register to the channel account's default workspace folder.
  *
- * When the same IM app is transferred between users (e.g., admin disables
- * their channel and a member enables the same credentials), existing chats
- * are re-routed to the new user's home folder on first message receipt.
- *
- * In multi-bot setups where the same human talks to multiple bots (each owned
- * by a different CKQClaw user), re-routing is skipped — the chat stays with
- * its original owner as long as that owner still has an active connection on
- * the **same channel type** (feishu/qq/wechat).
+ * When the same IM app is transferred between channel accounts (the previous
+ * account disables its channel and another enables the same credentials),
+ * existing chats are re-routed to the new account's workspace on first message
+ * receipt. In multi-bot setups the chat stays with the account that first
+ * bound it as long as that account still has a live connection.
  */
 function buildOnNewChat(
-  userId: string,
   homeFolder: string,
+  accountId?: string,
   getOwnerOpenId?: () => string | undefined,
 ): (chatJid: string, chatName: string) => void {
   return (chatJid, chatName) => {
+    const activeAccount = getActiveAccount();
     const existing = registeredGroups[chatJid];
     if (existing) {
-      // Already owned by this user — update name if changed (IM channel may now have real group name)
-      if (existing.created_by === userId) {
-        const trimmed = chatName.trim();
-        if (trimmed && existing.name !== trimmed) {
-          existing.name = trimmed;
-          setRegisteredGroup(chatJid, existing);
-          registeredGroups[chatJid] = existing;
-          logger.debug(
-            { chatJid, chatName: trimmed },
-            'Updated IM group name (buildOnNewChat)',
-          );
-          if (existing.target_agent_id) {
-            const agent = getAgent(existing.target_agent_id);
-            if (agent?.source_kind === 'auto_im') {
-              updateAgentContextInfo(existing.target_agent_id, {
-                name: trimmed,
-              });
-              updateChatName(
-                `${agent.chat_jid}#agent:${existing.target_agent_id}`,
-                trimmed,
-              );
-            }
+      // IM channel may now have the real group name.
+      const trimmed = chatName.trim();
+      if (trimmed && existing.name !== trimmed) {
+        existing.name = trimmed;
+        setRegisteredGroup(chatJid, existing);
+        registeredGroups[chatJid] = existing;
+        logger.debug(
+          { chatJid, chatName: trimmed },
+          'Updated IM group name (buildOnNewChat)',
+        );
+        if (existing.target_agent_id) {
+          const agent = getAgent(existing.target_agent_id);
+          if (agent?.source_kind === 'auto_im') {
+            updateAgentContextInfo(existing.target_agent_id, {
+              name: trimmed,
+            });
+            updateChatName(
+              `${agent.chat_jid}#agent:${existing.target_agent_id}`,
+              trimmed,
+            );
           }
         }
-        return;
       }
 
       // Don't override groups with explicit IM routing configured.
       if (existing.target_agent_id || existing.target_main_jid) return;
 
       // Backfill missing created_by without changing folder binding.
-      // Legacy IM groups may have NULL created_by after migration;
-      // we should claim ownership but preserve the user's chosen folder.
-      if (!existing.created_by) {
-        existing.created_by = userId;
+      // Legacy IM groups may have NULL created_by after migration.
+      if (!existing.created_by && activeAccount) {
+        existing.created_by = activeAccount.id;
         if (isAdminHostOnlyPolicyActive()) {
           existing.executionMode = 'host';
         }
         setRegisteredGroup(chatJid, existing);
         registeredGroups[chatJid] = existing;
         logger.info(
-          { chatJid, chatName, userId, folder: existing.folder },
+          { chatJid, chatName, folder: existing.folder },
           'Backfilled created_by for IM chat (preserved existing folder)',
         );
         return;
       }
 
-      // Different user's connection now owns this IM app.
-      // Two possible scenarios:
-      //   1. Credential transfer: the previous account disables its Feishu
-      //      channel, another account enables the same appId → re-route chat.
-      //   2. Multi-bot setup: same human talks to multiple bots, each owned by
-      //      a different CKQClaw user → do NOT re-route.
-      //
-      // Distinguish by checking whether the previous owner still has an active
-      // connection on the SAME channel type.  Checking all channel types would
-      // produce false positives (e.g., admin's Feishu is still online while
-      // their Feishu app was transferred → skip re-route incorrectly).
-      if (!existing.is_home) {
-        const previousOwner = existing.created_by;
+      if (!existing.is_home && activeAccount) {
         const channelType = getChannelType(chatJid);
-        const previousOwnerStillConnected = channelType
-          ? imManager
-              .getConnectedChannelTypes(previousOwner)
-              .includes(channelType)
-          : false;
+        const previousAccountId = existing.channel_account_id;
+        // A row without an account id predates account scoping; keep its
+        // folder while any connector of the same type is live (the legacy
+        // single connector owns those chats).
+        const previousAccountStillConnected = previousAccountId
+          ? channelType
+            ? imManager.isChannelAccountConnected(
+                channelType,
+                previousAccountId,
+              )
+            : false
+          : channelType
+            ? imManager.getConnectedChannelTypes().includes(channelType)
+            : false;
 
-        if (previousOwnerStillConnected) {
-          // Multi-bot: previous owner still has the same channel type active
+        if (previousAccountStillConnected) {
           logger.debug(
             {
               chatJid,
               chatName,
-              userId,
               channelType,
-              existingOwner: previousOwner,
+              previousAccountId,
               existingFolder: existing.folder,
             },
-            'Skipped IM chat re-route (previous owner still connected on same channel type)',
+            'Skipped IM chat re-route (previous channel account still connected)',
           );
-        } else {
-          // Credential transfer: previous owner no longer connected on this channel
+        } else if (previousAccountId !== accountId) {
           const previousFolder = existing.folder;
           Object.assign(existing, releaseOwner(existing), {
             folder: homeFolder,
-            created_by: userId,
+            created_by: activeAccount.id,
             executionMode: isAdminHostOnlyPolicyActive() ? 'host' : 'container',
-            // Trust belongs to the previous CKQClaw user's channel binding,
-            // not merely to the provider chat id. Never carry that trust into
-            // the new user's Agent Builder authorization boundary.
+            // Trust belongs to the previous channel account's binding, not
+            // merely to the provider chat id. Never carry that trust into the
+            // new account's Agent Builder authorization boundary.
             owner_claim_source: 'transfer_reset' as const,
             sender_allowlist: getOwnerOpenId ? [] : undefined,
             audience_mode: getOwnerOpenId ? 'owner_only' : 'everyone',
@@ -11729,28 +11691,26 @@ function buildOnNewChat(
             {
               chatJid,
               chatName,
-              userId,
               homeFolder,
               previousFolder,
-              previousOwner,
+              previousAccountId,
               channelType,
             },
-            'Re-routed IM chat to new user (IM credentials transferred)',
+            'Re-routed IM chat to the new channel account (credentials transferred)',
           );
         }
       }
       return;
     }
     const ownerOpenId = getOwnerOpenId?.();
-    const ownerUser = getUserById(userId);
     const groupDefaults = resolveImGroupDefaults({
-      ownerDefaultRequireMention: ownerUser?.default_require_mention,
+      ownerDefaultRequireMention: activeAccount?.default_require_mention,
     });
     registerGroup(chatJid, {
       name: chatName,
       folder: homeFolder,
       added_at: new Date().toISOString(),
-      created_by: userId,
+      created_by: activeAccount?.id,
       owner_im_id: ownerOpenId,
       owner_claim_source: ownerOpenId ? 'auto_feishu' : undefined,
       // Only Feishu path (getOwnerOpenId provided) opts into the default
@@ -11767,7 +11727,6 @@ function buildOnNewChat(
       {
         chatJid,
         chatName,
-        userId,
         homeFolder,
         requireMention: groupDefaults.requireMention,
       },
@@ -11872,55 +11831,7 @@ function buildOnBotRemovedFromGroup(): (chatJid: string) => void {
   };
 }
 
-/**
- * Build the onBotAddedToGroup handler for Feishu connections.
- * Registers the new group (locked by default) and sends a one-time welcome message.
- */
-function buildFeishuBotAddedHandler(
-  userId: string,
-  homeFolder: string,
-  getOwnerOpenId?: () => string | undefined,
-): (chatJid: string, chatName: string) => void {
-  const onNewChat = buildOnNewChat(userId, homeFolder, getOwnerOpenId);
-  return (chatJid: string, chatName: string) => {
-    const isNew = !registeredGroups[chatJid] && !getRegisteredGroup(chatJid);
-    onNewChat(chatJid, chatName);
-    if (isNew) {
-      // 文案分支:仅在飞书路径(传入 getOwnerOpenId,DM 可学到 ownerOpenId 并启用 allowlist)
-      // 才提示「已启用发言者白名单」+「私信识别 owner」。通用渠道路径
-      // 不传 getOwnerOpenId,实际未启用白名单,DM 也没有自动识别 owner 的通道,引导用
-      // /owner_mention 在群内自我认领。
-      let welcome: string;
-      if (getOwnerOpenId) {
-        const ownerKnown = !!getOwnerOpenId();
-        welcome =
-          `已加入「${chatName}」。\n\n` +
-          `当前群聊已启用发言者白名单,仅 bot owner 可触发我。\n` +
-          (ownerKnown
-            ? `Owner 已自动从私聊中识别。\n`
-            : `请先向机器人发一条私信,系统将自动识别您的 owner 身份。\n`) +
-          `\n/allow @成员 — 将群成员加入白名单\n` +
-          `/disallow @成员 — 从白名单移除成员\n` +
-          `/allowlist — 查看白名单`;
-      } else {
-        welcome =
-          `已加入「${chatName}」。\n\n` +
-          `机器人已加入群组。请由 owner 在群内发送 /owner_mention 自我认领,命令将永久绑定该身份。\n\n` +
-          `/owner_mention — 认领工作区 owner\n` +
-          `/list — 查看所有工作区\n` +
-          `/new <名称> — 新建工作区并绑定此群`;
-      }
-      imManager
-        .sendMessage(chatJid, welcome)
-        .catch((err) =>
-          logger.warn({ chatJid, err }, 'Failed to send group welcome message'),
-        );
-    }
-  };
-}
-
 function buildIsChatAuthorized(
-  userId: string,
   expectedAccountId?: string,
   allowLegacyUnscoped = false,
 ): (jid: string) => boolean {
@@ -11934,28 +11845,22 @@ function buildIsChatAuthorized(
       const account = getChannelAccount(expectedAccountId);
       return matchesChannelAccountAuthorization({
         scopedAccountId,
-        groupOwnerUserId: group.created_by,
         groupAccountId: group.channel_account_id,
-        userId,
         expectedAccountId,
-        expectedAccountOwnerUserId: account?.owner_user_id,
         expectedAccountIsLegacyDefault: account?.is_legacy_default,
         allowLegacyUnscoped,
       });
     }
 
     // Compatibility-only direct connectors never accept an account-scoped JID.
-    // If a historical row already names an account, it must be this user's
-    // projected legacy default rather than an arbitrary first-class bot.
+    // If a historical row already names an account, it must be the projected
+    // legacy default rather than an arbitrary first-class bot.
     const account = group.channel_account_id
       ? getChannelAccount(group.channel_account_id)
       : undefined;
     return matchesChannelAccountAuthorization({
       scopedAccountId,
-      groupOwnerUserId: group.created_by,
       groupAccountId: group.channel_account_id,
-      userId,
-      expectedAccountOwnerUserId: account?.owner_user_id,
       expectedAccountIsLegacyDefault: account?.is_legacy_default,
     });
   };
@@ -11978,7 +11883,6 @@ function resolveRegisteredWorkspaceJid(targetMainJid: string): string | null {
 }
 
 function buildOnPairAttempt(
-  userId: string,
   accountId?: string,
   defaultWorkspaceJid?: string,
   allowLegacyUnscopedCode = false,
@@ -11986,17 +11890,9 @@ function buildOnPairAttempt(
   return async (jid, chatName, code) => {
     const result = verifyPairingCode(code);
     if (!result) return false;
-    if (result.userId !== userId) return false;
-    if (result.accountId) {
-      if (result.accountId !== accountId) return false;
-    } else if (accountId && !allowLegacyUnscopedCode) {
-      return false;
-    }
+    if (result.accountId !== accountId) return false;
+    if (!accountId && !allowLegacyUnscopedCode) return false;
     const parsed = parseChannelAddress(jid);
-    if (accountId) {
-      const account = getChannelAccount(accountId);
-      if (!account || account.owner_user_id !== userId) return false;
-    }
     const existingGroup = registeredGroups[jid] ?? getRegisteredGroup(jid);
     if (
       !matchesChannelPairTarget({
@@ -12010,7 +11906,7 @@ function buildOnPairAttempt(
     }
     const pairingUserHome = getHomeGroup();
     if (!pairingUserHome) return false;
-    buildOnNewChat(result.userId, pairingUserHome.folder)(jid, chatName);
+    buildOnNewChat(pairingUserHome.folder, accountId)(jid, chatName);
     const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
     if (group) {
       const fallbackWorkspaceJid = defaultWorkspaceJid ?? pairingUserHome.jid;
@@ -12853,22 +12749,14 @@ function resolveChannelAccountWorkspace(account: ChannelAccount): {
 async function disconnectChannelAccountById(accountId: string): Promise<void> {
   const account = getChannelAccount(accountId);
   if (!account) return;
-  await imManager.disconnectUserChannelAccount(
-    account.owner_user_id,
-    account.provider,
-    account.id,
-  );
+  await imManager.disconnectChannelAccount(account.provider, account.id);
   updateChannelAccountStatus(account.id, 'disconnected');
 }
 
 async function reloadChannelAccountById(accountId: string): Promise<boolean> {
   const account = getChannelAccount(accountId);
   if (!account) return false;
-  await imManager.disconnectUserChannelAccount(
-    account.owner_user_id,
-    account.provider,
-    account.id,
-  );
+  await imManager.disconnectChannelAccount(account.provider, account.id);
   if (!account.enabled) {
     updateChannelAccountStatus(account.id, 'disconnected');
     return false;
@@ -12886,8 +12774,8 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
 
   updateChannelAccountStatus(account.id, 'connecting');
   const baseOnNewChat = buildOnNewChat(
-    account.owner_user_id,
     workspace.folder,
+    account.id,
     account.provider === 'feishu'
       ? () => secret.ownerOpenId || undefined
       : undefined,
@@ -12921,8 +12809,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
   try {
     let connected = false;
     if (account.provider === 'feishu') {
-      connected = await imManager.connectUserFeishu(
-        account.owner_user_id,
+      connected = await imManager.connectFeishu(
         {
           appId: secret.appId || '',
           appSecret: secret.appSecret || '',
@@ -12960,17 +12847,11 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
         },
       );
     } else if (account.provider === 'qq') {
-      connected = await imManager.connectUserQQ(
-        account.owner_user_id,
+      connected = await imManager.connectQQ(
         { appId: secret.appId || '', appSecret: secret.appSecret || '' },
         onNewChat,
-        buildIsChatAuthorized(
-          account.owner_user_id,
-          account.id,
-          account.is_legacy_default,
-        ),
+        buildIsChatAuthorized(account.id, account.is_legacy_default),
         buildOnPairAttempt(
-          account.owner_user_id,
           account.id,
           workspace.jid,
           account.is_legacy_default,
@@ -12979,8 +12860,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
       );
     } else if (account.provider === 'wechat') {
       const bypassProxy = secret.bypassProxy !== 'false';
-      connected = await imManager.connectUserWeChat(
-        account.owner_user_id,
+      connected = await imManager.connectWeChat(
         {
           botToken: secret.botToken || '',
           ilinkBotId: secret.ilinkBotId || '',
@@ -13000,12 +12880,10 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
           // messages after a crash merely because they predate this process.
           ignoreMessagesBefore: secret.getUpdatesBuf ? undefined : Date.now(),
           isChatAuthorized: buildIsChatAuthorized(
-            account.owner_user_id,
             account.id,
             account.is_legacy_default,
           ),
           onPairAttempt: buildOnPairAttempt(
-            account.owner_user_id,
             account.id,
             workspace.jid,
             account.is_legacy_default,
@@ -13043,7 +12921,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
             }
             const latest = getChannelAccount(account.id);
             if (latest) {
-              broadcastChannelAccountStatus(account.owner_user_id, account.id, {
+              broadcastChannelAccountStatus(account.id, {
                 transportStatus: latest.transport_status,
                 lastError: latest.last_error,
                 connectedAt: latest.connected_at,
@@ -13092,7 +12970,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
       );
     }
     if (account.provider === 'wechat') {
-      // connectUserWeChat returns once the local poller is retained. Its
+      // connectWeChat returns once the local poller is retained. Its
       // connection-state callback is the sole authority for connecting,
       // connected and reconnecting transport states.
       if (!connected) {
@@ -13310,19 +13188,13 @@ async function main(): Promise<void> {
     isChannelAccountConnected: (accountId: string) => {
       const account = getChannelAccount(accountId);
       return account
-        ? imManager.isChannelAccountConnected(
-            account.owner_user_id,
-            account.provider,
-            account.id,
-          )
+        ? imManager.isChannelAccountConnected(account.provider, account.id)
         : false;
     },
     processAgentConversation,
-    getFeishuChatInfo: (userId: string, chatId: string) =>
-      imManager.getFeishuChatInfo(userId, chatId),
     getChannelChatInfo: (jid: string) => imManager.getChatInfo(jid),
-    syncUserImGroups: async (userId: string) => ({
-      feishuAccounts: await imManager.syncAllFeishuGroups(userId),
+    syncImGroups: async () => ({
+      feishuAccounts: await imManager.syncAllFeishuGroups(),
     }),
     clearImFailCounts: (jid: string) => {
       imHealthCheckFailCounts.delete(jid);
@@ -13787,7 +13659,6 @@ async function main(): Promise<void> {
       // notified QQ.
       if (options.notifyChannels && options.notifyChannels.length > 0) {
         broadcastToOwnerIMChannels(
-          options.ownerId,
           broadcastFolder,
           alreadySent,
           (jid) => {

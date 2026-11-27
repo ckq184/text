@@ -687,7 +687,6 @@ routes.post('/:id/onboarding/verify', authMiddleware, async (c) => {
 });
 
 routes.post('/:id/pairing-code', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
   const account = getChannelAccount(c.req.param('id'));
   if (!account) return c.json({ error: 'Channel account not found' }, 404);
   if (!channelProviderSupportsPairing(account.provider)) {
@@ -696,7 +695,7 @@ routes.post('/:id/pairing-code', authMiddleware, (c) => {
   if (!hasChannelAccountSecret(account.secret_ref)) {
     return c.json({ error: 'Credentials are missing' }, 409);
   }
-  return c.json(generatePairingCode(user.id, account.id));
+  return c.json(generatePairingCode(account.id));
 });
 
 routes.get('/:id/paired-chats', authMiddleware, (c) => {

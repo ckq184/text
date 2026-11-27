@@ -132,12 +132,9 @@ describe('channel admission', () => {
     expect(resolver).toHaveBeenCalledWith('feishu:group#thread:42', context);
   });
 
-  test('rejects stale ownership rows and isolates two bots sharing one external chat id', () => {
+  test('rejects stale account rows and isolates two bots sharing one external chat id', () => {
     const base = {
-      groupOwnerUserId: 'user-a',
       groupAccountId: 'bot-a',
-      userId: 'user-a',
-      expectedAccountOwnerUserId: 'user-a',
       allowLegacyUnscoped: false,
     };
     expect(
@@ -165,11 +162,11 @@ describe('channel admission', () => {
     expect(
       matchesChannelAccountAuthorization({
         ...base,
-        scopedAccountId: 'bot-a',
-        expectedAccountId: 'bot-a',
-        expectedAccountOwnerUserId: 'user-b',
+        scopedAccountId: null,
+        groupAccountId: 'legacy-bot',
+        expectedAccountIsLegacyDefault: true,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('pairing cannot overwrite another account binding', () => {

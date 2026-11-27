@@ -22,7 +22,7 @@ import {
 } from '../mcp-utils.js';
 import {
   SYSTEM_CAPABILITY_LOCK_KEY,
-  userCapabilityLockKey,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import {
@@ -232,7 +232,7 @@ mcpServersRoutes.use('*', authMiddleware, async (c, next) => {
   if (!['POST', 'PATCH', 'DELETE'].includes(c.req.method)) return next();
   const user = c.get('user') as AuthUser;
   return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey(user.id)],
+    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
     next,
   );
 });

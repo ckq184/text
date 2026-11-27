@@ -301,7 +301,6 @@ export interface IpcWatcherDeps {
     outbox?: IpcChannelOutboxDeliveryRef,
   ) => Promise<boolean>;
   broadcastToOwnerIMChannels: (
-    userId: string,
     sourceFolder: string,
     alreadySentJids: Set<string>,
     sendFn: (jid: string) => void,

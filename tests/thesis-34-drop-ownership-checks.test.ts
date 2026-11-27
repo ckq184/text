@@ -471,7 +471,6 @@ describe('scheduled-task output routing', () => {
   test('broadcast fans out to the IM groups bound to the emitting workspace', () => {
     const sent: string[] = [];
     taskRouting.broadcastToOwnerIMChannels(
-      ACCOUNT_ID,
       'legacy-owned',
       new Set(),
       (jid) => sent.push(jid),

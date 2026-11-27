@@ -46,7 +46,7 @@ import {
 } from './agent-profile-runtime.js';
 import {
   SYSTEM_CAPABILITY_LOCK_KEY,
-  userCapabilityLockKey,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from './capability-lock.js';
 import { getWebDeps } from './web-context.js';
@@ -443,7 +443,7 @@ export async function publishAgentBuilderDraft(
   }
   const lockId = draft.target_agent_profile_id ?? `draft:${draft.id}`;
   return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey(actor.user.id)],
+    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
     () =>
       withAgentProfileLocks([lockId], async () => {
         // A concurrent publisher may have completed while this request waited

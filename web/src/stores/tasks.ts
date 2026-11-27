@@ -5,7 +5,6 @@ import {
   acknowledgeTaskRunKey,
   getPendingTaskRunKey,
 } from '../utils/task-run-idempotency';
-import { useAuthStore } from './auth';
 
 export interface ScheduledTask {
   id: string;
@@ -328,14 +327,13 @@ export const useTasksStore = create<TasksState>((set, get) => ({
 
   runTaskNow: async (id: string, idempotencyKey?: string) => {
     try {
-      const userId = useAuthStore.getState().user?.id ?? 'anonymous';
-      const key = idempotencyKey ?? getPendingTaskRunKey(userId, id);
+      const key = idempotencyKey ?? getPendingTaskRunKey(id);
       const data = await api.post<{ run?: TaskRun; runId?: string }>(
         `/api/tasks/${id}/runs`,
         { idempotency_key: key },
       );
       set({ error: null });
-      acknowledgeTaskRunKey(userId, id, key);
+      acknowledgeTaskRunKey(id, key);
       await get().loadTasks();
       if (data.run) return data.run;
       return {

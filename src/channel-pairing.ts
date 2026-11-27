@@ -2,14 +2,14 @@
  * Channel Pairing Code — generate & verify one-time codes for chat binding.
  *
  * - 6-character uppercase alphanumeric code (crypto random)
- * - 5-minute expiry, single use, one active code per user
- * - No periodic cleanup needed: generatePairingCode() enforces one code per user,
- *   and verifyPairingCode() lazily cleans expired entries on access.
+ * - 5-minute expiry, single use, one active code per channel account
+ * - No periodic cleanup needed: generatePairingCode() enforces one code per
+ *   channel account, and verifyPairingCode() lazily cleans expired entries on
+ *   access.
  */
 import crypto from 'crypto';
 
 interface PairingEntry {
-  userId: string;
   accountId?: string;
   expiresAt: number; // epoch ms
 }
@@ -19,11 +19,11 @@ const CODE_LENGTH = 6;
 
 // code → entry
 const codes = new Map<string, PairingEntry>();
-// userId + accountId → code (one active code per channel account)
-const userCodes = new Map<string, string>();
+// accountId → code (one active code per channel account)
+const accountCodes = new Map<string, string>();
 
-function ownerKey(userId: string, accountId?: string): string {
-  return `${userId}\u0000${accountId || 'legacy'}`;
+function ownerKey(accountId?: string): string {
+  return accountId || 'legacy';
 }
 
 function randomCode(): string {
@@ -37,17 +37,14 @@ function randomCode(): string {
   return result;
 }
 
-export function generatePairingCode(
-  userId: string,
-  accountId?: string,
-): {
+export function generatePairingCode(accountId?: string): {
   code: string;
   expiresAt: number;
   ttlSeconds: number;
 } {
-  // Revoke any previous code for this user
-  const key = ownerKey(userId, accountId);
-  const prev = userCodes.get(key);
+  // Revoke any previous code for this channel account
+  const key = ownerKey(accountId);
+  const prev = accountCodes.get(key);
   if (prev) codes.delete(prev);
 
   let code: string;
@@ -56,31 +53,29 @@ export function generatePairingCode(
   } while (codes.has(code)); // extremely unlikely collision
 
   const expiresAt = Date.now() + PAIRING_TTL_MS;
-  codes.set(code, { userId, accountId, expiresAt });
-  userCodes.set(key, code);
+  codes.set(code, { accountId, expiresAt });
+  accountCodes.set(key, code);
 
   return { code, expiresAt, ttlSeconds: PAIRING_TTL_MS / 1000 };
 }
 
-export function verifyPairingCode(
-  code: string,
-): { userId: string; accountId?: string } | null {
+export function verifyPairingCode(code: string): { accountId?: string } | null {
   const entry = codes.get(code.toUpperCase());
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) {
     // Expired — clean up
     codes.delete(code.toUpperCase());
-    const key = ownerKey(entry.userId, entry.accountId);
-    if (userCodes.get(key) === code.toUpperCase()) {
-      userCodes.delete(key);
+    const key = ownerKey(entry.accountId);
+    if (accountCodes.get(key) === code.toUpperCase()) {
+      accountCodes.delete(key);
     }
     return null;
   }
   // Consume (single use)
   codes.delete(code.toUpperCase());
-  const key = ownerKey(entry.userId, entry.accountId);
-  if (userCodes.get(key) === code.toUpperCase()) {
-    userCodes.delete(key);
+  const key = ownerKey(entry.accountId);
+  if (accountCodes.get(key) === code.toUpperCase()) {
+    accountCodes.delete(key);
   }
-  return { userId: entry.userId, accountId: entry.accountId };
+  return { accountId: entry.accountId };
 }

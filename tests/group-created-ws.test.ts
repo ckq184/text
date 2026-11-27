@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 // ISSUE-16 A(a)：group_created 曾只剩前端消费端（生产者 broadcastGroupCreated
 // 自建仓起零调用、后被当作死导出删除）。用户拍板补回生产者：不经 Web 的
 // 工作区创建路径（IM /new、Agent register_group）经 registerGroup 统一出口
-// 广播，只投递给工作区所有者。
+// 广播。THESIS-35 起单账号下所有已登录会话都收到。
 
 const harness = vi.hoisted(() => ({
   clients: new Map<any, any>(),
@@ -53,29 +53,28 @@ function addClient(sessionId: string, userId: string) {
 }
 
 describe('group_created WebSocket producer', () => {
-  test('only the workspace owner receives group_created', () => {
-    const owner = addClient('session-owner', 'gc-owner');
-    const other = addClient('session-other', 'gc-other');
+  test('every logged-in session receives group_created', () => {
+    const first = addClient('session-first', 'gc-first');
+    const second = addClient('session-second', 'gc-second');
 
-    broadcastGroupCreated('web:new-ws', 'flow-abc', '新工作区', 'gc-owner');
+    broadcastGroupCreated('web:new-ws', 'flow-abc', '新工作区');
 
-    expect(owner.send).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(owner.send.mock.calls[0][0])).toEqual({
+    expect(first.send).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(first.send.mock.calls[0][0])).toEqual({
       type: 'group_created',
       jid: 'web:new-ws',
       folder: 'flow-abc',
       name: '新工作区',
     });
-    expect(other.send).not.toHaveBeenCalled();
+    expect(second.send).toHaveBeenCalledTimes(1);
   });
 
-  test('ownerless registrations (startup default groups) are not broadcast', () => {
+  test('ownerless registrations (startup default groups) are broadcast too', () => {
     const client = addClient('session-a', 'gc-a');
 
-    broadcastGroupCreated('web:default', 'default', 'Default', undefined);
-    broadcastGroupCreated('web:default', 'default', 'Default', null);
+    broadcastGroupCreated('web:default', 'default', 'Default');
 
-    expect(client.send).not.toHaveBeenCalled();
+    expect(client.send).toHaveBeenCalledTimes(1);
   });
 
   test('registerGroup (single exit for IM /new and agent register_group) emits the broadcast', () => {
@@ -89,7 +88,7 @@ describe('group_created WebSocket producer', () => {
     const end = source.indexOf('\n}\n', start);
     const body = source.slice(start, end);
     expect(body).toContain(
-      'broadcastGroupCreated(jid, group.folder, group.name, group.created_by)',
+      'broadcastGroupCreated(jid, group.folder, group.name)',
     );
     // 广播必须在持久化之后，前端收到后 loadGroups 才能读到新工作区。
     expect(body.indexOf('setRegisteredGroup(jid, group)')).toBeLessThan(

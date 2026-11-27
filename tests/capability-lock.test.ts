@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import {
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   SYSTEM_CAPABILITY_LOCK_KEY,
-  userCapabilityLockKey,
   withCapabilityScopeLocks,
 } from '../src/capability-lock.js';
 
 describe('capability scope lock', () => {
-  test('serializes Agent policy validation/commit with a same-user mutation', async () => {
+  test('serializes Agent policy validation/commit with an account mutation', async () => {
     const events: string[] = [];
     let releasePolicy!: () => void;
     let markPolicyStarted!: () => void;
@@ -16,7 +16,7 @@ describe('capability scope lock', () => {
     const policyStarted = new Promise<void>((resolve) => {
       markPolicyStarted = resolve;
     });
-    const keys = [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey('owner')];
+    const keys = [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY];
     const policy = withCapabilityScopeLocks(keys, async () => {
       events.push('policy:validate');
       markPolicyStarted();
@@ -25,7 +25,7 @@ describe('capability scope lock', () => {
     });
     await policyStarted;
     const mutation = withCapabilityScopeLocks(
-      [userCapabilityLockKey('owner')],
+      [ACCOUNT_CAPABILITY_LOCK_KEY],
       () => events.push('mutation'),
     );
     expect(events).toEqual(['policy:validate']);
@@ -34,7 +34,7 @@ describe('capability scope lock', () => {
     expect(events).toEqual(['policy:validate', 'policy:commit', 'mutation']);
   });
 
-  test('system mutation cannot race any user policy that selects system MCP', async () => {
+  test('system mutation cannot race any account policy that selects system MCP', async () => {
     const events: string[] = [];
     let releaseSystem!: () => void;
     let markSystemStarted!: () => void;
@@ -55,7 +55,7 @@ describe('capability scope lock', () => {
     );
     await systemStarted;
     const policy = withCapabilityScopeLocks(
-      [SYSTEM_CAPABILITY_LOCK_KEY, userCapabilityLockKey('other-owner')],
+      [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
       () => events.push('policy:commit'),
     );
     expect(events).toEqual(['system:check-references']);

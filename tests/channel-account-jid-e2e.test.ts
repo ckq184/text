@@ -107,14 +107,12 @@ describe('canonical channel-account JID end to end', () => {
     const firstInbound = vi.fn();
     const secondInbound = vi.fn();
     await manager.connectChannel(
-      'jid-owner',
       'qq',
       first.channel,
       { onReady: vi.fn(), onNewChat: firstInbound },
       'bot-a',
     );
     await manager.connectChannel(
-      'jid-owner',
       'qq',
       second.channel,
       { onReady: vi.fn(), onNewChat: secondInbound },
@@ -194,14 +192,12 @@ describe('canonical channel-account JID end to end', () => {
     const first = makeFeishu();
     const second = makeFeishu();
     await manager.connectChannel(
-      'jid-owner',
       'feishu',
       first.channel,
       { onReady: vi.fn(), onNewChat: vi.fn() },
       'feishu-bot-a',
     );
     await manager.connectChannel(
-      'jid-owner',
       'feishu',
       second.channel,
       { onReady: vi.fn(), onNewChat: vi.fn() },

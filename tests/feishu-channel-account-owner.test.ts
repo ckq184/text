@@ -135,14 +135,12 @@ describe('Feishu owner discovery is per channel account', () => {
     const firstOwner = vi.fn();
     const secondOwner = vi.fn();
     await manager.connectChannel(
-      'feishu-owner-user',
       'feishu',
       first.channel,
       { onReady: vi.fn(), onNewChat: vi.fn(), onP2pSender: firstOwner },
       'feishu-account-a',
     );
     await manager.connectChannel(
-      'feishu-owner-user',
       'feishu',
       second.channel,
       { onReady: vi.fn(), onNewChat: vi.fn(), onP2pSender: secondOwner },

@@ -34,12 +34,8 @@ type Attempt = { channel: string };
 function buildInput(createdBy: string | undefined) {
   const results: Array<{ type: string; payload: Record<string, unknown> }> = [];
   const broadcastToOwnerIMChannels = vi.fn(
-    (
-      _userId: string,
-      _folder: string,
-      _already: Set<string>,
-      sendFn: (jid: string) => void,
-    ) => sendFn('feishu:oc_bound'),
+    (_folder: string, _already: Set<string>, sendFn: (jid: string) => void) =>
+      sendFn('feishu:oc_bound'),
   );
   const settle = vi.fn(async (_runId: string | null, attempts: Attempt[]) => ({
     accepted: true,
@@ -105,7 +101,7 @@ describe('send_file task broadcast', () => {
     await processIpcSendFile(input as never);
 
     expect(broadcastToOwnerIMChannels).toHaveBeenCalledTimes(1);
-    expect(broadcastToOwnerIMChannels.mock.calls[0][0]).toBe('account-1');
+    expect(broadcastToOwnerIMChannels.mock.calls[0][0]).toBe(SOURCE_FOLDER);
     expect(settle.mock.calls[0][1]).toHaveLength(1);
     expect(results).toEqual([
       { type: 'send_file', payload: { success: true } },

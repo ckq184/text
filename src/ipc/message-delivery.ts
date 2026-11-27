@@ -141,7 +141,6 @@ export interface IpcSendMessageInput {
     outbox?: IpcChannelOutboxDeliveryRef,
   ) => Promise<boolean>;
   broadcastToOwnerIMChannels: (
-    userId: string,
     sourceFolder: string,
     alreadySentJids: Set<string>,
     sendFn: (jid: string) => void,
@@ -511,7 +510,6 @@ export async function processIpcSendMessage(
             ) as string[],
           );
           broadcastToOwnerIMChannels(
-            sourceGroupEntry.created_by,
             broadcastFolder,
             alreadySent,
             (jid) => {

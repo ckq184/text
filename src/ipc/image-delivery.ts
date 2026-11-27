@@ -97,7 +97,6 @@ export interface IpcSendImageInput {
     outbox?: IpcChannelOutboxDeliveryRef,
   ) => Promise<boolean>;
   broadcastToOwnerIMChannels: (
-    userId: string,
     sourceFolder: string,
     alreadySentJids: Set<string>,
     sendFn: (jid: string) => void,
@@ -245,7 +244,6 @@ export async function processIpcSendImage(
             [data.chatJid, imgImRoute].filter(Boolean) as string[],
           );
           broadcastToOwnerIMChannels(
-            sourceGroupEntry.created_by,
             broadcastFolder,
             alreadySent,
             (jid) => taskImageTargetJids.push(jid),
