@@ -53,7 +53,7 @@
 
 ## 交付记录
 
-**状态：已完成。** 立项 `02d274e`，实现 `8e60391`，自检 `ec80ffd`，审查处置 `8335eb7`，变基/复核 `9073f73`，交付见本节所在提交。原开工基线 `234ad7f`；THESIS-35 合入 main 后按“后合入方先 rebase”变基到 `340520b`，解决 4 处冲突（`.gatescope.json`、README、`src/routes/skills.ts`，以及三处锁键文件取主线版本），账户锁键由 THESIS-35 提供。分支未推送、未合入 main。
+**状态：已完成。** 立项 `02d274e`，实现 `8e60391`，自检 `ec80ffd`，审查处置 `8335eb7`，变基/复核 `9073f73`，交付 `823622a`，已合入 main `2794d79`（未推送）。原开工基线 `234ad7f`；THESIS-35 合入 main 后按“后合入方先 rebase”变基到 `340520b`，解决 4 处冲突（`.gatescope.json`、README、`src/routes/skills.ts`，以及三处锁键文件取主线版本），账户锁键由 THESIS-35 提供。
 
 - **改动范围**：`data/skills/` 固定目录与 `.skills-manifest.json`；`data/config/user-cli/feishu-cli/` 固定目录；派生缓存改 `data/agent-profile-runtime/{profileId}/v{N}/skills`；skills 路由与 IPC 去 userId/owner 查找（install/uninstall 无 owner 仍可用）；agent-policy/builder/preview/context-resolver/container-runner 的 Skills 路径与挂载去 owner 段；删除/批量删除/导入 replace 只作用于真实 Skill 目录，旧账号目录保留；重装备份隐藏化，扫描器跳过隐藏事务目录。同步 `CLAUDE.md` §7、`docs/ACL-MATRIX.md` 与既有测试夹具，新增 `tests/thesis-36-single-dir-skills.test.ts` 12 条。
 - **验收 1**：`npm run verify` 六步全绿（378 文件，3162 通过 / 23 跳过，36.0s）；`node scripts/check-scope.mjs` 23 个路径通过（全在 `.gatescope.json` allow）；`docs:check` 166 个 Markdown 通过。
@@ -66,4 +66,4 @@
   - ④ 范围：`node scripts/check-scope.mjs` 23 路径通过；`git diff --check` 通过。
 - **行为变化**：旧 `data/skills/{userId}/`、`data/config/user-cli/{ownerId}/`、`data/agent-profile-runtime/{ownerId}/` 不再读取（不搬迁、不删除）；旧按账号 Skills 需重新安装，feishu-cli 需重新登录（方案 P8 已接受，本机当前无这些目录）；无 owner 工作区现在也挂载固定 Skills 与 feishu-cli 状态；IPC install/uninstall 不再因无 `created_by` 失败；派生缓存首次使用会按新路径重建；批量/单条删除与导入 replace 不会误删旧账号目录。
 - **审查**：规格符合性有条件通过（Critical 0 / Major 1 / Minor 4，Major 为审查期间工作树未提交、已固化）；代码质量有条件通过（Critical 0 / Major 0 / Minor 3）；窄范围复核追加的导入 replace 冲突、IPC uninstall 异常、ownerless 挂载用例、锁接线断言均已修。详见 `docs/审查记录.md` 末尾 THESIS-36 一节与 plan §9。
-- **风险/未做**：未跑真实容器/宿主机 Skill 调用（待用户冒烟）；旧目录不清理；派生缓存旧 owner 段不读取也不清理；变基后基线改为 `340520b`；范围声明增列 `src/skill-utils.ts`、`src/skill-import-service.ts`、`docs/ACL-MATRIX.md` 需用户追认；分支未推送、未合入 main。
+- **风险/未做**：未跑真实容器/宿主机 Skill 调用（待用户冒烟）；旧目录不清理；派生缓存旧 owner 段不读取也不清理；变基后基线改为 `340520b`；范围声明增列 `src/skill-utils.ts`、`src/skill-import-service.ts`、`docs/ACL-MATRIX.md` 需用户追认；已合入 main `2794d79`，未推送。
