@@ -143,12 +143,13 @@ interface ImDeliveryHost {
 
 ## 8. 交付记录
 
-- 分支 / 工作树：`claude/thesis-30-index-split-im-delivery` / `.claude/worktrees/thesis-30`。提交：立项 `8a74162`、实现 `1b76703`、审查处置 `089e894`、交付提交为本节所在提交。
+- 分支 / 工作树：`claude/thesis-30-index-split-im-delivery` / `.claude/worktrees/thesis-30`。提交：立项 `8a74162`、实现 `1b76703`、审查处置 `089e894`、交付 `c92cc60`、合入 `3df16f1`（`--no-ff`，含 THESIS-29 基座）。
 - 搬运范围：31 个函数 + 11 个状态/类型符号，按 D1 分入 `src/im-delivery/{host,outbox,send,notices,attachments,indicators,streaming-buffer}.ts`（1,189 行）。逐行比对：除 `export`、`getImDeliveryHost().` 前缀与两处 Prettier 签名换行外，函数体、注释、日志文案、错误码、重试参数、系统消息键与基线逐字一致。
 - 依赖接线：`ImDeliveryHost` 只含 `removeImGroupRecord` 与 `sendMessageWithOutcome`，index 在 `sendMessageWithOutcome` 定义后、`main()` 前调用一次 `setImDeliveryHost`；新模块无反向 import。`imSendFailCounts` 移入 send 模块，index 三处复位改为 `clearImSendFailureCount(jid)`，`imHealthCheckFailCounts` 原地保留。
 - 行数：`src/index.ts` 13,897（THESIS-29 前）→ 12,765（本包基线）→ 11,718（−1,047）。生产 8 路径 +1,237 / −1,096（净 +141）；测试 5 路径 +287 / −17（净 +270）；文档与声明 4 路径。
 - 测试：新增 `tests/thesis-30-im-delivery-split.test.ts` 6 用例（42 个被搬符号在 index 缺席、模块映射、无反向 import、import 面与 host 接线、三处复位按函数切片、导览）；4 个既有源码测试仅改读取路径，断言未删改，另将 `setTyping` 负向扫描面扩到新模块。
 - 门禁（交付前）：`npm run verify` 6/6 全绿（382 文件 3,186 通过 / 23 跳过）；`node scripts/check-scope.mjs` 17 路径通过；`docs:check` 172 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 仍为基线 9 条（均在 `src/im-delivery/**` 与 `src/index.ts` 之外）。
+- 合入：main `3df16f1`（`--no-ff`，无代码冲突；`.gatescope.json` 按合并树重声明为 base `8beee34` 的双包范围，审查记录保留 32/29/30 三节）；合并树 `npm run verify` 6/6 全绿（383 文件 3,193 通过 / 23 跳过，38.4s）、`check-scope` 36 路径、`docs:check` 173 个 Markdown；未推送。
 - 审查：规格符合性通过（Critical 0 / Major 0 / Minor 3）、代码质量通过（Critical 0 / Major 0 / Minor 6）、修复复核通过（Critical 0 / Major 0）。处置见 §9 与 `docs/审查记录.md`。
 - 未实机验收：待用户冒烟——IM 发消息与流式卡片回复、Agent 发图片/文件到 IM、运行一次会发 IM 通知的定时任务。
 

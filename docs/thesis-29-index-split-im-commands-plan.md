@@ -130,12 +130,13 @@
 
 ## 9. 交付记录
 
-- 分支 / 工作树：`claude/thesis-29-index-split-im-commands` / `.claude/worktrees/thesis-29`。提交：立项 `c267805`、实现 `ce35ad9`、审查处置 `7513b44`、交付提交为本节所在提交。
+- 分支 / 工作树：`claude/thesis-29-index-split-im-commands` / `.claude/worktrees/thesis-29`。提交：立项 `c267805`、实现 `ce35ad9`、审查处置 `7513b44`、交付 `83731f6`、合入 `3df16f1`（`--no-ff`，随 THESIS-30 合并）。
 - 搬运范围：`handleCommand`、15 个 `handle*Command`（issue 旧口径写 17；基线实际 16 个含 `handleCommand`）、`/recall`（`handleRecallCommand` + `summarizeWithClaude` + `getConversationContext`）、`generateAndApplyLLMTitle`、`resolveSpawnWorkspace` + `handleSpawnCommand`、4 个 shared helper、2 个 owner helper，共 26 个符号；18 个 case 标签（3 组别名）原序保留。
 - 依赖接线：`ImCommandRuntime` 12 项宿主动作显式注入（`queue` 同一实例、`setCursors` 原引用、两张 IM 失败计数 Map 合并为 `resetImFailureCounters`）；`handleCommand` 与 7 个需要宿主动作的 handler、`resolveSpawnWorkspace` 加 `runtime` 首参，其余保持原签名。新模块不反向 import `src/index.ts`。
 - 行数：`src/index.ts` 13,897 → 12,765（−1,132）。生产 11 路径 +1,370 / −1,165；测试 5 路径 +278 / −14；文档与声明 5 路径 +142 / −11。
 - 测试：新增 `tests/thesis-29-im-commands-split.test.ts` 6 用例（index 缺席 26 个函数 + `SpawnWorkspace`/`recallCooldowns`、文件→函数映射、18 标签与标签→handler 映射、无反向 import、接线）；`tests/im-owner-gate.test.ts`、`tests/group-created-ws.test.ts`、`tests/thesis-22-im-config-single-source.test.ts`、`tests/channel-unbind-default-contract.test.ts` 仅改读取路径，断言原文未改。
 - 门禁（交付前）：`npm run verify` 6/6 全绿（381 文件 3,180 通过 / 23 跳过，36.1s）；`node scripts/check-scope.mjs` 22 路径通过；`docs:check` 171 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 仍为基线 9 条（均在 `src/index.ts` 与 `src/im-commands/**` 之外）。
+- 合入：main `3df16f1`（`--no-ff`，随 THESIS-30 合并；合并树 `npm run verify` 6/6 全绿（383 文件 3,193 通过 / 23 跳过，38.4s）、`check-scope` 36 路径、`docs:check` 173 个 Markdown；未推送）。
 - 审查：规格符合性通过（Critical 0 / Major 0 / Minor 6）、代码质量通过（Critical 0 / Major 0 / Minor 5）、修复复核通过；处置见 §10 与 `docs/审查记录.md`。
 - 人工冒烟（用户）：在飞书（或任一 IM）里执行 `/status`、`/list`、`/recall`、`/new`；新对话自动生成标题。
 - 未实机验收。
