@@ -519,12 +519,9 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  // Find all IM groups this user can access (across all folders).
+  // Find all IM groups (across all folders).
   const allGroups = getAllRegisteredGroups();
-  const imJids = Object.keys(allGroups).filter((j) => {
-    if (j.startsWith('web:')) return false;
-    return true;
-  });
+  const imJids = Object.keys(allGroups).filter((j) => !j.startsWith('web:'));
 
   // Build candidate list
   interface ImGroupCandidate {

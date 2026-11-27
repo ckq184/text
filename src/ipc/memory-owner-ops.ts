@@ -161,7 +161,7 @@ export function requireOwnerProfileActorImpl(input: IpcActorContextInput) {
       if (getChannelType(jid) !== provider) continue;
       const row = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
       if (
-        row.owner_im_id &&
+        row?.owner_im_id &&
         row.owner_claim_source &&
         OWNER_PROFILE_TRUSTED_CLAIM_SOURCES.includes(row.owner_claim_source)
       ) {

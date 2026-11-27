@@ -1097,14 +1097,14 @@ groupRoutes.patch('/:jid', authMiddleware, async (c) => {
   if (is_pinned === true) {
     pinned_at = pinGroup(authUser.id, jid);
   } else if (is_pinned === false) {
-    unpinGroup(authUser.id, jid);
+    unpinGroup(jid);
   }
 
   // interaction_mode lives on the Workspace↔AgentProfile binding row, so a
-  // workspace without one cannot store it. The startup backfill only maps
-  // web workspaces whose created_by is set, leaving legacy ownerless rows
-  // unbound. Refuse up front: throwing inside commitUpdate would surface as a
-  // 500 and, on the quiesce path, only after the runtime was already stopped.
+  // workspace without one cannot store it (for example a row written after
+  // the last startup backfill). Refuse up front: throwing inside commitUpdate
+  // would surface as a 500 and, on the quiesce path, only after the runtime
+  // was already stopped.
   if (
     interaction_mode !== undefined &&
     !getWorkspaceAgentProfileId(existing.folder)

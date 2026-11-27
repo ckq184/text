@@ -15,7 +15,7 @@
 2. **宿主机执行**：Host Runner、Host 目录挂载与 Script 任务的执行许可。
 3. **IM 侧访问控制**：渠道消息的发送者身份与命令约束。
 
-Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但读路径、列表过滤与授权都不再使用它们。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
+Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构（IM 管理器的用户→渠道映射、广播）与按用户存储（Skills、MCP、容器上下文的目录）仍按这些列取值，归后续的运行时结构与存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
 
 ## 1. 第一层：登录会话
 
@@ -118,7 +118,7 @@ Host 执行是登录之外的额外边界：它是实时权限，不是工作区
 
 - 真正启动 Host Runner、挂载 Host 目录或运行 Script 任务之前，用 `canExecuteOnHost(getActiveAccount())` 复查唯一账号仍存在且为 active；账号状态变化立即生效，不需要改写工作区行。
 - 没有 active 账号时一律拒绝 Host 执行，错误文案为 `Host execution requires a currently active account`。
-- 调度器、IPC、`container-runner` 与 Web 路由使用同一判定。
+- 调度器、IPC 与 `container-runner` 使用同一判定；Web 路由里的 Host 挂载与执行模式检查按当前登录会话账号的 `status` 判断，请求上下文里它就是唯一账号。
 
 ### 2.2 Home 与 `adminHostOnlyMode`
 

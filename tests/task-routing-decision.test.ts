@@ -196,7 +196,7 @@ describe('resolveBroadcastFolder', () => {
   });
 
   test('returns sourceFolder when ownerHome is undefined', () => {
-    // Happens when getUserHomeGroup returns undefined.
+    // Happens when getHomeGroup returns undefined.
     expect(resolveBroadcastFolder('ws-x', undefined)).toBe('ws-x');
   });
 

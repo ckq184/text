@@ -9,6 +9,7 @@
  * 3. 读路径不再按归属列过滤；写路径仍填归属列。
  * 4. 任务输出仍路由到 IM，宿主机执行闸门改看唯一账号。
  */
+import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,6 +64,8 @@ const groupRoutes = (await import('../src/routes/groups.js')).default;
 const db = await import('../src/db.js');
 const webContext = await import('../src/web-context.js');
 const taskRouting = await import('../src/task-routing.js');
+const taskRoutes = (await import('../src/routes/tasks.js')).default;
+const { processIpcTaskOps } = await import('../src/ipc/task-ops.js');
 const { canExecuteOnHost } = await import('../src/host-execution-policy.js');
 
 const ACCOUNT_ID = 'alice';
@@ -394,7 +397,9 @@ describe('db accessors ignore ownership columns on read and still fill them on w
     expect(Object.keys(db.getPinnedGroups()).sort()).toEqual(
       [HOME_JID, OTHER_JID].sort(),
     );
-    db.unpinGroup(LEGACY_OWNER_ID, OTHER_JID);
+    // Unpin is not scoped by the writer either: it removes the pin whoever
+    // wrote it, matching what the read path shows.
+    db.unpinGroup(OTHER_JID);
     expect(Object.keys(db.getPinnedGroups())).toEqual([HOME_JID]);
   });
 });
@@ -488,5 +493,124 @@ describe('scheduled-task output routing', () => {
       },
     );
     expect(sent).toEqual(['feishu:bound-by-folder', 'qq:bound-by-target']);
+  });
+});
+
+// ─── 7. 归属列的写入路径保留 ─────────────────────────────────────────────
+// 读路径不再看归属列，写入以后坏了会静默，所以逐条锁住写入值。
+
+describe('ownership columns are still written', () => {
+  function readRow<T>(sql: string, ...params: unknown[]): T | undefined {
+    const raw = new Database(path.join(tmpStoreDir, 'messages.db'), {
+      readonly: true,
+    });
+    try {
+      return raw.prepare(sql).get(...params) as T | undefined;
+    } finally {
+      raw.close();
+    }
+  }
+
+  test('POST /api/groups records the signed-in account as created_by', async () => {
+    asRouteTestUser(ACCOUNT_ID);
+    const response = await groupRoutes.request('/', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Written workspace' }),
+    });
+    const body = (await response.json()) as { success?: boolean; jid?: string };
+    expect(response.status).toBe(200);
+    expect(body.jid).toBeTruthy();
+    expect(db.getRegisteredGroup(body.jid!)?.created_by).toBe(ACCOUNT_ID);
+  });
+
+  test('pinning writes user_id, and unpinning removes the row', async () => {
+    asRouteTestUser(ACCOUNT_ID);
+    seedRegisteredGroup('web:pin-target', 'pin-target');
+    const target = `/${encodeURIComponent('web:pin-target')}`;
+
+    expect((await request('PATCH', target, { is_pinned: true })).status).toBe(
+      200,
+    );
+    expect(
+      readRow<{ user_id: string }>(
+        'SELECT user_id FROM user_pinned_groups WHERE jid = ?',
+        'web:pin-target',
+      )?.user_id,
+    ).toBe(ACCOUNT_ID);
+
+    expect((await request('PATCH', target, { is_pinned: false })).status).toBe(
+      200,
+    );
+    expect(
+      readRow(
+        'SELECT 1 FROM user_pinned_groups WHERE jid = ?',
+        'web:pin-target',
+      ),
+    ).toBeUndefined();
+  });
+
+  test('POST /api/tasks: unknown workspace is 404; a created task records the account', async () => {
+    asRouteTestUser(ACCOUNT_ID);
+    const post = async (body: Record<string, unknown>) => {
+      const response = await taskRoutes.request('/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: (await response.json()) as any };
+    };
+
+    const missing = await post({
+      prompt: 'ping',
+      schedule_type: 'cron',
+      schedule_value: '0 9 * * *',
+      chat_jid: 'web:does-not-exist',
+      group_folder: 'does-not-exist',
+    });
+    expect(missing.status).toBe(404);
+
+    const created = await post({
+      prompt: 'ping',
+      schedule_type: 'cron',
+      schedule_value: '0 9 * * *',
+      chat_jid: OTHER_JID,
+      group_folder: OTHER_FOLDER,
+    });
+    expect(created.status).toBe(200);
+    expect(db.getTaskById(created.body.taskId)?.created_by).toBe(ACCOUNT_ID);
+  });
+
+  test('IPC schedule_task records the single account as created_by', async () => {
+    const results: Array<Record<string, unknown>> = [];
+    const target = db.getRegisteredGroup(OTHER_JID)!;
+    await processIpcTaskOps({
+      data: {
+        type: 'schedule_task',
+        requestId: 'thesis34-ipc-task',
+        schedule_type: 'cron',
+        schedule_value: '30 8 * * *',
+        targetJid: OTHER_JID,
+        prompt: 'scheduled over ipc',
+      },
+      sourceGroup: OTHER_FOLDER,
+      isHome: false,
+      tasksDir: path.join(tmpDir, 'ipc', OTHER_FOLDER, 'tasks'),
+      ipcAgentId: null,
+      writeTaskResult: (_tasksDir, _type, _requestId, payload) => {
+        results.push(payload);
+      },
+      getRegisteredGroups: () => ({ [OTHER_JID]: target }),
+      ipcActorCanAccessGroupJid: () => true,
+      ipcActorCanManageTask: () => true,
+      isAdminHostOnlyPolicyActive: () => false,
+      SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]{1,128}$/,
+    } as never);
+
+    expect(results).toHaveLength(1);
+    expect(results[0].success).toBe(true);
+    expect(db.getTaskById(String(results[0].taskId))?.created_by).toBe(
+      ACCOUNT_ID,
+    );
   });
 });

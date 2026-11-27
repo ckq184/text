@@ -7,7 +7,6 @@ import { Hono } from 'hono';
 import { avatarUploadBodyLimit } from '../http-upload-policy.js';
 import { reapAvatarFiles, storeAvatarUpload } from '../avatar-upload.js';
 import type { Variables } from '../web-context.js';
-import {} from '../web-context.js';
 import { getChannelType } from '../im-channel.js';
 import {
   getRegisteredGroup,

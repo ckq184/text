@@ -603,7 +603,7 @@ async function withUserSkillRuntimeMutation<T>(
   mutation: () => Promise<T> | T,
 ): Promise<{ value: T; invalidatedRuntimeJids: number }> {
   return withUserSkillMutationLock(userId, async () => {
-    const impact = { kind: 'skills' as const, ownerUserId: userId, ids };
+    const impact = { kind: 'skills' as const, ids };
     await repairCapabilityRuntimeSafetyBlock(impact, reason);
     return mutateCapabilityAroundRuntimeQuiesce(impact, reason, mutation);
   });

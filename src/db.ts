@@ -8375,10 +8375,8 @@ export function pinGroup(userId: string, jid: string): string {
   return pinned_at;
 }
 
-export function unpinGroup(userId: string, jid: string): void {
-  db.prepare(
-    'DELETE FROM user_pinned_groups WHERE user_id = ? AND jid = ?',
-  ).run(userId, jid);
+export function unpinGroup(jid: string): void {
+  db.prepare('DELETE FROM user_pinned_groups WHERE jid = ?').run(jid);
 }
 
 // --- Web API accessors ---
