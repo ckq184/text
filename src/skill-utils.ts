@@ -155,6 +155,9 @@ export function scanSkillDirectory(
   try {
     const entries = fs.readdirSync(rootDir, { withFileTypes: true });
     for (const entry of entries) {
+      // Hidden entries are transaction/backup artifacts (e.g. .delete-*,
+      // .reinstall-bak-*), never Skill definitions.
+      if (entry.name.startsWith('.')) continue;
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
 
       const skillDir = path.join(rootDir, entry.name);

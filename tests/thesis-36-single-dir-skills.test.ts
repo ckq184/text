@@ -33,9 +33,29 @@ vi.mock('../src/middleware/auth.js', () => ({
   },
 }));
 
+vi.mock('../src/skill-import-service.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../src/skill-import-service.js')>();
+  return {
+    ...actual,
+    runCommandWithDirectoryQuota: async (options: {
+      env?: NodeJS.ProcessEnv;
+    }) => {
+      const home = options.env?.HOME;
+      if (!home) throw new Error('missing isolated HOME');
+      const dir = path.join(home, '.claude', 'skills', 'installed-pkg');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'SKILL.md'),
+        '---\nname: Installed\n---\n',
+      );
+    },
+  };
+});
+
 const db = await import('../src/db.js');
 const routes = (await import('../src/routes/skills.js')).default;
-const { processIpcUninstallSkill } =
+const { processIpcInstallSkill, processIpcUninstallSkill } =
   await import('../src/ipc/skill-registry-ops.js');
 const { buildClaudeContextPlan } =
   await import('../src/claude-context-resolver.js');
@@ -100,12 +120,36 @@ describe('THESIS-36 managed Skills single directory', () => {
     ).toBe(true);
     expect(fs.existsSync(path.join(dataDir, 'skills', userId))).toBe(false);
 
+    const legacySkill = path.join(
+      dataDir,
+      'skills',
+      'legacy-account',
+      'nested',
+      'SKILL.md',
+    );
+    fs.mkdirSync(path.dirname(legacySkill), { recursive: true });
+    fs.writeFileSync(legacySkill, '---\nname: Nested\n---\n');
+
+    const detail = await routes.request('/review');
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      skill: { id: 'review', name: 'Review', source: 'user' },
+    });
+
     const list = await routes.request('/', { method: 'GET' });
     expect(list.status).toBe(200);
-    expect((await list.json()).skills).toEqual(
+    const listed = (await list.json()) as {
+      skills: Array<Record<string, unknown>>;
+    };
+    expect(listed.skills).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: 'review', source: 'user' }),
       ]),
+    );
+    // Legacy per-account dirs have no root-level SKILL.md and must not be
+    // exposed as Skills.
+    expect(listed.skills.some((skill) => skill.id === 'legacy-account')).toBe(
+      false,
     );
 
     const disabled = await routes.request('/review', {
@@ -123,6 +167,67 @@ describe('THESIS-36 managed Skills single directory', () => {
     const removed = await routes.request('/review', { method: 'DELETE' });
     expect(removed.status).toBe(200);
     expect(fs.existsSync(path.join(dataDir, 'skills', 'review'))).toBe(false);
+  });
+
+  test('package install lands in the fixed managed directory', async () => {
+    const response = await routes.request('/install', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ package: 'owner/pkg' }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      success: true,
+      installed: ['installed-pkg'],
+    });
+    expect(
+      fs.existsSync(path.join(dataDir, 'skills', 'installed-pkg', 'SKILL.md')),
+    ).toBe(true);
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'skills', '.skills-manifest.json'),
+        'utf8',
+      ),
+    );
+    expect(manifest.skills['installed-pkg']).toMatchObject({
+      packageName: 'owner/pkg',
+    });
+  });
+
+  test('single delete refuses a legacy account directory', async () => {
+    const legacy = path.join(dataDir, 'skills', 'legacy-account');
+    const response = await routes.request('/legacy-account', {
+      method: 'DELETE',
+    });
+    expect(response.status).toBe(404);
+    expect(fs.existsSync(path.join(legacy, 'nested', 'SKILL.md'))).toBe(true);
+  });
+
+  test('hidden transaction dirs are neither listed nor mounted as Skills', async () => {
+    writeSkill('.delete-ghost-123');
+    const list = await routes.request('/', { method: 'GET' });
+    const listed = (await list.json()) as {
+      skills: Array<Record<string, unknown>>;
+    };
+    expect(
+      listed.skills.some((skill) => skill.id === '.delete-ghost-123'),
+    ).toBe(false);
+
+    const plan = buildClaudeContextPlan({
+      executionMode: 'container',
+      group: {
+        name: 'workspace',
+        folder: 'workspace',
+        added_at: '2026-11-27T00:00:00.000Z',
+      } as any,
+      externalClaudeDir,
+      projectRoot,
+      dataDir,
+      groupSessionsDir: path.join(root, 'sessions', '.claude'),
+    });
+    expect(
+      plan.effectiveSkills.selected.map((skill) => skill.id),
+    ).not.toContain('.delete-ghost-123');
   });
 
   test('plan mounts managed Skills from data/skills even without a workspace owner', () => {
@@ -247,5 +352,39 @@ describe('THESIS-36 managed Skills single directory', () => {
     expect(JSON.parse(fs.readFileSync(resultFile, 'utf8'))).toMatchObject({
       success: true,
     });
+  });
+
+  test('IPC install no longer requires a group owner', async () => {
+    const resultFile = path.join(
+      dataDir,
+      'ipc',
+      'ipc-group',
+      'tasks',
+      'install_skill_result_req2.json',
+    );
+
+    await processIpcInstallSkill({
+      data: { package: 'owner/pkg', requestId: 'req2' },
+      sourceGroup: 'ipc-group',
+      isHome: false,
+      getRegisteredGroups: () => ({
+        'web:ipc': {
+          name: 'ipc',
+          folder: 'ipc-group',
+          added_at: '2026-11-27T00:00:00.000Z',
+        } as any,
+      }),
+      isAdminHostOnlyPolicyActive: () => false,
+      registerGroup: () => undefined,
+      SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]+$/,
+    });
+
+    expect(JSON.parse(fs.readFileSync(resultFile, 'utf8'))).toMatchObject({
+      success: true,
+      installed: ['installed-pkg'],
+    });
+    expect(
+      fs.existsSync(path.join(dataDir, 'skills', 'installed-pkg', 'SKILL.md')),
+    ).toBe(true);
   });
 });

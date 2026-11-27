@@ -218,7 +218,7 @@ Host 模式没有 `maxConcurrentHostProcesses` 配置，也不得实现为全局
 data/
 ├── db/messages.db
 ├── config/
-├── config/user-cli/feishu-cli/
+│   └── user-cli/feishu-cli/
 ├── groups/{folder}/
 ├── sessions/{folder}/.claude/
 ├── sessions/{folder}/agents/{sessionId}/.claude/

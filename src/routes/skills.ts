@@ -116,6 +116,18 @@ function getProjectSkillsDir(): string {
 }
 
 /**
+ * A managed Skill entry must expose a root-level definition. This excludes
+ * legacy per-account directories (which only contain nested Skills) and
+ * unrelated directories from delete/toggle operations.
+ */
+function isManagedSkillDir(skillId: string): boolean {
+  const skillDir = path.join(getUserSkillsDir(), skillId);
+  return ['SKILL.md', 'SKILL.md.disabled'].some((definition) =>
+    fs.existsSync(path.join(skillDir, definition)),
+  );
+}
+
+/**
  * List entries in the fixed managed directory that are actual Skill
  * directories. Legacy per-account directories and hidden transaction/backup
  * entries must never be treated as Skills or swept by bulk deletion.
@@ -131,11 +143,7 @@ function listManagedSkillIds(): string[] {
         (entry.isDirectory() || entry.isSymbolicLink()),
     )
     .map((entry) => entry.name)
-    .filter((id) =>
-      ['SKILL.md', 'SKILL.md.disabled'].some((definition) =>
-        fs.existsSync(path.join(root, id, definition)),
-      ),
-    );
+    .filter((id) => isManagedSkillDir(id));
 }
 
 function getSkillsManifestPath(): string {
@@ -974,6 +982,12 @@ function deleteSkillForUserUnlocked(skillId: string): {
   if (!validateSkillId(skillId)) {
     return { success: false, error: 'Invalid skill ID' };
   }
+  if (!isManagedSkillDir(skillId)) {
+    return {
+      success: false,
+      error: 'Skill not found or is a project-level skill',
+    };
+  }
 
   const referencedByProfiles = referencedByCustomSkillProfiles([skillId]);
   if (referencedByProfiles.length > 0) {
@@ -1065,6 +1079,12 @@ async function deleteSkillForUser(skillId: string): Promise<{
           invalidatedRuntimeJids: repairedRuntimeJids,
         };
       }
+      return {
+        success: false,
+        error: 'Skill not found or is a project-level skill',
+      };
+    }
+    if (!isManagedSkillDir(skillId)) {
       return {
         success: false,
         error: 'Skill not found or is a project-level skill',
@@ -1453,7 +1473,12 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
             for (const sid of siblingIds) {
               const entry = manifest.skills[sid];
               const dir = path.join(userDir, sid);
-              const backupDir = `${dir}.reinstall-bak`;
+              // Hidden and unique so a leftover backup can never be scanned
+              // as a Skill or collide with a concurrent reinstall.
+              const backupDir = path.join(
+                userDir,
+                `.reinstall-bak-${sid}-${process.pid}-${Date.now()}`,
+              );
               let savedBackupDir: string | null = null;
               if (fs.existsSync(dir)) {
                 fs.rmSync(backupDir, { recursive: true, force: true });
