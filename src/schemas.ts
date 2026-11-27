@@ -586,17 +586,6 @@ export const SystemSettingsSchema = z
       .max(104857600)
       .optional(),
     maxConcurrentContainers: z.number().int().min(1).max(100).optional(),
-    // Deprecated compatibility input. Host execution is serialized only by
-    // Session; the route accepts and discards this key for stale clients.
-    maxConcurrentHostProcesses: z.number().int().min(1).max(50).optional(),
-    // Retired automation controls. Accept arbitrary legacy values so a stale
-    // browser tab cannot make an otherwise valid save fail after deployment;
-    // the route strips every key before normalization and persistence.
-    maxConcurrentScripts: z.unknown().optional(),
-    scriptTimeout: z.unknown().optional(),
-    taskBackfillGraceMs: z.unknown().optional(),
-    maxRepliesPerTurn: z.unknown().optional(),
-    maxTasksPerUser: z.unknown().optional(),
     maxLoginAttempts: z.number().int().min(1).max(100).optional(),
     loginLockoutMinutes: z.number().int().min(1).max(1440).optional(),
     fallbackModel: z.string().max(64).optional(),

@@ -8,8 +8,7 @@
  * - 页面组件全部 React.lazy 按需加载；ChatPage 另有手动 preload（下方
  *   shouldPreloadChatRoute——历史上静态 modulepreload 让 /login 也下载了
  *   ChatPage + MarkdownRenderer 的整条依赖链）；
- * - 兼容重定向：/groups→/chat、/skills→/capabilities/skills、
- *   /mcp-servers→/capabilities/mcp、/ 与 * → /chat。
+ * - 未知路径（含已删除的旧地址）：`/` 与 `*` 兜底到 `/chat`。
  *
  * 路由器按 shouldUseHashRouter() 在 hash/browser 两种模式间选择
  * （iOS PWA standalone 模式退回 hash），basename 取 APP_BASE。
@@ -147,7 +146,6 @@ const appRoutes = createRoutesFromElements(
           </Suspense>
         }
       />
-      <Route path="/groups" element={<Navigate to="/chat" replace />} />
       {/* 智能体档案（Agent Builder）管理页 */}
       <Route
         path="/agent-profiles"
@@ -194,14 +192,6 @@ const appRoutes = createRoutesFromElements(
             <CapabilitiesPage />
           </Suspense>
         }
-      />
-      <Route
-        path="/skills"
-        element={<Navigate to="/capabilities/skills" replace />}
-      />
-      <Route
-        path="/mcp-servers"
-        element={<Navigate to="/capabilities/mcp" replace />}
       />
       {/* 系统设置（Provider/渠道账号/偏好/定价等分节） */}
       <Route

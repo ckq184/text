@@ -7,25 +7,18 @@ import {
   invalidateSessionCache,
 } from '../web-context.js';
 import { updateSessionLastActive, deleteUserSession } from '../db.js';
-import {
-  isSessionExpired,
-  verifySessionToken,
-  setSessionCookie,
-} from '../auth.js';
+import { isSessionExpired, verifySessionToken } from '../auth.js';
 import type { AuthUser } from '../types.js';
 import {
   SESSION_COOKIE_NAME_SECURE,
   SESSION_COOKIE_NAME_PLAIN,
-  LEGACY_SESSION_COOKIE_NAME_SECURE,
-  LEGACY_SESSION_COOKIE_NAME_PLAIN,
 } from '../config.js';
-import { logger } from '../logger.js';
 
 /**
  * Extract ALL values for a given cookie name from the raw Cookie header.
  * Browsers may send duplicate cookies (same name, different attributes)
  * when old and new cookies coexist. parseCookie() only keeps one value,
- * but we need to try all of them to handle migration scenarios.
+ * so we try all of them and accept the first one that verifies.
  */
 export function getAllCookieValues(
   cookieHeader: string | undefined,
@@ -45,15 +38,12 @@ export function getAllCookieValues(
 
 /**
  * Try to verify a session token from a list of cookie values.
- * Returns { token, legacy } where `legacy` is true when an unsigned
- * legacy cookie was accepted (caller should re-issue the cookie).
+ * Returns the raw token from the first value that verifies, else null.
  */
-export function tryVerifyAny(
-  values: string[],
-): { token: string; legacy: boolean } | null {
+export function tryVerifyAny(values: string[]): string | null {
   for (const v of values) {
-    const verified = verifySessionToken(v);
-    if (verified) return verified;
+    const token = verifySessionToken(v);
+    if (token) return token;
   }
   return null;
 }
@@ -61,23 +51,19 @@ export function tryVerifyAny(
 export const authMiddleware = async (c: any, next: any) => {
   const cookieHeader: string | undefined = c.req.header('cookie');
   // Try both cookie names, preferring the secure variant
-  let allValues = [
+  const allValues = [
     ...getAllCookieValues(cookieHeader, SESSION_COOKIE_NAME_SECURE),
     ...getAllCookieValues(cookieHeader, SESSION_COOKIE_NAME_PLAIN),
-    ...getAllCookieValues(cookieHeader, LEGACY_SESSION_COOKIE_NAME_SECURE),
-    ...getAllCookieValues(cookieHeader, LEGACY_SESSION_COOKIE_NAME_PLAIN),
   ];
 
   if (allValues.length === 0) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
 
-  const result = tryVerifyAny(allValues);
-  if (!result) {
+  const token = tryVerifyAny(allValues);
+  if (!token) {
     return c.json({ error: 'Unauthorized' }, 401);
   }
-
-  const { token, legacy } = result;
 
   const session = getCachedSessionWithUser(token);
   if (!session) {
@@ -106,15 +92,6 @@ export const authMiddleware = async (c: any, next: any) => {
     display_name: session.display_name,
   } as AuthUser);
   c.set('sessionId', token);
-
-  // Transparently upgrade unsigned legacy cookie to HMAC-signed
-  if (legacy) {
-    c.header('Set-Cookie', setSessionCookie(c, token));
-    logger.info(
-      'Upgraded unsigned session cookie to HMAC-signed for user %s',
-      session.username,
-    );
-  }
 
   // Low-frequency last_active_at update (every 5 min)
   const now = Date.now();

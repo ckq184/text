@@ -91,7 +91,7 @@ CKQClaw 采用本地优先和显式集成的思路：数据库、工作区元数
 - 能力库集中展示 Skills 与 MCP 的可用状态、依赖和能力预览。
 - Agent 运行前会计算有效能力 Manifest，并把 Skills、MCP、Memory、Workspace 与渠道上下文按策略注入。
 - 路径穿越、符号链接逃逸、越权 Workspace 与未授权 capability 会在边界层拒绝。
-- 外部 MCP 服务器可经 `/mcp-servers` 自行配置。
+- 外部 MCP 服务器可经 `/capabilities/mcp` 自行配置。
 
 ### 渠道与自动化
 
@@ -162,7 +162,7 @@ npm run dev:all
 
 首次进入时完成账号初始化和 Provider 配置即可。Provider/渠道接入步骤现在可以选择“稍后设置”，跳过后仍可进入工作台，之后在设置中补齐模型和渠道配置。
 
-Agent 容器镜像默认使用 `ckq184/ckqclaw-agent:latest`，可以通过 `CKQCLAW_CONTAINER_IMAGE` 或 `CONTAINER_IMAGE` 覆盖。
+Agent 容器镜像默认使用 `ckq184/ckqclaw-agent:latest`，可以通过 `CONTAINER_IMAGE` 覆盖。
 
 ## 常用命令
 
@@ -180,11 +180,10 @@ Agent 容器镜像默认使用 `ckq184/ckqclaw-agent:latest`，可以通过 `CKQ
 
 ## 配置入口
 
-| 环境变量                  | 用途                             | 默认值                        |
-| ------------------------- | -------------------------------- | ----------------------------- |
-| `CKQCLAW_CONTAINER_IMAGE` | Agent Runner 使用的容器镜像      | `ckq184/ckqclaw-agent:latest` |
-| `CONTAINER_IMAGE`         | 容器镜像的兼容覆盖项             | 同上                          |
-| `WEB_PORT`                | Makefile 启动 Backend 使用的端口 | `3001`                        |
+| 环境变量          | 用途                             | 默认值                        |
+| ----------------- | -------------------------------- | ----------------------------- |
+| `CONTAINER_IMAGE` | Agent Runner 使用的容器镜像      | `ckq184/ckqclaw-agent:latest` |
+| `WEB_PORT`        | Makefile 启动 Backend 使用的端口 | `3001`                        |
 
 不要把 API Key、Session Cookie 或其他凭证写入命令行历史、截图或提交到仓库。远程部署时使用 HTTPS/WSS，并为反向代理、Cookie 和访问控制配置独立的安全边界。
 

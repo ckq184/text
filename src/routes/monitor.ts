@@ -314,21 +314,6 @@ monitorRoutes.get('/status', authMiddleware, async (c) => {
   });
 });
 
-// Provider selection is owned by the top-level Agent. Keep the retired route
-// explicit so stale admin pages fail visibly instead of pretending a one-shot
-// Workspace override took effect.
-monitorRoutes.post(
-  '/status/groups/:folder/switch-provider',
-  authMiddleware,
-  (c) =>
-    c.json(
-      {
-        error: '工作区不能单独切换模型；请在所属智能体配置中选择模型配置',
-      },
-      409,
-    ),
-);
-
 // GET /api/status/channel-outbox/uncertain - 列出待人工确认的投递
 //
 // An outbox row goes `uncertain` when the send started but its provider ACK

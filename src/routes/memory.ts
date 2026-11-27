@@ -203,22 +203,4 @@ memoryRoutes.delete('/workspaces/:workspaceJid/items/:itemId', async (c) => {
   }
 });
 
-const legacyMemoryGone = (c: Context) =>
-  c.json(
-    {
-      error: 'legacy_memory_api_retired',
-      message:
-        'Path-based global/date memory is archived. Use Workspace Memory v2.',
-    },
-    410,
-  );
-
-// Path-based endpoints are intentionally retired rather than left as a second
-// writable truth. Legacy files stay untouched on disk for explicit offline
-// export/migration, but runtime and Web cannot read or mutate them through HTTP.
-memoryRoutes.all('/sources', authMiddleware, legacyMemoryGone);
-memoryRoutes.all('/search', authMiddleware, legacyMemoryGone);
-memoryRoutes.all('/file', authMiddleware, legacyMemoryGone);
-memoryRoutes.all('/global', authMiddleware, legacyMemoryGone);
-
 export default memoryRoutes;

@@ -43,6 +43,8 @@ issue 的行号是 `248c7cb` 的；19、20、22、24、25、27 合入后已漂�
 | `tests/groups-mcp-legacy-route.test.ts`                          | 断言 GET/PUT 410                                        | 改写为 404                  |
 | `tests/runtime-config-default-provider.test.ts:117-139`          | 断言 V4 自动迁到 V5                                     | 删除；pre-V5 行为移入新测试 |
 | `tests/frontend-settings-information-architecture.test.ts:56-68` | 断言 `LEGACY_TAB_ROUTES` 全量映射与 automation 特判存在 | 改写为否定断言              |
+| `tests/routes-workspace-memory.test.ts:455-466`                  | 断言 path/global/date 端点 410                          | 改写为 404                  |
+| `tests/thesis-18-dead-code-sweep.test.ts:64-72`                  | 断言孤儿 `buildOfficialClaudeProviderConfig` 保留       | 改写为已删除                |
 | cookie / env 别名 / memory 410 / monitor 409                     | 无测试                                                  | 新增 Red 用例               |
 
 ### 2.3 与 issue 的偏差
@@ -50,6 +52,7 @@ issue 的行号是 `248c7cb` 的；19、20、22、24、25、27 合入后已漂�
 - issue "预计改动路径"未列 `web/src/components/settings/types.ts`：删除重定向后，若把 legacy-only tab 留在 `SettingsTab`/`VALID_TABS` 里会渲染空白页，因此一并从类型、`VALID_TABS`、`sectionTitle` 裁掉（见 D5）。
 - 未列 `docs/ACL-MATRIX.md`：其中两处仍描述 410 例外与 legacy memory 410，须同步（见 D7）。
 - 未列 `docs/issues4/task-personal-slim-plan.md`：按 issues4 README 交付规则，P3 的执行包 22、23 全部完成后在台账写提交号，因此交付提交会触碰该行（见 §7）。
+- 未列 `tests/routes-workspace-memory.test.ts` 与 `tests/thesis-18-dead-code-sweep.test.ts`：Green 全量回归时发现两处旧行为断言（410、孤儿 helper 保留），随本包改写为 404 与已删除；均已加入 `.gatescope.json`。
 
 ## 3. 设计决定
 
@@ -69,7 +72,7 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
 删除 `LEGACY_TAB_ROUTES`、`automation` 特判、三处 `<Navigate>` 与文件头兼容注释。`SettingsTab` union、`VALID_TABS`、`sectionTitle` 删除 `groups`、`agent-profiles`、`memory`、`skills`、`mcp-servers`、`bindings` 六个 legacy-only 值；未知 `tab` 与 `automation` 均回落到 `claude`；`/groups`、`/skills`、`/mcp-servers` 由 `*` 兜底到 `/chat`。当前导航与渲染分支不变。
 
 **D6 pre-V5：只读 V5，未知版本按未配置处理。**
-`readStoredStateV4` 保留函数名（17 处调用，改名属无关重构），内部只接受 `parsed.version === 5`；其余版本（4、3、2、无版本及其它）统一 `logger.error({ file, version }, 'Unsupported Claude model configuration version; treating as unconfigured')` 并返回 `null`，不迁移、不写盘。删除 V2/V3/V4/legacy 类型、读取器、`migrateV3toV4`、`provider-pool.json` 迁移与 legacy customEnv 懒迁移（均只在被删路径使用）。`getClaudeProviderConfig()` 已有的 `defaultsFromEnv()` 回落即为"未配置"语义。
+`readStoredStateV4` 保留函数名（17 处调用，改名属无关重构），内部以 `parsed.version !== 5` 拒绝其余版本（4、3、2、无版本及其它），统一 `logger.error({ file, version }, 'Unsupported Claude model configuration version; treating as unconfigured')` 并返回 `null`，不迁移、不写盘。删除 V2/V3/V4/legacy 类型、读取器、`migrateV3toV4`、`provider-pool.json` 迁移与 legacy customEnv 懒迁移（均只在被删路径使用）。`getClaudeProviderConfig()` 已有的 `defaultsFromEnv()` 回落即为"未配置"语义。
 
 **D7 文档口径。**
 `CLAUDE.md` §3.2 不再声称两层兼容重定向；§4 改为"没有 `maxConcurrentHostProcesses`，提交按未知字段 400"；§9 删除 `ALLOW_LEGACY_UNSIGNED_COOKIE`、`ASSISTANT_NAME` 旧别名、`PUBLIC_BASE_URL`/`WEB_BASE_URL`。`README.md` 容器镜像只写 `CONTAINER_IMAGE`，MCP 入口写 `/capabilities/mcp`。`docs/API.md` 删除 MCP 410 条目与 switch-provider，legacy memory 段改为"已删除（404）"。`docs/ACL-MATRIX.md` 删除 "410 入口除外" 与 legacy memory 410 行。
@@ -93,6 +96,8 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
 - `tests/groups-mcp-legacy-route.test.ts`：GET/PUT 404，且不存在路径也不触发数据库（保持"任何 jid 都 404"）。
 - `tests/frontend-settings-information-architecture.test.ts`：断言旧映射、automation 特判、三处旧路由均不存在；保留现行路由/导航映射断言。
 - `tests/runtime-config-default-provider.test.ts`：删除 V4 迁移用例，其余用例不动。
+- `tests/routes-workspace-memory.test.ts`：legacy 端点断言由 410 改为 404。
+- `tests/thesis-18-dead-code-sweep.test.ts`：孤儿 helper 由"保留"改为"已删除"。
 
 ## 5. 改动清单
 
@@ -104,7 +109,7 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
 | 占位路由    | `src/routes/groups.ts`、`src/routes/memory.ts`、`src/routes/monitor.ts`                                                                                                                             | D4        |
 | 前端        | `web/src/App.tsx`、`web/src/pages/SettingsPage.tsx`、`web/src/components/settings/types.ts`                                                                                                         | D5        |
 | 供应商配置  | `src/runtime-config.ts`                                                                                                                                                                             | D6        |
-| 测试        | 上表 4 个改写 + 3 个新增                                                                                                                                                                            | §4        |
+| 测试        | 上表 6 个改写 + 3 个新增                                                                                                                                                                            | §4        |
 | 文档        | `CLAUDE.md`、`README.md`、`docs/API.md`、`docs/ACL-MATRIX.md`                                                                                                                                       | D7        |
 | 簿记        | `docs/issues4/THESIS-23-compat-leftovers.md`、`docs/issues4/README.md`、`docs/issues4/task-personal-slim-plan.md`、`docs/thesis-23-compat-leftovers-plan.md`、`docs/审查记录.md`、`.gatescope.json` | 立项/交付 |
 

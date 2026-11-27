@@ -604,10 +604,7 @@ function buildWebTraceUrl(
   folder: string | undefined,
   turnId?: string,
 ): string | null {
-  const base =
-    process.env.CKQCLAW_WEB_URL ||
-    process.env.PUBLIC_BASE_URL ||
-    process.env.WEB_BASE_URL;
+  const base = process.env.CKQCLAW_WEB_URL;
   if (!base || !folder) return null;
   const url = new URL(`/chat/${encodeURIComponent(folder)}`, base);
   if (turnId) url.searchParams.set('turn', turnId);

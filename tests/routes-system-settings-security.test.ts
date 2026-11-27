@@ -131,26 +131,21 @@ describe('system settings capability boundaries', () => {
     expect(response.status).toBe(400);
   });
 
-  test('stale clients may submit retired automation fields, which are ignored', async () => {
+  test.each([
+    'maxConcurrentHostProcesses',
+    'maxConcurrentScripts',
+    'scriptTimeout',
+    'taskBackfillGraceMs',
+    'maxRepliesPerTurn',
+    'maxTasksPerUser',
+  ])('rejects retired setting %s as an unknown field', async (retiredKey) => {
     asSystemSettingsTestUser();
     const response = await app.request('/api/config/system', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        maxConcurrentScripts: 100,
-        scriptTimeout: -1,
-        taskBackfillGraceMs: 'legacy',
-        maxRepliesPerTurn: null,
-        maxTasksPerUser: 999_999,
-      }),
+      body: JSON.stringify({ [retiredKey]: 1 }),
     });
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).not.toHaveProperty('maxConcurrentScripts');
-    expect(body).not.toHaveProperty('scriptTimeout');
-    expect(body).not.toHaveProperty('taskBackfillGraceMs');
-    expect(body).not.toHaveProperty('maxRepliesPerTurn');
-    expect(body).not.toHaveProperty('maxTasksPerUser');
+    expect(response.status).toBe(400);
   });
 
   test('the single account can read and write host integration', async () => {

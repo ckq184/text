@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -30,36 +30,17 @@ const VALID_TABS: SettingsTab[] = [
   'preferences',
   'my-channels',
   'security',
-  'groups',
-  'agent-profiles',
-  'memory',
-  'skills',
-  'mcp-servers',
   'about',
-  'bindings',
   'monitor',
 ];
 const FULLPAGE_TABS: SettingsTab[] = ['monitor'];
-
-const LEGACY_TAB_ROUTES: Partial<Record<SettingsTab, string>> = {
-  groups: '/chat',
-  'agent-profiles': '/agent-profiles',
-  memory: '/memory',
-  skills: '/capabilities/skills',
-  'mcp-servers': '/capabilities/mcp',
-  bindings: '/settings?tab=my-channels&view=bindings',
-};
 
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [navOpen, setNavOpen] = useState(false);
 
   const rawTabValue = searchParams.get('tab');
-  // Keep bookmarks and already-open tabs from the retired automation page on
-  // the closest remaining settings surface instead of falling back to models.
-  const rawTab = (
-    rawTabValue === 'automation' ? 'system' : rawTabValue
-  ) as SettingsTab | null;
+  const rawTab = rawTabValue as SettingsTab | null;
 
   const activeTab = useMemo((): SettingsTab => {
     const raw = rawTab;
@@ -85,13 +66,7 @@ export function SettingsPage() {
     preferences: '常规',
     'my-channels': '消息渠道',
     security: '安全与设备',
-    groups: '会话管理',
-    'agent-profiles': '智能体',
-    memory: 'Workspace Memory',
-    skills: '技能(Skill)管理',
-    'mcp-servers': 'MCP 服务器',
     about: '关于',
-    bindings: '渠道绑定',
     monitor: '运行状态',
   };
 
@@ -100,9 +75,6 @@ export function SettingsPage() {
       '管理主智能体的头像、系统附加能力、宿主机配置继承和上下文压缩策略。',
     'host-integration': '管理宿主机 Claude 目录的来源。',
   };
-
-  const legacyRoute = rawTab ? LEGACY_TAB_ROUTES[rawTab] : undefined;
-  if (legacyRoute) return <Navigate to={legacyRoute} replace />;
 
   return (
     <div

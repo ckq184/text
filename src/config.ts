@@ -4,17 +4,7 @@ import crypto from 'crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const envWithLegacyAlias = (
-  current: string,
-  legacy: string,
-  fallback: string,
-): string => process.env[current] || process.env[legacy] || fallback;
-
-export const ASSISTANT_NAME = envWithLegacyAlias(
-  'CKQCLAW_ASSISTANT_NAME',
-  'ASSISTANT_NAME',
-  'CKQClaw',
-);
+export const ASSISTANT_NAME = process.env.CKQCLAW_ASSISTANT_NAME || 'CKQClaw';
 export const POLL_INTERVAL = 2000;
 export const SCHEDULER_POLL_INTERVAL = 60000;
 // Conversation/spawn sessions with no activity for this long are archived to
@@ -44,11 +34,8 @@ export const MAX_FILE_SIZE_MB =
   Number.isFinite(_maxFileSizeMb) && _maxFileSizeMb > 0 ? _maxFileSizeMb : 50;
 export const MAX_FILE_SIZE = MAX_FILE_SIZE_MB * 1024 * 1024;
 
-export const CONTAINER_IMAGE = envWithLegacyAlias(
-  'CKQCLAW_CONTAINER_IMAGE',
-  'CONTAINER_IMAGE',
-  'ckq184/ckqclaw-agent:latest',
-);
+export const CONTAINER_IMAGE =
+  process.env.CONTAINER_IMAGE || 'ckq184/ckqclaw-agent:latest';
 // Timezone for scheduled tasks (cron expressions, etc.)
 // Uses TZ env var with Asia/Shanghai fallback
 export const TIMEZONE =
@@ -66,8 +53,6 @@ export const WEB_PORT = parseInt(process.env.WEB_PORT || '3001', 10);
 // Determined per-request via isSecureRequest(), not at startup
 export const SESSION_COOKIE_NAME_SECURE = '__Host-ckqclaw_session';
 export const SESSION_COOKIE_NAME_PLAIN = 'ckqclaw_session';
-export const LEGACY_SESSION_COOKIE_NAME_SECURE = SESSION_COOKIE_NAME_SECURE;
-export const LEGACY_SESSION_COOKIE_NAME_PLAIN = SESSION_COOKIE_NAME_PLAIN;
 const SESSION_SECRET_FILE = path.join(DATA_DIR, 'config', 'session-secret.key');
 
 function getOrCreateSessionSecret(): string {
