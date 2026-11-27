@@ -209,16 +209,6 @@ export function getChannelType(jid: string): string | null {
   return null;
 }
 
-/**
- * Strip the channel prefix from a JID, returning the raw chat ID.
- */
-export function extractChatId(jid: string): string {
-  for (const prefix of Object.values(CHANNEL_PREFIXES)) {
-    if (jid.startsWith(prefix)) return jid.slice(prefix.length);
-  }
-  return jid;
-}
-
 // ─── Feishu Adapter ─────────────────────────────────────────────
 
 /**

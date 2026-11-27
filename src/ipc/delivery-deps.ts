@@ -94,7 +94,6 @@ export interface IpcDeliveryDeps {
     outbox?: IpcChannelOutboxDeliveryRef,
   ) => Promise<boolean>;
   broadcastToOwnerIMChannels: (
-    userId: string,
     sourceFolder: string,
     alreadySentJids: Set<string>,
     sendFn: (jid: string) => void,

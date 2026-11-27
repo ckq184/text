@@ -3,6 +3,7 @@ import {
   ChannelRouteRejectedError,
   matchesChannelAccountAuthorization,
   matchesChannelPairTarget,
+  matchesPairingAccount,
   parseChannelPairingCode,
   resolveAdmittedChannelRoute,
 } from '../src/channel-admission.js';
@@ -89,12 +90,9 @@ describe('channel admission', () => {
     expect(resolver).toHaveBeenCalledWith('feishu:group#thread:42', context);
   });
 
-  test('rejects stale ownership rows and isolates two bots sharing one external chat id', () => {
+  test('rejects stale account rows and isolates two bots sharing one external chat id', () => {
     const base = {
-      groupOwnerUserId: 'user-a',
       groupAccountId: 'bot-a',
-      userId: 'user-a',
-      expectedAccountOwnerUserId: 'user-a',
       allowLegacyUnscoped: false,
     };
     expect(
@@ -122,11 +120,11 @@ describe('channel admission', () => {
     expect(
       matchesChannelAccountAuthorization({
         ...base,
-        scopedAccountId: 'bot-a',
-        expectedAccountId: 'bot-a',
-        expectedAccountOwnerUserId: 'user-b',
+        scopedAccountId: null,
+        groupAccountId: 'legacy-bot',
+        expectedAccountIsLegacyDefault: true,
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('pairing cannot overwrite another account binding', () => {
@@ -151,5 +149,33 @@ describe('channel admission', () => {
         expectedAccountId: 'bot-a',
       }),
     ).toBe(false);
+  });
+
+  test('pairing codes are bound to the account that generated them', () => {
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-a',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(true);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-b',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: undefined,
+        allowLegacyUnscoped: true,
+      }),
+    ).toBe(true);
   });
 });

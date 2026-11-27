@@ -42,7 +42,6 @@ describe('IM manager account lifecycle', () => {
     const manager = new IMConnectionManager();
     const feishu = fakeChannel('feishu');
     await manager.connectChannel(
-      'defer-owner',
       'feishu',
       feishu.channel,
       callbacks(),
@@ -76,22 +75,16 @@ describe('IM manager account lifecycle', () => {
     legacy.channel.syncGroups = legacySync;
     secondary.channel.syncGroups = secondarySync;
 
+    await manager.connectChannel('feishu', legacy.channel, callbacks());
     await manager.connectChannel(
-      'sync-owner',
-      'feishu',
-      legacy.channel,
-      callbacks(),
-    );
-    await manager.connectChannel(
-      'sync-owner',
       'feishu',
       secondary.channel,
       callbacks(),
       'secondary-account',
     );
 
-    const firstSync = manager.syncAllFeishuGroups('sync-owner');
-    const duplicateSync = manager.syncAllFeishuGroups('sync-owner');
+    const firstSync = manager.syncAllFeishuGroups();
+    const duplicateSync = manager.syncAllFeishuGroups();
     await vi.waitFor(() => expect(legacySync).toHaveBeenCalledTimes(1));
     releaseLegacy();
     await expect(Promise.all([firstSync, duplicateSync])).resolves.toEqual([
@@ -106,15 +99,14 @@ describe('IM manager account lifecycle', () => {
     const manager = new IMConnectionManager();
     const connect = vi.spyOn(manager, 'connectChannel').mockResolvedValue(true);
 
-    await manager.connectUserFeishu(
-      'feishu-owner',
+    await manager.connectFeishu(
       { appId: 'feishu-app-id', appSecret: 'feishu-secret' },
       vi.fn(),
       { accountId: 'feishu-account', scopeIncomingJids: true },
     );
-    expect(connect.mock.calls[0]?.[1]).toBe('feishu');
-    expect(connect.mock.calls[0]?.[4]).toBe('feishu-account');
-    expect(connect.mock.calls[0]?.[6]).toBe('feishu-app-id');
+    expect(connect.mock.calls[0]?.[0]).toBe('feishu');
+    expect(connect.mock.calls[0]?.[3]).toBe('feishu-account');
+    expect(connect.mock.calls[0]?.[5]).toBe('feishu-app-id');
   });
 
   test.each([
@@ -132,7 +124,6 @@ describe('IM manager account lifecycle', () => {
       const second = fakeChannel(provider);
 
       const firstConnect = manager.connectChannel(
-        'first-owner',
         provider,
         first.channel,
         callbacks(),
@@ -144,7 +135,6 @@ describe('IM manager account lifecycle', () => {
 
       await expect(
         manager.connectChannel(
-          'second-owner',
           provider,
           second.channel,
           callbacks(),
@@ -157,14 +147,9 @@ describe('IM manager account lifecycle', () => {
 
       finishFirst(true);
       await expect(firstConnect).resolves.toBe(true);
-      await manager.disconnectChannelAccount(
-        'first-owner',
-        provider,
-        'first-account',
-      );
+      await manager.disconnectChannelAccount(provider, 'first-account');
       await expect(
         manager.connectChannel(
-          'second-owner',
           provider,
           second.channel,
           callbacks(),
@@ -187,7 +172,6 @@ describe('IM manager account lifecycle', () => {
       const broken = fakeChannel(provider, throws, connectImpl);
       const retry = fakeChannel(provider);
       const attempt = manager.connectChannel(
-        'broken-owner',
         provider,
         broken.channel,
         callbacks(),
@@ -203,7 +187,6 @@ describe('IM manager account lifecycle', () => {
       expect(broken.disconnect).toHaveBeenCalledTimes(1);
       await expect(
         manager.connectChannel(
-          'retry-owner',
           provider,
           retry.channel,
           callbacks(),
@@ -221,7 +204,6 @@ describe('IM manager account lifecycle', () => {
     const legacy = fakeChannel('feishu');
     const projectedDefault = fakeChannel('feishu');
     await manager.connectChannel(
-      'legacy-owner',
       'feishu',
       legacy.channel,
       callbacks(),
@@ -231,7 +213,6 @@ describe('IM manager account lifecycle', () => {
     );
     await expect(
       manager.connectChannel(
-        'legacy-owner',
         'feishu',
         projectedDefault.channel,
         callbacks(),
@@ -241,10 +222,9 @@ describe('IM manager account lifecycle', () => {
       ),
     ).rejects.toThrow('already connected by another channel account');
 
-    await manager.disconnectChannel('legacy-owner', 'feishu');
+    await manager.disconnectChannel('feishu');
     await expect(
       manager.connectChannel(
-        'legacy-owner',
         'feishu',
         projectedDefault.channel,
         callbacks(),
@@ -259,7 +239,6 @@ describe('IM manager account lifecycle', () => {
   test('disconnectAll releases claims before the manager is reused', async () => {
     const manager = new IMConnectionManager();
     await manager.connectChannel(
-      'first-owner',
       'wechat',
       fakeChannel('wechat').channel,
       callbacks(),
@@ -270,7 +249,6 @@ describe('IM manager account lifecycle', () => {
     await manager.disconnectAll();
     await expect(
       manager.connectChannel(
-        'second-owner',
         'wechat',
         fakeChannel('wechat').channel,
         callbacks(),
@@ -290,7 +268,6 @@ describe('IM manager account lifecycle', () => {
       if (disconnectAttempts === 1) throw new Error('temporary stop failure');
     });
     await manager.connectChannel(
-      'first-owner',
       'wechat',
       flaky.channel,
       callbacks(),
@@ -302,7 +279,6 @@ describe('IM manager account lifecycle', () => {
     await manager.disconnectAll();
     await expect(
       manager.connectChannel(
-        'second-owner',
         'wechat',
         fakeChannel('wechat').channel,
         callbacks(),
@@ -315,7 +291,6 @@ describe('IM manager account lifecycle', () => {
     await manager.disconnectAll();
     await expect(
       manager.connectChannel(
-        'second-owner',
         'wechat',
         fakeChannel('wechat').channel,
         callbacks(),
@@ -341,7 +316,6 @@ describe('IM manager account lifecycle', () => {
     );
     await expect(
       manager.connectChannel(
-        'first-owner',
         'qq',
         ghostRisk.channel,
         callbacks(),
@@ -352,7 +326,6 @@ describe('IM manager account lifecycle', () => {
     ).resolves.toBe(false);
     await expect(
       manager.connectChannel(
-        'second-owner',
         'qq',
         fakeChannel('qq').channel,
         callbacks(),
@@ -365,7 +338,6 @@ describe('IM manager account lifecycle', () => {
     await manager.disconnectAll();
     await expect(
       manager.connectChannel(
-        'second-owner',
         'qq',
         fakeChannel('qq').channel,
         callbacks(),
@@ -382,7 +354,6 @@ describe('IM manager account lifecycle', () => {
     const first = fakeChannel('qq');
     const second = fakeChannel('qq');
     await manager.connectChannel(
-      'user-a',
       'qq',
       first.channel,
       callbacks(),
@@ -392,7 +363,6 @@ describe('IM manager account lifecycle', () => {
     );
     await expect(
       manager.connectChannel(
-        'user-b',
         'qq',
         second.channel,
         callbacks(),
@@ -402,10 +372,9 @@ describe('IM manager account lifecycle', () => {
       ),
     ).rejects.toThrow('already connected by another channel account');
 
-    await manager.disconnectChannelAccount('user-a', 'qq', 'bot-a');
+    await manager.disconnectChannelAccount('qq', 'bot-a');
     await expect(
       manager.connectChannel(
-        'user-b',
         'qq',
         second.channel,
         callbacks(),
@@ -424,14 +393,12 @@ describe('IM manager account lifecycle', () => {
     const onFirst = vi.fn();
     const onSecond = vi.fn();
     await manager.connectChannel(
-      'user-a',
       'qq',
       first.channel,
       callbacks(onFirst),
       'bot-a',
     );
     await manager.connectChannel(
-      'user-a',
       'qq',
       second.channel,
       callbacks(onSecond),
@@ -442,18 +409,11 @@ describe('IM manager account lifecycle', () => {
     second.getOpts()!.onNewChat('qq:shared', 'Shared');
     expect(onFirst).toHaveBeenCalledWith('qq:shared#account:bot-a', 'Shared');
     expect(onSecond).toHaveBeenCalledWith('qq:shared#account:bot-b', 'Shared');
-    expect(manager.getConnectedChannelAccountIds('user-a', 'qq')).toEqual([
-      'bot-a',
-      'bot-b',
-    ]);
+    expect(manager.getConnectedChannelAccountIds()).toEqual(['bot-a', 'bot-b']);
 
-    await manager.disconnectChannelAccount('user-a', 'qq', 'bot-a');
-    expect(manager.isChannelAccountConnected('user-a', 'qq', 'bot-a')).toBe(
-      false,
-    );
-    expect(manager.isChannelAccountConnected('user-a', 'qq', 'bot-b')).toBe(
-      true,
-    );
+    await manager.disconnectChannelAccount('qq', 'bot-a');
+    expect(manager.isChannelAccountConnected('qq', 'bot-a')).toBe(false);
+    expect(manager.isChannelAccountConnected('qq', 'bot-b')).toBe(true);
     await manager.disconnectAll();
   });
 
@@ -470,7 +430,6 @@ describe('IM manager account lifecycle', () => {
     });
 
     await manager.connectChannel(
-      'pause-owner',
       'feishu',
       feishu.channel,
       {
@@ -519,24 +478,15 @@ describe('IM manager account lifecycle', () => {
     const healthy = fakeChannel('feishu');
     const broken = fakeChannel('feishu', true);
     await manager.connectChannel(
-      'user-b',
       'feishu',
       healthy.channel,
       callbacks(),
       'healthy',
     );
     await expect(
-      manager.connectChannel(
-        'user-b',
-        'feishu',
-        broken.channel,
-        callbacks(),
-        'broken',
-      ),
+      manager.connectChannel('feishu', broken.channel, callbacks(), 'broken'),
     ).rejects.toThrow('isolated failure');
-    expect(
-      manager.isChannelAccountConnected('user-b', 'feishu', 'healthy'),
-    ).toBe(true);
+    expect(manager.isChannelAccountConnected('feishu', 'healthy')).toBe(true);
     await manager.disconnectAll();
   });
 
@@ -545,7 +495,6 @@ describe('IM manager account lifecycle', () => {
     const legacy = fakeChannel('feishu');
     const onNewChat = vi.fn();
     await manager.connectChannel(
-      'legacy-owner',
       'feishu',
       legacy.channel,
       callbacks(onNewChat),
@@ -565,19 +514,8 @@ describe('IM manager account lifecycle', () => {
       ...callbacks(),
       resolveEffectiveChatJid: () => null,
     };
-    await manager.connectChannel(
-      'route-owner',
-      'qq',
-      scoped.channel,
-      rejecting,
-      'bot-a',
-    );
-    await manager.connectChannel(
-      'route-owner',
-      'feishu',
-      legacy.channel,
-      rejecting,
-    );
+    await manager.connectChannel('qq', scoped.channel, rejecting, 'bot-a');
+    await manager.connectChannel('feishu', legacy.channel, rejecting);
 
     expect(() =>
       scoped.getOpts()!.resolveEffectiveChatJid!('qq:source'),
@@ -596,7 +534,6 @@ describe('IM manager account lifecycle', () => {
     let resolved: { effectiveJid: string; agentId: string | null } | null =
       null;
     await manager.connectChannel(
-      'reason-owner',
       'feishu',
       feishu.channel,
       {
@@ -667,7 +604,6 @@ describe('IM manager account lifecycle', () => {
         agentId: 'session',
       });
     await manager.connectChannel(
-      'route-owner',
       'feishu',
       channel.channel,
       { ...callbacks(), resolveEffectiveChatJid: resolver },

@@ -130,16 +130,14 @@ describe('isDirectMessageJid', () => {
 });
 
 describe('credential-transfer owner boundary', () => {
-  test('resets previous IM trust before moving a chat to another user', () => {
+  test('resets previous IM trust before moving a chat to another channel account', () => {
     const source = fs.readFileSync(
       new URL('../src/index.ts', import.meta.url),
       'utf8',
     );
-    const start = source.indexOf(
-      '// Credential transfer: previous owner no longer connected on this channel',
-    );
+    const start = source.indexOf("} else if (decision === 'transfer') {");
     const end = source.indexOf(
-      "'Re-routed IM chat to new user (IM credentials transferred)'",
+      "'Re-routed IM chat to the new channel account (credentials transferred)'",
       start,
     );
     expect(start).toBeGreaterThan(-1);

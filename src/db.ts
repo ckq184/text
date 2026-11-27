@@ -64,7 +64,6 @@ import {
   TaskRunTrigger,
   TaskRunLog,
   User,
-  UserPublic,
   UserStatus,
   UserRole,
   UserSession,
@@ -8481,23 +8480,6 @@ function mapUserRow(row: Record<string, unknown>): User {
   };
 }
 
-function toUserPublic(user: User, lastActiveAt: string | null): UserPublic {
-  return {
-    id: user.id,
-    username: user.username,
-    display_name: user.display_name,
-    role: user.role,
-    status: user.status,
-    avatar_emoji: user.avatar_emoji,
-    avatar_color: user.avatar_color,
-    avatar_url: user.avatar_url,
-    default_require_mention: user.default_require_mention,
-    created_at: user.created_at,
-    last_login_at: user.last_login_at,
-    last_active_at: lastActiveAt,
-  };
-}
-
 // --- Users ---
 
 interface CreateUserInput {
@@ -8586,93 +8568,6 @@ export function getUserByUsername(username: string): User | undefined {
     .prepare('SELECT * FROM users WHERE username = ?')
     .get(username) as Record<string, unknown> | undefined;
   return row ? mapUserRow(row) : undefined;
-}
-
-interface ListUsersOptions {
-  query?: string;
-  role?: UserRole | 'all';
-  status?: UserStatus | 'all';
-  page?: number;
-  pageSize?: number;
-}
-
-interface ListUsersResult {
-  users: UserPublic[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
-export function listUsers(options: ListUsersOptions = {}): ListUsersResult {
-  const role = options.role && options.role !== 'all' ? options.role : null;
-  const status =
-    options.status && options.status !== 'all' ? options.status : null;
-  const query = options.query?.trim() || '';
-  const page = Math.max(1, Math.floor(options.page || 1));
-  const pageSize = Math.min(
-    200,
-    Math.max(1, Math.floor(options.pageSize || 50)),
-  );
-  const offset = (page - 1) * pageSize;
-
-  const whereParts: string[] = [];
-  const params: unknown[] = [];
-  if (role) {
-    whereParts.push('u.role = ?');
-    params.push(role);
-  }
-  if (status) {
-    whereParts.push('u.status = ?');
-    params.push(status);
-  } else {
-    whereParts.push("u.status != 'deleted'");
-  }
-  if (query) {
-    whereParts.push(
-      "(u.username LIKE ? OR u.display_name LIKE ? OR COALESCE(u.notes, '') LIKE ?)",
-    );
-    const like = `%${query}%`;
-    params.push(like, like, like);
-  }
-
-  const whereClause =
-    whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
-
-  const totalRow = db
-    .prepare(`SELECT COUNT(*) as count FROM users u ${whereClause}`)
-    .get(...params) as { count: number };
-
-  const rows = db
-    .prepare(
-      `
-      SELECT u.*, MAX(s.last_active_at) AS last_active_at
-      FROM users u
-      LEFT JOIN user_sessions s ON s.user_id = u.id
-      ${whereClause}
-      GROUP BY u.id
-      ORDER BY
-        CASE u.status
-          WHEN 'active' THEN 0
-          WHEN 'disabled' THEN 1
-          ELSE 2
-        END,
-        u.created_at DESC
-      LIMIT ? OFFSET ?
-      `,
-    )
-    .all(...params, pageSize, offset) as Array<Record<string, unknown>>;
-
-  return {
-    users: rows.map((row) => {
-      const user = mapUserRow(row);
-      const lastActiveAt =
-        typeof row.last_active_at === 'string' ? row.last_active_at : null;
-      return toUserPublic(user, lastActiveAt);
-    }),
-    total: totalRow.count,
-    page,
-    pageSize,
-  };
 }
 
 export function getUserCount(includeDeleted = false): number {

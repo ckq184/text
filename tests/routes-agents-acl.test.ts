@@ -381,7 +381,7 @@ describe('agents IM-binding API (mirrors CRUD)', () => {
     asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const discoveredJid = `feishu:discovered-${suffix}`;
-    const syncUserImGroups = vi.fn(async () => {
+    const syncImGroups = vi.fn(async () => {
       db.setRegisteredGroup(discoveredJid, {
         name: '新加入但尚未发言的群',
         folder: GROUP_FOLDER,
@@ -391,7 +391,7 @@ describe('agents IM-binding API (mirrors CRUD)', () => {
       return { feishuAccounts: 1 };
     });
     webContext.setWebDeps({
-      syncUserImGroups,
+      syncImGroups,
       getRegisteredGroups: () => ({}),
     } as unknown as Parameters<typeof webContext.setWebDeps>[0]);
 
@@ -399,7 +399,7 @@ describe('agents IM-binding API (mirrors CRUD)', () => {
       const sync = await req('/im-groups/sync', 'POST');
       expect(sync.status).toBe(200);
       expect(sync.body).toMatchObject({ success: true, feishuAccounts: 1 });
-      expect(syncUserImGroups).toHaveBeenCalledWith(ACCOUNT_ID);
+      expect(syncImGroups).toHaveBeenCalledWith();
 
       const listed = await req('/im-groups', 'GET');
       expect(listed.status).toBe(200);

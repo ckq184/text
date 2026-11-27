@@ -6,7 +6,7 @@ import type {
   RegisteredGroup,
   SubAgent,
 } from './types.js';
-import { getChannelType, extractChatId } from './im-channel.js';
+import { getChannelType } from './im-channel.js';
 import {
   channelConversationJid,
   parseChannelAddress,
@@ -738,15 +738,14 @@ export function getConversationKind(
 // Only fetches live chat metadata — does NOT compute threadCapable. That
 // decision must be (re-)computed by the caller against a freshly re-read
 // imGroup taken AFTER this await, never against the pre-await snapshot:
-// getChannelChatInfo/getFeishuChatInfo is a real network call that yields
-// the event loop, during which the message router can upgrade
-// native_context_type from 'none' to 'thread' for this exact imJid. Using a
-// stale imGroup here would compute threadCapable from outdated persisted
-// state and could bind a now-native-thread-capable container as a fixed
-// single_session, breaking that thread's session isolation from its
-// siblings. See callers for the fresh-read + recompute pattern.
+// getChannelChatInfo is a real network call that yields the event loop,
+// during which the message router can upgrade native_context_type from 'none'
+// to 'thread' for this exact imJid. Using a stale imGroup here would compute
+// threadCapable from outdated persisted state and could bind a
+// now-native-thread-capable container as a fixed single_session, breaking that
+// thread's session isolation from its siblings. See callers for the
+// fresh-read + recompute pattern.
 export async function fetchLiveChatInfo(
-  userId: string,
   imJid: string,
 ): Promise<{ chatInfo?: ChannelChatInfo | null }> {
   const channelType = getChannelType(imJid);
@@ -754,9 +753,7 @@ export async function fetchLiveChatInfo(
   const deps = getWebDeps();
   const chatInfo = deps?.getChannelChatInfo
     ? ((await deps.getChannelChatInfo(imJid)) as ChannelChatInfo | null)
-    : channelType === 'feishu' && deps?.getFeishuChatInfo
-      ? await deps.getFeishuChatInfo(userId, extractChatId(imJid))
-      : null;
+    : null;
   return { chatInfo };
 }
 

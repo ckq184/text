@@ -1,9 +1,9 @@
 /**
  * IM Connection Pool Manager
  *
- * Manages per-user IM connections using the unified IMChannel interface.
- * Each user can have independent IM connections that route messages
- * to their home container.
+ * Manages channel-account-scoped IM connections using the unified IMChannel
+ * interface. Multiple accounts of the same provider are independent: the
+ * connection key is the channel type plus the account id.
  */
 import {
   type IMChannel,
@@ -22,10 +22,8 @@ import type { StreamingCardLifecycle } from './feishu-streaming-card.js';
 import type { StreamingCardRecord } from './channel-reliability-store.js';
 import {
   getRegisteredGroup,
-  getDefaultChannelAccount,
   getLegacyChannelAccount,
   getChannelAccount,
-  getUserById,
   isDatabaseInitialized,
 } from './db.js';
 import { logger } from './logger.js';
@@ -49,11 +47,6 @@ import {
 } from './channel-address.js';
 import { ChannelRouteRejectedError } from './channel-admission.js';
 import { ChannelPreSendRejection } from './channel-errors.js';
-
-interface UserIMConnection {
-  userId: string;
-  channels: Map<string, IMChannel>;
-}
 
 export interface FeishuConnectConfig {
   appId: string;
@@ -135,9 +128,12 @@ interface ConnectFeishuOptions {
 }
 
 export class IMConnectionManager {
-  private connections = new Map<string, UserIMConnection>();
-  // Per-(userId, channelType) 串行化锁。connectChannel / disconnectChannel
-  // 必须按顺序排队，否则两次重叠的 reconnect 会让旧 disconnect 的清理跨过新
+  // One live connector per channel-account key. The key maps 1:1 to the
+  // `channel_accounts.id` row (legacy unscoped connectors use the bare channel
+  // type), so multi-account setups keep independent sockets.
+  private channels = new Map<string, IMChannel>();
+  // Per-channel-account 串行化锁。connectChannel / disconnectChannel 必须按
+  // 顺序排队，否则两次重叠的 reconnect 会让旧 disconnect 的清理跨过新
   // connect 的 channels.set，留下一条悬挂的 live channel（双发消息）。
   private channelLocks = new Map<string, Promise<unknown>>();
   // A provider credential must own at most one live connector. Duplicate
@@ -145,13 +141,9 @@ export class IMConnectionManager {
   // same event stream (409 polling conflicts or duplicate replies).
   private credentialClaims = new Map<string, string>();
   private connectionCredentialClaims = new Map<string, string>();
-  private feishuGroupSyncs = new Map<string, Promise<number>>();
+  private feishuGroupSync: Promise<number> | null = null;
   private channelReadyListeners = new Set<
-    (event: {
-      userId: string;
-      channelType: string;
-      accountId: string | null;
-    }) => void
+    (event: { channelType: string; accountId: string | null }) => void
   >();
   /**
    * Process-wide inbound admission gate used by graceful shutdown. It stops
@@ -184,7 +176,6 @@ export class IMConnectionManager {
 
   onChannelReady(
     listener: (event: {
-      userId: string;
       channelType: string;
       accountId: string | null;
     }) => void,
@@ -200,7 +191,6 @@ export class IMConnectionManager {
   private claimCredential(
     provider: string,
     credentialIdentity: string,
-    userId: string,
     accountId?: string | null,
   ): void {
     const fingerprint = crypto
@@ -209,61 +199,51 @@ export class IMConnectionManager {
       .digest('hex');
     const credentialKey = `${provider}\0${fingerprint}`;
     const channelKey = this.channelKey(provider, accountId);
-    const ownerKey = `${userId}\0${channelKey}`;
     const claimedBy = this.credentialClaims.get(credentialKey);
-    if (claimedBy && claimedBy !== ownerKey) {
+    if (claimedBy && claimedBy !== channelKey) {
       throw new Error(
         `The same ${provider} credential is already connected by another channel account`,
       );
     }
-    const previousCredential = this.connectionCredentialClaims.get(ownerKey);
+    const previousCredential = this.connectionCredentialClaims.get(channelKey);
     if (previousCredential && previousCredential !== credentialKey) {
       this.credentialClaims.delete(previousCredential);
     }
-    this.credentialClaims.set(credentialKey, ownerKey);
-    this.connectionCredentialClaims.set(ownerKey, credentialKey);
+    this.credentialClaims.set(credentialKey, channelKey);
+    this.connectionCredentialClaims.set(channelKey, credentialKey);
   }
 
-  private releaseCredentialClaim(userId: string, channelKey: string): void {
-    const ownerKey = `${userId}\0${channelKey}`;
-    const credentialKey = this.connectionCredentialClaims.get(ownerKey);
+  private releaseCredentialClaim(channelKey: string): void {
+    const credentialKey = this.connectionCredentialClaims.get(channelKey);
     if (!credentialKey) return;
-    if (this.credentialClaims.get(credentialKey) === ownerKey) {
+    if (this.credentialClaims.get(credentialKey) === channelKey) {
       this.credentialClaims.delete(credentialKey);
     }
-    this.connectionCredentialClaims.delete(ownerKey);
+    this.connectionCredentialClaims.delete(channelKey);
   }
 
   private scopeConnectOpts(
     opts: IMChannelConnectOpts,
     accountId?: string | null,
-    userId?: string,
+    scopeJids = true,
   ): IMChannelConnectOpts {
+    // The account-enabled gate and JID scoping are independent: a legacy
+    // default account keeps unscoped JIDs but must still stop processing once
+    // the account row is disabled.
     const scope = (jid: string) =>
-      accountId ? scopeChannelJid(jid, accountId) : jid;
+      accountId && scopeJids ? scopeChannelJid(jid, accountId) : jid;
     const inboundAllowed = (): boolean => {
       if (this.inboundPaused) return false;
       // Most lifecycle unit tests intentionally use the manager without a DB.
       // The production process always initializes SQLite before connecting IM.
-      if (!userId || !isDatabaseInitialized()) return true;
+      if (!accountId || !isDatabaseInitialized()) return true;
       try {
-        const user = getUserById(userId);
-        if (!user || user.status !== 'active') return false;
-        if (accountId) {
-          const account = getChannelAccount(accountId);
-          if (
-            !account ||
-            !account.enabled ||
-            account.owner_user_id !== userId
-          ) {
-            return false;
-          }
-        }
-        return true;
+        const account = getChannelAccount(accountId);
+        return Boolean(account && account.enabled);
       } catch (error) {
         logger.error(
-          { error, userId, accountId },
-          'Failed to verify inbound IM principal; rejecting message',
+          { error, accountId },
+          'Failed to verify inbound IM account; rejecting message',
         );
         return false;
       }
@@ -468,11 +448,10 @@ export class IMConnectionManager {
   }
 
   private async withChannelLock<T>(
-    userId: string,
-    channelType: string,
+    channelKey: string,
     fn: () => Promise<T>,
   ): Promise<T> {
-    const key = `${userId}:${channelType}`;
+    const key = channelKey;
     const prev = this.channelLocks.get(key) ?? Promise.resolve();
     let release: () => void;
     const next = new Promise<void>((resolve) => {
@@ -493,22 +472,12 @@ export class IMConnectionManager {
     }
   }
 
-  private getOrCreate(userId: string): UserIMConnection {
-    let conn = this.connections.get(userId);
-    if (!conn) {
-      conn = { userId, channels: new Map() };
-      this.connections.set(userId, conn);
-    }
-    return conn;
-  }
-
   // ─── Generic Channel Methods ────────────────────────────────
 
   /**
-   * Connect any IMChannel for a user.
+   * Connect an IMChannel for one channel account.
    */
   async connectChannel(
-    userId: string,
     channelType: string,
     channel: IMChannel,
     opts: IMChannelConnectOpts,
@@ -517,19 +486,13 @@ export class IMConnectionManager {
     credentialIdentity?: string,
   ): Promise<boolean> {
     const channelKey = this.channelKey(channelType, accountId);
-    return this.withChannelLock(userId, channelKey, async () => {
-      // Disconnect existing channel of same type
-      await this.disconnectChannelLocked(userId, channelKey);
+    return this.withChannelLock(channelKey, async () => {
+      // Disconnect existing channel of the same account
+      await this.disconnectChannelLocked(channelKey);
 
       if (credentialIdentity) {
-        this.claimCredential(
-          channelType,
-          credentialIdentity,
-          userId,
-          accountId,
-        );
+        this.claimCredential(channelType, credentialIdentity, accountId);
       }
-      const conn = this.getOrCreate(userId);
       const cleanupRejectedChannel = async (): Promise<boolean> => {
         try {
           await channel.disconnect();
@@ -539,9 +502,9 @@ export class IMConnectionManager {
           // both the connector and credential claim tracked so shutdown or
           // a later disconnect retry can finish cleanup without allowing a
           // duplicate connector to claim the same Bot identity.
-          conn.channels.set(channelKey, channel);
+          this.channels.set(channelKey, channel);
           logger.error(
-            { cleanupError, userId, channelType, accountId },
+            { cleanupError, channelType, accountId },
             'Failed IM connector cleanup remains tracked for retry',
           );
           return false;
@@ -550,34 +513,30 @@ export class IMConnectionManager {
       let connected: boolean;
       try {
         connected = await channel.connect(
-          this.scopeConnectOpts(
-            opts,
-            scopeIncomingJids ? accountId : null,
-            userId,
-          ),
+          this.scopeConnectOpts(opts, accountId, scopeIncomingJids),
         );
       } catch (error) {
         if (await cleanupRejectedChannel()) {
-          this.releaseCredentialClaim(userId, channelKey);
+          this.releaseCredentialClaim(channelKey);
         }
         throw error;
       }
       if (connected) {
-        conn.channels.set(channelKey, channel);
+        this.channels.set(channelKey, channel);
         for (const listener of this.channelReadyListeners) {
           try {
-            listener({ userId, channelType, accountId: accountId ?? null });
+            listener({ channelType, accountId: accountId ?? null });
           } catch (error) {
             logger.warn(
-              { error, userId, channelType, accountId },
+              { error, channelType, accountId },
               'IM channel-ready listener failed',
             );
           }
         }
-        logger.info({ userId, channelType, accountId }, 'IM channel connected');
+        logger.info({ channelType, accountId }, 'IM channel connected');
       } else {
         if (await cleanupRejectedChannel()) {
-          this.releaseCredentialClaim(userId, channelKey);
+          this.releaseCredentialClaim(channelKey);
         }
       }
       return connected;
@@ -585,44 +544,39 @@ export class IMConnectionManager {
   }
 
   /**
-   * Disconnect a specific channel type for a user.
+   * Disconnect the legacy unscoped connector of a channel type.
    */
-  async disconnectChannel(userId: string, channelType: string): Promise<void> {
-    return this.withChannelLock(userId, channelType, async () => {
-      await this.disconnectChannelLocked(userId, channelType);
+  async disconnectChannel(channelType: string): Promise<void> {
+    return this.withChannelLock(channelType, async () => {
+      await this.disconnectChannelLocked(channelType);
     });
   }
 
   async disconnectChannelAccount(
-    userId: string,
     channelType: string,
     accountId: string,
   ): Promise<void> {
     const key = this.channelKey(channelType, accountId);
-    return this.withChannelLock(userId, key, async () => {
-      await this.disconnectChannelLocked(userId, key);
+    return this.withChannelLock(key, async () => {
+      await this.disconnectChannelLocked(key);
     });
   }
 
-  /** Caller must already hold the per-(userId, channelType) lock. */
-  private async disconnectChannelLocked(
-    userId: string,
-    channelType: string,
-  ): Promise<void> {
-    const conn = this.connections.get(userId);
-    const channel = conn?.channels.get(channelType);
+  /** Caller must already hold the per-channel-account lock. */
+  private async disconnectChannelLocked(channelKey: string): Promise<void> {
+    const channel = this.channels.get(channelKey);
     if (channel) {
       await channel.disconnect();
-      conn!.channels.delete(channelType);
-      logger.info({ userId, channelType }, 'IM channel disconnected');
+      this.channels.delete(channelKey);
+      logger.info({ channelKey }, 'IM channel disconnected');
     }
-    this.releaseCredentialClaim(userId, channelType);
+    this.releaseCredentialClaim(channelKey);
   }
 
   /**
    * Send a message to an IM chat, auto-routing via JID prefix.
-   * Resolves the user by looking up chatJid -> registered_groups.created_by.
-   * Routing is fail-closed against the persisted user/account state.
+   * The registered group fixes the channel account; routing is fail-closed
+   * against the persisted account state.
    */
   async sendMessage(
     jid: string,
@@ -803,21 +757,14 @@ export class IMConnectionManager {
         `Streaming card account mismatch: ${scopedAccountId} != ${record.accountId}`,
       );
     }
-    const group = getRegisteredGroup(channelConversationJid(record.sourceJid));
-    const ownerId = group?.created_by;
-    const channel = ownerId
-      ? this.connections
-          .get(ownerId)
-          ?.channels.get(this.channelKey('feishu', record.accountId))
-      : undefined;
-    if (
-      !ownerId ||
-      !this.isOutboundConnectionAllowed(ownerId, 'feishu', record.accountId)
-    ) {
+    if (!this.isOutboundConnectionAllowed('feishu', record.accountId)) {
       throw new ChannelRouteRejectedError(
         `Recorded Feishu Bot is not authorized: account=${record.accountId}`,
       );
     }
+    const channel = this.channels.get(
+      this.channelKey('feishu', record.accountId),
+    );
     if (!channel?.isConnected() || !channel.reconcileStreamingCard) {
       throw new Error(
         `Recorded Feishu Bot is not ready: account=${record.accountId}`,
@@ -834,8 +781,8 @@ export class IMConnectionManager {
 
   /**
    * Find the appropriate IMChannel for a given JID. The registered group fixes
-   * both the owning user and channel account; another Bot in the same workspace
-   * must never be used as an outbound fallback.
+   * the channel account; another Bot in the same workspace must never be used
+   * as an outbound fallback.
    */
   private findChannelForJid(
     jid: string,
@@ -844,54 +791,40 @@ export class IMConnectionManager {
     const baseJid = channelConversationJid(jid);
     const scopedAccountId = parseChannelAddress(jid)?.channelAccountId;
     const group = getRegisteredGroup(baseJid);
-    if (group?.created_by) {
-      const conn = this.connections.get(group.created_by);
-      const accountId =
-        scopedAccountId ??
-        group.channel_account_id ??
-        getLegacyChannelAccount(
-          channelType as Parameters<typeof getLegacyChannelAccount>[0],
-        )?.id;
-      if (
-        !this.isOutboundConnectionAllowed(
-          group.created_by,
-          channelType,
-          accountId,
-        )
-      ) {
-        return undefined;
-      }
-      const ch = conn?.channels.get(this.channelKey(channelType, accountId));
-      if (ch?.isConnected()) return ch;
+    if (!group) return undefined;
+    const accountId =
+      scopedAccountId ??
+      group.channel_account_id ??
+      getLegacyChannelAccount(
+        channelType as Parameters<typeof getLegacyChannelAccount>[0],
+      )?.id;
+    if (!this.isOutboundConnectionAllowed(channelType, accountId)) {
+      return undefined;
     }
+    const ch = this.channels.get(this.channelKey(channelType, accountId));
+    if (ch?.isConnected()) return ch;
     return undefined;
   }
 
   /**
    * A tracked socket is not sufficient authority to send. Disconnect can fail,
-   * leaving a live connector behind after an account/user is disabled. Persisted
-   * ownership and enabled state therefore gate every outbound lookup as well.
+   * leaving a live connector behind after an account is disabled. Persisted
+   * enabled state therefore gates every outbound lookup as well.
    */
   private isOutboundConnectionAllowed(
-    userId: string,
     channelType: string,
     accountId?: string | null,
   ): boolean {
     if (!isDatabaseInitialized()) return true;
     try {
-      const user = getUserById(userId);
-      if (!user || user.status !== 'active') return false;
       if (!accountId) return true;
       const account = getChannelAccount(accountId);
       return Boolean(
-        account &&
-        account.enabled &&
-        account.owner_user_id === userId &&
-        account.provider === channelType,
+        account && account.enabled && account.provider === channelType,
       );
     } catch (error) {
       logger.error(
-        { error, userId, channelType, accountId },
+        { error, channelType, accountId },
         'Failed to verify outbound IM route; rejecting send',
       );
       return false;
@@ -899,18 +832,16 @@ export class IMConnectionManager {
   }
 
   /**
-   * Get all connected channel types for a user.
+   * Get all connected channel types.
    * Used by scheduled task IM broadcast to discover available channels.
    */
-  getConnectedChannelTypes(userId: string): string[] {
-    const conn = this.connections.get(userId);
-    if (!conn) return [];
+  getConnectedChannelTypes(): string[] {
     const types: string[] = [];
-    for (const [key, ch] of conn.channels.entries()) {
+    for (const [key, ch] of this.channels.entries()) {
       const [type, accountId] = key.split('\u0000');
       if (
         ch.isConnected() &&
-        this.isOutboundConnectionAllowed(userId, type, accountId) &&
+        this.isOutboundConnectionAllowed(type, accountId) &&
         !types.includes(type)
       ) {
         types.push(type);
@@ -919,19 +850,14 @@ export class IMConnectionManager {
     return types;
   }
 
-  getConnectedChannelAccountIds(
-    userId: string,
-    channelType?: string,
-  ): string[] {
-    const conn = this.connections.get(userId);
-    if (!conn) return [];
+  getConnectedChannelAccountIds(channelType?: string): string[] {
     const ids: string[] = [];
-    for (const [key, ch] of conn.channels.entries()) {
+    for (const [key, ch] of this.channels.entries()) {
       const [type, accountId] = key.split('\u0000');
       if (
         accountId &&
         ch.isConnected() &&
-        this.isOutboundConnectionAllowed(userId, type, accountId) &&
+        this.isOutboundConnectionAllowed(type, accountId) &&
         (!channelType || type === channelType)
       ) {
         ids.push(accountId);
@@ -940,25 +866,20 @@ export class IMConnectionManager {
     return ids;
   }
 
-  isChannelAccountConnected(
-    userId: string,
-    channelType: string,
-    accountId: string,
-  ): boolean {
-    if (!this.isOutboundConnectionAllowed(userId, channelType, accountId)) {
+  isChannelAccountConnected(channelType: string, accountId: string): boolean {
+    if (!this.isOutboundConnectionAllowed(channelType, accountId)) {
       return false;
     }
     return (
-      this.connections
-        .get(userId)
-        ?.channels.get(this.channelKey(channelType, accountId))
+      this.channels
+        .get(this.channelKey(channelType, accountId))
         ?.isConnected() ?? false
     );
   }
 
   /**
    * Check if a specific JID has a connected channel available.
-   * Uses the same persisted owner/account routing as sendMessage.
+   * Uses the same persisted account routing as sendMessage.
    */
   isChannelAvailableForJid(jid: string): boolean {
     const channelType = getChannelType(jid);
@@ -969,16 +890,18 @@ export class IMConnectionManager {
   // ─── Convenience Methods (API-compatible wrappers) ──────────
 
   /**
-   * Connect a Feishu instance for a specific user.
+   * Connect a Feishu account.
    */
-  async connectUserFeishu(
-    userId: string,
+  async connectFeishu(
     config: FeishuConnectConfig,
     onNewChat: (chatJid: string, chatName: string) => void,
     options?: ConnectFeishuOptions,
   ): Promise<boolean> {
     if (!config.appId || !config.appSecret) {
-      logger.info({ userId }, 'Feishu config empty, skipping connection');
+      logger.info(
+        { accountId: options?.accountId },
+        'Feishu config empty, skipping connection',
+      );
       return false;
     }
 
@@ -989,12 +912,14 @@ export class IMConnectionManager {
     });
 
     return this.connectChannel(
-      userId,
       'feishu',
       channel,
       {
         onReady: () => {
-          logger.info({ userId }, 'User Feishu WebSocket connected');
+          logger.info(
+            { accountId: options?.accountId },
+            'Feishu WebSocket connected',
+          );
         },
         onNewChat,
         onCommand: options?.onCommand,
@@ -1019,10 +944,9 @@ export class IMConnectionManager {
   }
 
   /**
-   * Connect a QQ instance for a specific user.
+   * Connect a QQ account.
    */
-  async connectUserQQ(
-    userId: string,
+  async connectQQ(
     config: QQConnectConfig,
     onNewChat: (chatJid: string, chatName: string) => void,
     isChatAuthorized?: (jid: string) => boolean,
@@ -1045,7 +969,10 @@ export class IMConnectionManager {
     },
   ): Promise<boolean> {
     if (!config.appId || !config.appSecret) {
-      logger.info({ userId }, 'QQ config empty, skipping connection');
+      logger.info(
+        { accountId: options?.accountId },
+        'QQ config empty, skipping connection',
+      );
       return false;
     }
 
@@ -1055,12 +982,11 @@ export class IMConnectionManager {
     });
 
     return this.connectChannel(
-      userId,
       'qq',
       channel,
       {
         onReady: () => {
-          logger.info({ userId }, 'User QQ bot connected');
+          logger.info({ accountId: options?.accountId }, 'QQ bot connected');
         },
         onNewChat,
         isChatAuthorized,
@@ -1076,19 +1002,10 @@ export class IMConnectionManager {
     );
   }
 
-  async disconnectUserChannelAccount(
-    userId: string,
-    channelType: string,
-    accountId: string,
-  ): Promise<void> {
-    await this.disconnectChannelAccount(userId, channelType, accountId);
-  }
-
   /**
-   * Connect a WeChat iLink instance for a specific user.
+   * Connect a WeChat iLink account.
    */
-  async connectUserWeChat(
-    userId: string,
+  async connectWeChat(
     config: WeChatConnectConfig,
     onNewChat: (chatJid: string, chatName: string) => void,
     options?: {
@@ -1111,11 +1028,14 @@ export class IMConnectionManager {
       ) => Promise<boolean>;
       onConnectionStateChange?: (state: WeChatConnectionState) => void;
       onUpdatesBuf?: (cursor: string) => void | Promise<void>;
-      onContextToken?: (userId: string, token: string) => void;
+      onContextToken?: (contextUserId: string, token: string) => void;
     },
   ): Promise<boolean> {
     if (!config.botToken || !config.ilinkBotId) {
-      logger.info({ userId }, 'WeChat config empty, skipping connection');
+      logger.info(
+        { accountId: options?.accountId },
+        'WeChat config empty, skipping connection',
+      );
       return false;
     }
 
@@ -1129,7 +1049,6 @@ export class IMConnectionManager {
         contextTokens: config.contextTokens,
         bypassProxy: config.bypassProxy,
         logContext: {
-          userId,
           accountId: options?.accountId,
         },
       },
@@ -1138,14 +1057,13 @@ export class IMConnectionManager {
     );
 
     return this.connectChannel(
-      userId,
       'wechat',
       channel,
       {
         onReady: () => {
           logger.info(
-            { userId, accountId: options?.accountId },
-            'User WeChat poller started',
+            { accountId: options?.accountId },
+            'WeChat poller started',
           );
         },
         onNewChat,
@@ -1165,48 +1083,27 @@ export class IMConnectionManager {
   }
 
   /**
-   * Sync Feishu groups via a specific user's connection.
-   */
-  async syncFeishuGroups(userId: string, accountId?: string): Promise<void> {
-    const conn = this.connections.get(userId);
-    const effectiveId =
-      accountId ?? getDefaultChannelAccount('feishu')?.id ?? null;
-    const channel =
-      conn?.channels.get(this.channelKey('feishu', accountId)) ??
-      (effectiveId
-        ? conn?.channels.get(this.channelKey('feishu', effectiveId))
-        : undefined);
-    if (channel?.isConnected() && channel.syncGroups) {
-      await channel.syncGroups();
-    }
-  }
-
-  /**
-   * Sync every connected Feishu bot owned by one CKQClaw user.
+   * Sync every connected Feishu bot.
    *
    * The binding UI uses this instead of guessing a default account: every bot
    * has a different chat membership inventory, and legacy/default connectors
    * may not have an account id encoded in their connection key.
    */
-  async syncAllFeishuGroups(userId: string): Promise<number> {
-    const inFlight = this.feishuGroupSyncs.get(userId);
-    if (inFlight) return inFlight;
+  async syncAllFeishuGroups(): Promise<number> {
+    if (this.feishuGroupSync) return this.feishuGroupSync;
 
     const task = (async () => {
-      const conn = this.connections.get(userId);
-      if (!conn) return 0;
-
       const targets: Array<{
         accountId: string | null;
         sync: () => Promise<void>;
       }> = [];
-      for (const [key, channel] of conn.channels.entries()) {
+      for (const [key, channel] of this.channels.entries()) {
         const [type, accountId] = key.split('\u0000');
         if (
           type !== 'feishu' ||
           !channel.isConnected() ||
           !channel.syncGroups ||
-          !this.isOutboundConnectionAllowed(userId, type, accountId)
+          !this.isOutboundConnectionAllowed(type, accountId)
         ) {
           continue;
         }
@@ -1229,7 +1126,6 @@ export class IMConnectionManager {
           logger.warn(
             {
               error: result.reason,
-              userId,
               accountId: targets[index]?.accountId ?? null,
             },
             'Feishu account group sync failed',
@@ -1242,75 +1138,23 @@ export class IMConnectionManager {
       }
       return synced;
     })();
-    this.feishuGroupSyncs.set(userId, task);
+    this.feishuGroupSync = task;
     try {
       return await task;
     } finally {
-      if (this.feishuGroupSyncs.get(userId) === task) {
-        this.feishuGroupSyncs.delete(userId);
+      if (this.feishuGroupSync === task) {
+        this.feishuGroupSync = null;
       }
     }
   }
 
   isAnyFeishuConnected(): boolean {
-    for (const conn of this.connections.values()) {
-      if (this.hasConnectedType(conn, 'feishu')) return true;
-    }
-    return false;
-  }
-
-  private hasConnectedType(
-    conn: UserIMConnection | undefined,
-    channelType: string,
-  ): boolean {
-    if (!conn) return false;
-    for (const [key, channel] of conn.channels) {
-      if (key.split('\u0000')[0] === channelType && channel.isConnected()) {
+    for (const [key, channel] of this.channels) {
+      if (key.split('\u0000')[0] === 'feishu' && channel.isConnected()) {
         return true;
       }
     }
     return false;
-  }
-
-  /** Get the Feishu channel for a user (for direct access like syncGroups) */
-  getFeishuConnection(userId: string): IMChannel | undefined {
-    const conn = this.connections.get(userId);
-    return (
-      conn?.channels.get('feishu') ??
-      (getDefaultChannelAccount('feishu')
-        ? conn?.channels.get(
-            this.channelKey('feishu', getDefaultChannelAccount('feishu')!.id),
-          )
-        : undefined)
-    );
-  }
-
-  /** Get the QQ channel for a user */
-  getQQConnection(userId: string): IMChannel | undefined {
-    const conn = this.connections.get(userId);
-    const account = getDefaultChannelAccount('qq');
-    return (
-      conn?.channels.get('qq') ??
-      (account
-        ? conn?.channels.get(this.channelKey('qq', account.id))
-        : undefined)
-    );
-  }
-
-  /** Get chat info from the Feishu API for a specific user's connection */
-  async getFeishuChatInfo(
-    userId: string,
-    chatId: string,
-  ): Promise<{
-    avatar?: string;
-    name?: string;
-    user_count?: string;
-    chat_type?: string;
-    chat_mode?: string;
-  } | null> {
-    const channel = this.getFeishuConnection(userId);
-    if (!channel?.getChatInfo) return null;
-    return channel.getChatInfo(chatId);
   }
 
   /**
@@ -1345,54 +1189,29 @@ export class IMConnectionManager {
     return undefined;
   }
 
-  /** Get all user IDs with active connections */
-  getConnectedUserIds(): string[] {
-    const ids: string[] = [];
-    for (const [userId, conn] of this.connections.entries()) {
-      for (const ch of conn.channels.values()) {
-        if (ch.isConnected()) {
-          ids.push(userId);
-          break;
-        }
-      }
-    }
-    return ids;
-  }
-
   /**
-   * Disconnect all IM connections for all users.
+   * Disconnect all IM connections.
    * Called during graceful shutdown.
    */
   async disconnectAll(): Promise<void> {
     const promises: Promise<void>[] = [];
 
-    for (const [userId, conn] of this.connections.entries()) {
-      for (const [channelType, channel] of conn.channels.entries()) {
-        promises.push(
-          channel
-            .disconnect()
-            .then(() => {
-              this.releaseCredentialClaim(userId, channelType);
-              conn.channels.delete(channelType);
-            })
-            .catch((err) => {
-              logger.warn(
-                { userId, channelType, err },
-                'Error stopping IM channel',
-              );
-            }),
-        );
-      }
+    for (const [channelKey, channel] of this.channels.entries()) {
+      promises.push(
+        channel
+          .disconnect()
+          .then(() => {
+            this.releaseCredentialClaim(channelKey);
+            this.channels.delete(channelKey);
+          })
+          .catch((err) => {
+            logger.warn({ channelKey, err }, 'Error stopping IM channel');
+          }),
+      );
     }
 
     await Promise.allSettled(promises);
-    for (const [userId, conn] of this.connections.entries()) {
-      if (conn.channels.size === 0) this.connections.delete(userId);
-    }
-    const failedChannels = Array.from(this.connections.values()).reduce(
-      (count, conn) => count + conn.channels.size,
-      0,
-    );
+    const failedChannels = this.channels.size;
     if (failedChannels > 0) {
       logger.warn(
         { failedChannels },

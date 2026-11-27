@@ -6,6 +6,8 @@ import {
   getPendingTaskRunKey,
 } from '../web/src/utils/task-run-idempotency.js';
 
+const STORAGE_KEY = 'ckqclaw:task-run-idempotency';
+
 afterEach(() => {
   clearTaskRunKeysForTest();
   delete (globalThis as any).localStorage;
@@ -22,19 +24,17 @@ describe('Run Now idempotency key lifecycle', () => {
     };
     vi.spyOn(crypto, 'randomUUID')
       .mockReturnValueOnce('11111111-1111-4111-8111-111111111111')
-      .mockReturnValueOnce('22222222-2222-4222-8222-222222222222')
-      .mockReturnValueOnce('33333333-3333-4333-8333-333333333333');
+      .mockReturnValueOnce('22222222-2222-4222-8222-222222222222');
 
-    const first = getPendingTaskRunKey('user-1', 'task-1', 1_000);
+    const first = getPendingTaskRunKey('task-1', 1_000);
     clearTaskRunKeysForTest(); // simulate a page refresh
-    expect(getPendingTaskRunKey('user-1', 'task-1', 2_000)).toBe(first);
-    expect(getPendingTaskRunKey('user-2', 'task-1', 2_000)).not.toBe(first);
-    acknowledgeTaskRunKey('user-1', 'task-1', 'a-stale-key');
-    expect(getPendingTaskRunKey('user-1', 'task-1', 2_000)).toBe(first);
+    expect(getPendingTaskRunKey('task-1', 2_000)).toBe(first);
+    acknowledgeTaskRunKey('task-1', 'a-stale-key');
+    expect(getPendingTaskRunKey('task-1', 2_000)).toBe(first);
 
-    acknowledgeTaskRunKey('user-1', 'task-1', first);
-    expect(getPendingTaskRunKey('user-1', 'task-1', 2_000)).toBe(
-      '33333333-3333-4333-8333-333333333333',
+    acknowledgeTaskRunKey('task-1', first);
+    expect(getPendingTaskRunKey('task-1', 2_000)).toBe(
+      '22222222-2222-4222-8222-222222222222',
     );
   });
 
@@ -47,14 +47,12 @@ describe('Run Now idempotency key lifecycle', () => {
     vi.spyOn(crypto, 'randomUUID')
       .mockReturnValueOnce('11111111-1111-4111-8111-111111111111')
       .mockReturnValueOnce('22222222-2222-4222-8222-222222222222');
-    expect(getPendingTaskRunKey('user-1', 'task-1', 0)).toContain('11111111');
+    expect(getPendingTaskRunKey('task-1', 0)).toContain('11111111');
     clearTaskRunKeysForTest();
-    expect(
-      getPendingTaskRunKey('user-1', 'task-1', 24 * 60 * 60 * 1000),
-    ).toContain('22222222');
-    const repaired = JSON.parse(
-      values.get('ckqclaw:task-run-idempotency:user-1')!,
+    expect(getPendingTaskRunKey('task-1', 24 * 60 * 60 * 1000)).toContain(
+      '22222222',
     );
+    const repaired = JSON.parse(values.get(STORAGE_KEY)!);
     expect(repaired['task-1']).toEqual({
       key: '22222222-2222-4222-8222-222222222222',
       createdAt: 24 * 60 * 60 * 1000,
@@ -66,15 +64,7 @@ describe('Run Now idempotency key lifecycle', () => {
     ['array', '[]'],
     ['string', '"invalid"'],
   ])('repairs a persisted %s root without throwing', (_label, raw) => {
-    const values = new Map<string, string>([
-      ['ckqclaw:task-run-idempotency:user-1', raw],
-      [
-        'ckqclaw:task-run-idempotency:user-2',
-        JSON.stringify({
-          untouched: { key: 'other-user-key', createdAt: 900 },
-        }),
-      ],
-    ]);
+    const values = new Map<string, string>([[STORAGE_KEY, raw]]);
     (globalThis as any).localStorage = {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
@@ -83,29 +73,21 @@ describe('Run Now idempotency key lifecycle', () => {
       '11111111-1111-4111-8111-111111111111',
     );
 
-    expect(getPendingTaskRunKey('user-1', 'task-1', 1_000)).toBe(
+    expect(getPendingTaskRunKey('task-1', 1_000)).toBe(
       '11111111-1111-4111-8111-111111111111',
     );
-    expect(
-      JSON.parse(values.get('ckqclaw:task-run-idempotency:user-1')!),
-    ).toEqual({
+    expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual({
       'task-1': {
         key: '11111111-1111-4111-8111-111111111111',
         createdAt: 1_000,
       },
     });
-    expect(
-      JSON.parse(values.get('ckqclaw:task-run-idempotency:user-2')!),
-    ).toEqual({
-      untouched: { key: 'other-user-key', createdAt: 900 },
-    });
   });
 
   test('keeps valid entries while removing malformed and expired siblings', () => {
-    const storage = 'ckqclaw:task-run-idempotency:user-1';
     const values = new Map<string, string>([
       [
-        storage,
+        STORAGE_KEY,
         JSON.stringify({
           valid: { key: 'valid-key', createdAt: 900 },
           missingKey: { createdAt: 900 },
@@ -122,17 +104,16 @@ describe('Run Now idempotency key lifecycle', () => {
       setItem: (key: string, value: string) => values.set(key, value),
     };
 
-    expect(getPendingTaskRunKey('user-1', 'valid', 1_000)).toBe('valid-key');
-    expect(JSON.parse(values.get(storage)!)).toEqual({
+    expect(getPendingTaskRunKey('valid', 1_000)).toBe('valid-key');
+    expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual({
       valid: { key: 'valid-key', createdAt: 900 },
     });
   });
 
   test('rejects a timestamp in the future after a local clock correction', () => {
-    const storage = 'ckqclaw:task-run-idempotency:user-1';
     const values = new Map<string, string>([
       [
-        storage,
+        STORAGE_KEY,
         JSON.stringify({
           'task-1': { key: 'future-key', createdAt: 1_001 },
         }),
@@ -146,10 +127,10 @@ describe('Run Now idempotency key lifecycle', () => {
       '22222222-2222-4222-8222-222222222222',
     );
 
-    expect(getPendingTaskRunKey('user-1', 'task-1', 1_000)).toBe(
+    expect(getPendingTaskRunKey('task-1', 1_000)).toBe(
       '22222222-2222-4222-8222-222222222222',
     );
-    expect(JSON.parse(values.get(storage)!)).toEqual({
+    expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual({
       'task-1': {
         key: '22222222-2222-4222-8222-222222222222',
         createdAt: 1_000,

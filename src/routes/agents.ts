@@ -36,7 +36,7 @@ import type {
   SubAgent,
 } from '../types.js';
 import { logger } from '../logger.js';
-import { getChannelType, extractChatId } from '../im-channel.js';
+import { getChannelType } from '../im-channel.js';
 import { ensureAgentDirectories } from '../utils.js';
 import {
   buildSessionMountUpdate,
@@ -84,7 +84,6 @@ function isNativeManagedSession(
 }
 
 async function restoreBindingDefault(
-  user: Pick<AuthUser, 'id'>,
   imJid: string,
   imGroup: RegisteredGroup,
 ): Promise<
@@ -98,7 +97,7 @@ async function restoreBindingDefault(
       reason: string;
     }
 > {
-  const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+  const { chatInfo } = await fetchLiveChatInfo(imJid);
   // Re-read after the await — fetchLiveChatInfo yields the event loop on a
   // live network call, during which the row may have changed.
   // restoreDefaultChannelMount commits whatever `group` it's given, so a
@@ -482,24 +481,23 @@ router.delete('/:jid/sessions/:sessionId', authMiddleware, async (c) => {
 });
 
 // POST /api/groups/:jid/im-groups/sync — actively discover chats from every
-// connected bot owned by the current user. The GET endpoint remains a fast
-// local-cache read so opening the dialog never waits on provider APIs.
+// connected bot. The GET endpoint remains a fast local-cache read so opening
+// the dialog never waits on provider APIs.
 router.post('/:jid/im-groups/sync', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
 
-  const syncUserImGroups = getWebDeps()?.syncUserImGroups;
-  if (!syncUserImGroups) {
+  const syncImGroups = getWebDeps()?.syncImGroups;
+  if (!syncImGroups) {
     return c.json({ error: 'Channel discovery is unavailable' }, 503);
   }
 
   try {
-    const result = await syncUserImGroups(user.id);
+    const result = await syncImGroups();
     return c.json({ success: true, ...result });
   } catch (error) {
-    logger.warn({ error, userId: user.id }, 'Manual IM group sync failed');
+    logger.warn({ error }, 'Manual IM group sync failed');
     return c.json(
       {
         error: '同步失败，已保留本地聊天列表，请检查 Bot 连接后重试',
@@ -512,7 +510,6 @@ router.post('/:jid/im-groups/sync', authMiddleware, async (c) => {
 // GET /api/groups/:jid/im-groups — list locally known IM chats for this user
 router.get('/:jid/im-groups', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
 
   const group = getRegisteredGroup(jid);
   if (!group) {
@@ -624,7 +621,7 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
   // missing. Once persisted, subsequent reads stay cache-only; chat.list sync
   // refreshes names and avatars without an N+1 provider lookup.
   const deps = getWebDeps();
-  if (deps?.getChannelChatInfo || deps?.getFeishuChatInfo) {
+  if (deps?.getChannelChatInfo) {
     const chatInfoPromises = candidates
       .filter(
         (g) =>
@@ -632,12 +629,7 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
           (!allGroups[g.jid].feishu_chat_mode || !allGroups[g.jid].avatar_url),
       )
       .map(async (g) => {
-        const chatId = extractChatId(g.jid);
-        const info = deps.getChannelChatInfo
-          ? await deps.getChannelChatInfo(g.jid)
-          : g.channel_type === 'feishu'
-            ? await deps.getFeishuChatInfo!(user.id, chatId)
-            : null;
+        const info = await deps.getChannelChatInfo!(g.jid);
         if (info) {
           g.avatar = info.avatar;
           g.chat_mode = info.chat_mode;
@@ -765,9 +757,9 @@ router.put(
       ) {
         return c.json({ error: 'Session not found' }, 404);
       }
-      const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+      const { chatInfo } = await fetchLiveChatInfo(imJid);
       // Re-read after the await: fetchLiveChatInfo makes a live network
-      // call (e.g. Feishu getFeishuChatInfo) that yields the event loop,
+      // call (e.g. Feishu getChannelChatInfo) that yields the event loop,
       // during which a concurrent bind request or the message router's
       // owner-learning path can commit a new mount for this exact imJid —
       // or upgrade native_context_type from 'none' to 'thread'. Building
@@ -833,7 +825,7 @@ router.put(
       return c.json({ success: true });
     }
 
-    const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+    const { chatInfo } = await fetchLiveChatInfo(imJid);
     // Re-read after the await — see the analogous comment in the
     // session-bind branch above: fetchLiveChatInfo yields the event loop
     // on a live network call, and a concurrent write to this imJid must
@@ -987,7 +979,7 @@ router.delete(
       if (imGroup.target_agent_id !== sessionId) {
         return c.json({ error: 'IM group is not bound to this session' }, 400);
       }
-      const restored = await restoreBindingDefault(user, imJid, imGroup);
+      const restored = await restoreBindingDefault(imJid, imGroup);
       if (restored.status !== 'resolved') {
         return c.json({ error: restoreDefaultError(restored) }, 409);
       }
@@ -1009,7 +1001,7 @@ router.delete(
     if (!matchesWorkspaceMount(imGroup, targetMainJid, legacyMainJid)) {
       return c.json({ error: 'IM group is not bound to this workspace' }, 400);
     }
-    const restored = await restoreBindingDefault(user, imJid, imGroup);
+    const restored = await restoreBindingDefault(imJid, imGroup);
     if (restored.status !== 'resolved') {
       return c.json({ error: restoreDefaultError(restored) }, 409);
     }
@@ -1052,7 +1044,7 @@ router.put('/:jid/im-binding', authMiddleware, async (c) => {
   if (!hasConsistentChannelAccount(imJid, imGroup)) {
     return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
   }
-  const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
+  const { chatInfo } = await fetchLiveChatInfo(imJid);
   // Re-read after the await — fetchLiveChatInfo yields the event loop on a
   // live network call, and a concurrent write to this imJid must not be
   // silently overwritten by the pre-await snapshot below.
@@ -1212,7 +1204,7 @@ router.delete('/:jid/im-binding/:imJid', authMiddleware, async (c) => {
     return c.json({ error: 'IM group is not bound to this workspace' }, 400);
   }
 
-  const restored = await restoreBindingDefault(user, imJid, imGroup);
+  const restored = await restoreBindingDefault(imJid, imGroup);
   if (restored.status !== 'resolved') {
     return c.json({ error: restoreDefaultError(restored) }, 409);
   }

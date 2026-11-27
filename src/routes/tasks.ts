@@ -38,7 +38,7 @@ import {
   getRunningTaskIds,
   notifyTaskSchedulerChanged,
 } from '../task-scheduler.js';
-import { getChannelType, extractChatId } from '../im-channel.js';
+import { getChannelType } from '../im-channel.js';
 import {
   getScriptTaskHostExecutionError,
   SCRIPT_TASK_HOST_REQUIRED_ERROR,
@@ -88,7 +88,6 @@ function revisionConflict(c: Context, task: ScheduledTask) {
 // --- Routes ---
 
 tasksRoutes.get('/', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const allGroups = getAllRegisteredGroups();
   const includeDeleted = c.req.query('include_deleted') === '1';
   const taskDefinitions = includeDeleted
@@ -118,15 +117,14 @@ tasksRoutes.get('/', authMiddleware, async (c) => {
   // Only enrich JIDs actually referenced by visible tasks to avoid N+1 calls
   // against Feishu Open API when the user has many registered groups.
   const deps = getWebDeps();
-  if (deps?.getFeishuChatInfo) {
+  if (deps?.getChannelChatInfo) {
     const referencedJids = new Set(tasks.map((t) => t.chat_jid));
     const feishuJids = Object.keys(groupNames).filter(
       (jid) => referencedJids.has(jid) && getChannelType(jid) === 'feishu',
     );
     const enrichPromises = feishuJids.map(async (jid) => {
       try {
-        const chatId = extractChatId(jid);
-        const info = await deps.getFeishuChatInfo!(authUser.id, chatId);
+        const info = await deps.getChannelChatInfo!(jid);
         if (info?.name) groupNames[jid] = info.name;
       } catch (err) {
         logger.debug({ jid, err }, 'feishu chat name enrichment failed');

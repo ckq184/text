@@ -5,9 +5,12 @@ type LockState = {
 
 const capabilityLocks = new Map<string, LockState>();
 
-export function userCapabilityLockKey(userId: string): string {
-  return `user:${userId}`;
-}
+/**
+ * Single-account installs have one account-scoped capability store; the lock
+ * no longer needs a per-user segment. Kept distinct from the system-scope lock
+ * so account-only and system-only operations can still proceed in parallel.
+ */
+export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account';
 
 export const SYSTEM_CAPABILITY_LOCK_KEY = 'system';
 

@@ -26,62 +26,8 @@ afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('IM sibling routing tenant boundary', () => {
-  test('never borrows a same-folder connector owned by another user', async () => {
-    const now = new Date().toISOString();
-    for (const id of ['owner-a', 'owner-b']) {
-      db.createUser({
-        id,
-        username: id,
-        password_hash: 'test',
-        display_name: id,
-        role: 'admin',
-        status: 'active',
-        created_at: now,
-        updated_at: now,
-      });
-    }
-    db.setRegisteredGroup('qq:target', {
-      name: 'Target',
-      folder: 'colliding-folder',
-      added_at: now,
-      created_by: 'owner-a',
-    });
-    db.setRegisteredGroup('qq:sibling', {
-      name: 'Sibling',
-      folder: 'colliding-folder',
-      added_at: now,
-      created_by: 'owner-b',
-    });
-
-    const foreignChannel: IMChannel = {
-      channelType: 'qq',
-      connect: async () => true,
-      disconnect: async () => undefined,
-      sendMessage: async () => undefined,
-      setTyping: async () => undefined,
-      isConnected: () => true,
-    };
-    const manager = new IMConnectionManager();
-    const internals = manager as unknown as {
-      connections: Map<
-        string,
-        { channels: Map<string, IMChannel>; connectedAt: Date }
-      >;
-      findChannelForJid: (
-        jid: string,
-        channelType: string,
-      ) => IMChannel | undefined;
-    };
-    internals.connections.set('owner-b', {
-      channels: new Map([['qq', foreignChannel]]),
-      connectedAt: new Date(),
-    });
-
-    expect(internals.findChannelForJid('qq:target', 'qq')).toBeUndefined();
-  });
-
-  test('live connectors reject inbound and outbound traffic after account or user disable', async () => {
+describe('IM channel-account routing boundary', () => {
+  test('live connectors reject inbound and outbound traffic while the account is disabled', async () => {
     const now = new Date().toISOString();
     db.createUser({
       id: 'inbound-owner',
@@ -122,7 +68,6 @@ describe('IM sibling routing tenant boundary', () => {
     const onCommand = vi.fn(async () => 'ok');
     const manager = new IMConnectionManager();
     await manager.connectChannel(
-      'inbound-owner',
       'qq',
       channel,
       {
@@ -167,22 +112,16 @@ describe('IM sibling routing tenant boundary', () => {
     db.updateChannelAccount('inbound-account', {
       enabled: true,
     });
-    db.updateUserFields('inbound-owner', { status: 'disabled' });
-    expect(opts.isChatAuthorized!('qq:chat')).toBe(false);
-    await expect(
-      manager.sendMessage(
-        'qq:chat#account:inbound-account',
-        'still must not send',
-      ),
-    ).rejects.toThrow('No IM channel available');
-    expect(manager.getConnectedChannelTypes('inbound-owner')).toEqual([]);
-    expect(
-      manager.isChannelAccountConnected(
-        'inbound-owner',
-        'qq',
-        'inbound-account',
-      ),
-    ).toBe(false);
+    expect(opts.isChatAuthorized!('qq:chat')).toBe(true);
+    await manager.sendMessage(
+      'qq:chat#account:inbound-account',
+      'enabled account can send',
+    );
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(manager.getConnectedChannelTypes()).toEqual(['qq']);
+    expect(manager.isChannelAccountConnected('qq', 'inbound-account')).toBe(
+      true,
+    );
 
     await manager.disconnectAll();
   });
@@ -236,7 +175,6 @@ describe('IM sibling routing tenant boundary', () => {
     };
     const manager = new IMConnectionManager();
     await manager.connectChannel(
-      'multi-bot-owner',
       'qq',
       channelB,
       { onReady: vi.fn(), onNewChat: vi.fn() },

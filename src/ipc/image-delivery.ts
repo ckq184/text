@@ -171,7 +171,6 @@ export async function processIpcSendImage(
             [data.chatJid, imgImRoute].filter(Boolean) as string[],
           );
           broadcastToOwnerIMChannels(
-            sourceGroupEntry.created_by,
             broadcastFolder,
             alreadySent,
             (jid) => taskImageTargetJids.push(jid),

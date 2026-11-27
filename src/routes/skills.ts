@@ -12,7 +12,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { DATA_DIR } from '../config.js';
 import { listAgentProfiles } from '../db.js';
 import {
-  userCapabilityLockKey,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import {
@@ -591,7 +591,7 @@ async function withUserSkillMutationLock<T>(
   userId: string,
   fn: () => Promise<T> | T,
 ): Promise<T> {
-  return withCapabilityScopeLocks([userCapabilityLockKey(userId)], () =>
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
     withPrivateUserSkillMutationLock(userId, fn),
   );
 }

@@ -136,7 +136,7 @@ export function resolveTaskRoutingDecision(
 }
 
 export interface BroadcastToOwnerIMChannelsDeps {
-  getConnectedChannelTypes: (userId: string) => string[];
+  getConnectedChannelTypes: () => string[];
   /** Every registered chat, across workspaces. */
   getGroups: () => Array<{
     jid: string;
@@ -225,7 +225,6 @@ export function resolveBroadcastFolder(
  * so IM bindings on unrelated workspaces are ignored.
  */
 export function broadcastToOwnerIMChannels(
-  userId: string,
   sourceFolder: string,
   alreadySentJids: Set<string>,
   sendFn: (jid: string) => void,
@@ -237,7 +236,7 @@ export function broadcastToOwnerIMChannels(
     const ct = deps.getChannelType(jid);
     if (ct) sentChannelTypes.add(ct);
   }
-  const connectedTypes = deps.getConnectedChannelTypes(userId);
+  const connectedTypes = deps.getConnectedChannelTypes();
   const groups = deps.getGroups();
   for (const channelType of connectedTypes) {
     if (sentChannelTypes.has(channelType)) continue;

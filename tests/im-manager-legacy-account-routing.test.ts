@@ -93,14 +93,12 @@ test('switching the UI default never reroutes an unscoped legacy JID', async () 
   const manager = new IMConnectionManager();
   const opts = { onReady() {}, onNewChat() {} };
   await manager.connectChannel(
-    'legacy-user',
     'qq',
     connectedTelegram(legacySent),
     opts,
     legacy.id,
   );
   await manager.connectChannel(
-    'legacy-user',
     'qq',
     connectedTelegram(replacementSent),
     opts,

@@ -88,19 +88,17 @@ function register(jid: string, accountId: string, name: string) {
 
 describe('account-scoped channel pairing', () => {
   test('codes are independent between accounts, rotate per account, and are single-use', () => {
-    const first = pairing.generatePairingCode('pair-owner', 'bot-a');
-    const second = pairing.generatePairingCode('pair-owner', 'bot-b');
+    const first = pairing.generatePairingCode('bot-a');
+    const second = pairing.generatePairingCode('bot-b');
     expect(first.code).not.toBe(second.code);
 
-    const replacement = pairing.generatePairingCode('pair-owner', 'bot-a');
+    const replacement = pairing.generatePairingCode('bot-a');
     expect(pairing.verifyPairingCode(first.code)).toBeNull();
     expect(pairing.verifyPairingCode(second.code)).toEqual({
-      userId: 'pair-owner',
       accountId: 'bot-b',
     });
     expect(pairing.verifyPairingCode(second.code)).toBeNull();
     expect(pairing.verifyPairingCode(replacement.code.toLowerCase())).toEqual({
-      userId: 'pair-owner',
       accountId: 'bot-a',
     });
     expect(pairing.verifyPairingCode(replacement.code)).toBeNull();
@@ -125,11 +123,9 @@ describe('account-scoped channel pairing', () => {
       const firstCode = ((await firstResponse.json()) as any).code;
       const secondCode = ((await secondResponse.json()) as any).code;
       expect(pairing.verifyPairingCode(firstCode)).toEqual({
-        userId: 'pair-owner',
         accountId: first.id,
       });
       expect(pairing.verifyPairingCode(secondCode)).toEqual({
-        userId: 'pair-owner',
         accountId: second.id,
       });
     },

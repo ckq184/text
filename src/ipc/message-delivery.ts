@@ -385,7 +385,6 @@ export async function processIpcSendMessage(
             ) as string[],
           );
           broadcastToOwnerIMChannels(
-            sourceGroupEntry.created_by,
             broadcastFolder,
             alreadySent,
             (jid) => {

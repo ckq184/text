@@ -16,7 +16,7 @@ describe('WeChat first-class account runtime contract', () => {
     const branch = indexSource.slice(start, end);
 
     expect(branch).toMatch(
-      /isChatAuthorized:\s*buildIsChatAuthorized\(\s*account\.owner_user_id,\s*account\.id,\s*account\.is_legacy_default,?\s*\)/,
+      /isChatAuthorized:\s*buildIsChatAuthorized\(\s*account\.id,\s*account\.is_legacy_default,?\s*\)/,
     );
     expect(branch).toContain('onPairAttempt: buildOnPairAttempt(');
     expect(branch).toContain('workspace.jid');

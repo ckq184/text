@@ -89,7 +89,6 @@ export interface IpcSendFileInput {
     outbox?: IpcChannelOutboxDeliveryRef,
   ) => Promise<boolean>;
   broadcastToOwnerIMChannels: (
-    userId: string,
     sourceFolder: string,
     alreadySentJids: Set<string>,
     sendFn: (jid: string) => void,
@@ -321,7 +320,6 @@ export async function processIpcSendFile(
           // workspace with no connected channel.
           if (sourceGroupEntry?.created_by) {
             broadcastToOwnerIMChannels(
-              sourceGroupEntry.created_by,
               broadcastFolder,
               new Set<string>(),
               (jid) => {

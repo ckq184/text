@@ -46,11 +46,11 @@ function addClient(sessionId: string, userId: string) {
 }
 
 describe('account-scoped channel status WebSocket event', () => {
-  test('generic reconnect state includes the account and stays user-isolated', () => {
-    const owner = addClient('session-owner', 'ws-owner');
-    const other = addClient('session-other', 'ws-other');
+  test('generic reconnect state reaches every logged-in session without a userId', () => {
+    const first = addClient('session-first', 'ws-first');
+    const second = addClient('session-second', 'ws-second');
 
-    broadcastChannelAccountStatus('ws-owner', 'wechat-account-a', {
+    broadcastChannelAccountStatus('wechat-account-a', {
       transportStatus: 'reconnecting',
       lastError: '连接微信服务超时，CKQClaw 正在自动重试',
       errorCode: 'connect_timeout',
@@ -58,27 +58,28 @@ describe('account-scoped channel status WebSocket event', () => {
       nextRetryMs: 6000,
     });
 
-    expect(JSON.parse(owner.send.mock.calls[0][0])).toMatchObject({
+    const payload = JSON.parse(first.send.mock.calls[0][0]);
+    expect(payload).toMatchObject({
       type: 'channel_account_status',
-      userId: 'ws-owner',
       accountId: 'wechat-account-a',
       transportStatus: 'reconnecting',
       errorCode: 'connect_timeout',
       consecutiveFailures: 2,
       nextRetryMs: 6000,
     });
-    expect(other.send).not.toHaveBeenCalled();
+    expect(payload).not.toHaveProperty('userId');
+    expect(second.send).toHaveBeenCalledTimes(1);
   });
 
-  test('two account events remain distinguishable on one user connection', () => {
-    const owner = addClient('session-owner', 'ws-owner');
-    broadcastChannelAccountStatus('ws-owner', 'wechat-account-a', {
+  test('two account events remain distinguishable on one connection', () => {
+    const first = addClient('session-first', 'ws-first');
+    broadcastChannelAccountStatus('wechat-account-a', {
       transportStatus: 'connecting',
     });
-    broadcastChannelAccountStatus('ws-owner', 'wechat-account-b', {
+    broadcastChannelAccountStatus('wechat-account-b', {
       transportStatus: 'connected',
     });
-    const messages = owner.send.mock.calls.map(([raw]) => JSON.parse(raw));
+    const messages = first.send.mock.calls.map(([raw]) => JSON.parse(raw));
     expect(messages.map((message) => message.accountId)).toEqual([
       'wechat-account-a',
       'wechat-account-b',

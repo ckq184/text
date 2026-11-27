@@ -1,18 +1,14 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { useAuthStore } from '../stores/auth';
 
 type DisplayMode = 'chat' | 'compact';
 
 const DEFAULT_MODE: DisplayMode = 'chat';
+const STORAGE_KEY = 'ckqclaw-display-mode';
 const listeners = new Set<() => void>();
 
-function getStorageKey(userId: string | null | undefined): string {
-  return `ckqclaw-display-mode:${userId || 'guest'}`;
-}
-
-function readMode(storageKey: string): DisplayMode {
+function readMode(): DisplayMode {
   if (typeof window === 'undefined') return DEFAULT_MODE;
-  const stored = window.localStorage.getItem(storageKey);
+  const stored = window.localStorage.getItem(STORAGE_KEY);
   return stored === 'compact' ? 'compact' : DEFAULT_MODE;
 }
 
@@ -22,18 +18,13 @@ function subscribe(cb: () => void) {
 }
 
 export function useDisplayMode() {
-  const userId = useAuthStore((s) => s.user?.id ?? null);
-  const storageKey = getStorageKey(userId);
-  const getSnapshot = useCallback(() => readMode(storageKey), [storageKey]);
-  const setMode = useCallback(
-    (mode: DisplayMode) => {
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem(storageKey, mode);
-      }
-      listeners.forEach((cb) => cb());
-    },
-    [storageKey],
-  );
+  const getSnapshot = useCallback(() => readMode(), []);
+  const setMode = useCallback((mode: DisplayMode) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(STORAGE_KEY, mode);
+    }
+    listeners.forEach((cb) => cb());
+  }, []);
   const mode = useSyncExternalStore(subscribe, getSnapshot, () => DEFAULT_MODE);
   const toggle = useCallback(() => {
     setMode(mode === 'chat' ? 'compact' : 'chat');
