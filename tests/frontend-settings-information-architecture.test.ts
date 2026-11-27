@@ -54,6 +54,8 @@ describe('settings information architecture', () => {
     expect(app).not.toContain('requireAdmin');
     // THESIS-23：旧地址重定向已删除，未知路径由 `*` 兜底到 /chat。
     expect(app).not.toMatch(/path="\/(groups|skills|mcp-servers)"/);
+    expect(app).toContain('path="*"');
+    expect(app).toContain('element={<Navigate to="/chat" replace />}');
     expect(settings).not.toContain('LEGACY_TAB_ROUTES');
     expect(settings).not.toContain("'automation'");
     expect(settings).not.toMatch(
@@ -138,7 +140,7 @@ describe('settings information architecture', () => {
     expect(system).not.toContain('普通成员仍固定使用');
     // THESIS-21：单账号下设置页不再按角色回退或隐藏系统配置 tab。
     expect(page).not.toMatch(/isAdmin|canAccessSystemSettings|SYSTEM_TABS/);
-    expect(page).toContain('VALID_TABS.includes(raw)');
+    expect(page).toContain('VALID_TABS.includes(rawTab)');
     expect(page).toContain("return 'claude';");
   });
 

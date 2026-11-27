@@ -38,11 +38,18 @@ vi.mock('../src/web.js', () => ({
 const groupRoutes = (await import('../src/routes/groups.js')).default;
 
 // THESIS-23：ISSUE-07 留下的 410 占位路由已删除。路径不再注册，
-// 由 Hono 返回默认 404；仍不触达数据库，也不返回假成功。
+// 由 Hono 返回默认 404；仍不触达数据库，也不返回假成功或旧占位说明。
+async function expectBare404(response: Response) {
+  expect(response.status).toBe(404);
+  expect(await response.text()).not.toMatch(
+    /never persisted|MCP configuration|410/i,
+  );
+}
+
 describe('retired workspace MCP routes return 404', () => {
   test('GET /api/groups/:jid/mcp is not registered', async () => {
     const response = await groupRoutes.request('/web:some-group/mcp');
-    expect(response.status).toBe(404);
+    await expectBare404(response);
   });
 
   test('PUT /api/groups/:jid/mcp is not registered', async () => {
@@ -51,17 +58,17 @@ describe('retired workspace MCP routes return 404', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ mcp_mode: 'custom', selected_mcps: ['x'] }),
     });
-    expect(response.status).toBe(404);
+    await expectBare404(response);
   });
 
   test('404 is returned for any jid, including ones that do not exist (no DB probe)', async () => {
     const get = await groupRoutes.request('/web:does-not-exist/mcp');
-    expect(get.status).toBe(404);
+    await expectBare404(get);
     const put = await groupRoutes.request('/web:does-not-exist/mcp', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ mcp_mode: 'inherit' }),
     });
-    expect(put.status).toBe(404);
+    await expectBare404(put);
   });
 });

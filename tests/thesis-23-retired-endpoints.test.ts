@@ -39,13 +39,20 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+async function expectBare404(response: Response) {
+  expect(response.status).toBe(404);
+  expect(await response.text()).not.toMatch(
+    /legacy_memory_api_retired|switch-provider|工作区不能单独切换模型|410/,
+  );
+}
+
 describe('retired placeholder routes are not registered', () => {
   test.each(['/sources', '/search', '/file', '/global'])(
     'legacy memory route %s returns 404',
     async (legacyPath) => {
       for (const method of ['GET', 'POST']) {
         const response = await memoryRoutes.request(legacyPath, { method });
-        expect(response.status).toBe(404);
+        await expectBare404(response);
       }
     },
   );
@@ -55,6 +62,6 @@ describe('retired placeholder routes are not registered', () => {
       '/status/groups/some-workspace/switch-provider',
       { method: 'POST' },
     );
-    expect(response.status).toBe(404);
+    await expectBare404(response);
   });
 });

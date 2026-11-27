@@ -264,7 +264,7 @@ const DEFAULT_BALANCING_CONFIG: BalancingConfig = {
   recoveryIntervalMs: 300_000,
 };
 
-/** V5 磁盘格式 — 每个供应商的 secrets 独立加密 */
+/** V5 文件中的 provider 结构（字段命名沿用自 V4） */
 interface StoredProviderV4 {
   id: string;
   name: string;
@@ -416,17 +416,6 @@ function normalizeProfileName(input: unknown): string {
   }
   if (value.length > 64) {
     throw new Error('Field too long: name');
-  }
-  return value;
-}
-
-function normalizeProfileId(input: unknown): string {
-  if (typeof input !== 'string') {
-    throw new Error('Invalid field: id');
-  }
-  const value = input.trim();
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(value)) {
-    throw new Error('Invalid field: id');
   }
   return value;
 }

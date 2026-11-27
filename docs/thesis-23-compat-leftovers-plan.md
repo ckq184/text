@@ -3,7 +3,7 @@
 > 来源：[THESIS-23](issues4/THESIS-23-compat-leftovers.md)、[personal-slim 方案 §5](issues4/task-personal-slim-plan.md) 与台账 P3。方案定范围与裁决，本文件定怎么落地。
 > 依赖：THESIS-20、22 已完成并合入 main（`efcf4ba`）。并行：THESIS-34（⚠️，矩阵第 23 行；共享 `CLAUDE.md`、`docs/ACL-MATRIX.md` 的不同小节，后合入方 rebase）。
 > 基线：`efcf4ba`（main，开工前 HEAD，回滚点）。基线测试实测：372 文件，3059 通过 / 23 跳过（3082）。
-> 版本：v1（2026-11-27）。用户决策：D-K1 已拍板 ①；D-K2 已定 ①（v1.1，2026-11-25）。
+> 版本：v1.1（2026-11-27；v1 立项，规格审查 M2 后升版）。用户决策：D-K1 已拍板 ①；D-K2 已定 ①（v1.1，2026-11-25）。
 
 ## 1. 目标与完成条件
 
@@ -140,4 +140,9 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
 
 ## 9. 偏差记录
 
-（交付时填写）
+- **v1.1（2026-11-27，规格审查 M2）**：实现期全量回归发现两处旧行为断言——`tests/routes-workspace-memory.test.ts`（410）与 `tests/thesis-18-dead-code-sweep.test.ts`（保留孤儿 helper）。两者属 issue 预计的 `tests/**` 范围，但立项 allow 未预列；已补入 allow、改写断言，并在 §2.2/§4 登记。按审查意见在此升版，待用户交付验收时追认。
+- **设置键口径**：退役设置键选 Zod 400（与同文件 billing 未知字段一致），不静默忽略。
+- **计数更正**：实现提交信息写"8 条占位路由"，基线实为 7 条（groups MCP 2 + memory 4 + monitor 1）；交付记录以此为准。
+- **规格审查处置**：M1 的 `docs/workspace-memory-v2.md` 410 残留已改 404；m1 孤儿 `normalizeProfileId` 已删；m2 补 404 响应体断言；m4 `rawTab` 别名已收；m5 `StoredProviderV4` 注释改为"V5 文件中的 provider 结构（字段命名沿用自 V4）"；m3 计数在本节更正。
+- **测试补充**：pre-V5 增加 version 2；前端 IA 增加 `path="*"` 兜底断言。
+- **文档债**：历史 plan `docs/docs-drift-and-regression-contracts-plan.md` 仍描述旧环境变量别名与未签名 cookie，不属现行契约，不在本包改动（m6）。

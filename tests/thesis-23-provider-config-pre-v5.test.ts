@@ -61,6 +61,15 @@ const PRE_V5_CASES: Array<[string, unknown]> = [
     },
   ],
   [
+    'version 2',
+    {
+      version: 2,
+      anthropicBaseUrl: 'https://legacy.example.test',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      secrets: { iv: 'x', tag: 'y', data: 'z' },
+    },
+  ],
+  [
     'unversioned legacy shape',
     {
       anthropicBaseUrl: 'https://legacy.example.test',

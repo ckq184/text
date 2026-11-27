@@ -39,12 +39,10 @@ export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [navOpen, setNavOpen] = useState(false);
 
-  const rawTabValue = searchParams.get('tab');
-  const rawTab = rawTabValue as SettingsTab | null;
+  const rawTab = searchParams.get('tab') as SettingsTab | null;
 
   const activeTab = useMemo((): SettingsTab => {
-    const raw = rawTab;
-    if (raw && VALID_TABS.includes(raw)) return raw;
+    if (rawTab && VALID_TABS.includes(rawTab)) return rawTab;
     return 'claude';
   }, [rawTab]);
 
