@@ -471,10 +471,8 @@ describe('sweepTaskRunContinuations state machine', () => {
     const parent = runToSuccess(task, {
       continuation: { reason: 'once chain', nextStep: 'wait' },
     });
-    // The scheduler's post-run bookkeeping (updateTaskAfterRun with a null
-    // next_run) flips a once task to 'completed' the moment its run ends —
-    // strictly before the sweep settles the continuation request.
-    db.updateTaskAfterRun(task.id, null, 'done');
+    // completeTaskRun's post-run bookkeeping flips a once task to 'completed'
+    // when next_run is null — strictly before the sweep settles the request.
     expect(db.getTaskById(task.id)!.status).toBe('completed');
 
     sweepTaskRunContinuations(deps);
@@ -502,7 +500,6 @@ describe('sweepTaskRunContinuations state machine', () => {
       status: 'success',
       result: 'round 1',
     });
-    db.updateTaskAfterRun(task.id, null, 'done');
     sweepTaskRunContinuations(deps);
     expect(db.getTaskById(task.id)!.status).toBe('completed');
     expect(db.getTaskRunsForTask(task.id)).toHaveLength(2);
@@ -520,7 +517,6 @@ describe('sweepTaskRunContinuations state machine', () => {
       continuation: { reason: 'once not done 0', nextStep: 'go 1' },
     });
     for (let index = 1; index <= 3; index++) {
-      db.updateTaskAfterRun(task.id, null, 'done');
       expect(db.getTaskById(task.id)!.status).toBe('completed');
       sweepTaskRunContinuations(deps);
       const parentRow = db.getTaskRunById(parent.id)!;
@@ -547,7 +543,6 @@ describe('sweepTaskRunContinuations state machine', () => {
       });
       parent = db.getTaskRunById(child.id)!;
     }
-    db.updateTaskAfterRun(task.id, null, 'done');
     sweepTaskRunContinuations(deps);
     const escalated = db.getTaskRunById(parent.id)!;
     expect(escalated.status).toBe('needs_human');

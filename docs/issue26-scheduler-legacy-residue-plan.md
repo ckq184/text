@@ -1,6 +1,6 @@
 # ISSUE-26 调度器旧收尾残留 实施计划
 
-> 来源：[ISSUE-26](../issues/ISSUE-26-scheduler-legacy-finalize-and-manual-reservation.md)。
+> 来源：[ISSUE-26](issues/ISSUE-26-scheduler-legacy-finalize-and-manual-reservation.md)。
 > 依赖：ISSUE-25 已合入（`durableRun` 改必填）。
 > 基线：`c8509ce`（main tip，开工前 HEAD，回滚点）。基线实测：`npm run verify` 6/6 全绿（378 文件，3166 通过 / 23 跳过，39.4s）。
 > 分支 / 工作树：`claude/issue-26-scheduler-residue` / `.claude/worktrees/issue-26`。

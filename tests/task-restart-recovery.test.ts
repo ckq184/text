@@ -20,8 +20,7 @@ vi.mock(import('../src/config.js'), async (importOriginal) => {
   };
 });
 
-const { initDatabase, createTask, getTaskById, updateTaskAfterRun } =
-  await import('../src/db.js');
+const { initDatabase, createTask, getTaskById } = await import('../src/db.js');
 
 const { shouldSkipBackfill, validateCronMinimumInterval } =
   await import('../src/task-scheduler.js');
@@ -72,18 +71,6 @@ describe('task restart recovery — db helpers', () => {
     for (const value of ['* * * * *', '0 * * * * *', '*/60 * * * * *']) {
       expect(() => validateCronMinimumInterval(value)).not.toThrow();
     }
-  });
-
-  test('updateTaskAfterRun sets last_run and last_result', () => {
-    const id = makeTask();
-    updateTaskAfterRun(
-      id,
-      new Date(Date.now() + 60_000).toISOString(),
-      'ran ok',
-    );
-    const after = getTaskById(id)!;
-    expect(after.last_run).toBeTruthy();
-    expect(after.last_result).toBe('ran ok');
   });
 });
 
