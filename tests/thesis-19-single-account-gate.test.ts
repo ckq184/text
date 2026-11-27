@@ -54,6 +54,16 @@ const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
 
+/** THESIS-33 后 db 层由 src/db.ts + src/db/*.ts 组成；负向断言扫描整个层。 */
+const dbLayerSources = () =>
+  [
+    read('src/db.ts'),
+    ...fs
+      .readdirSync(path.join(root, 'src/db'))
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => read(`src/db/${name}`)),
+  ].join('\n');
+
 const existingId = 'thesis19-existing-user';
 const existingUsername = 'thesis19user';
 const originalLoginPhrase = 'thesis19-old-pass';
@@ -247,7 +257,7 @@ describe('multi-user dead code is removed from src', () => {
   });
 
   test('db.ts drops the zero-caller user accessors', () => {
-    const source = read('src/db.ts');
+    const source = dbLayerSources();
     for (const symbol of [
       'getActiveAdminCount',
       'updateUserFieldsAndForceRuntimesToHost',

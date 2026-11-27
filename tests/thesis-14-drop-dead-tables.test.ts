@@ -22,6 +22,16 @@ const read = (relativePath: string) =>
 const exists = (relativePath: string) =>
   fs.existsSync(path.join(repoRoot, relativePath));
 
+/** THESIS-33 后 db 层由 src/db.ts + src/db/*.ts 组成；负向断言扫描整个层。 */
+const dbLayerSources = () =>
+  [
+    read('src/db.ts'),
+    ...fs
+      .readdirSync(path.join(repoRoot, 'src/db'))
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => read(`src/db/${name}`)),
+  ].join('\n');
+
 const DEAD_TABLES = [
   'usage_records',
   'usage_events',
@@ -70,7 +80,7 @@ const DELETED_EXPORTS = [
 
 describe('THESIS-14: five dead tables are removed', () => {
   test('src/db.ts no longer names the five tables or the deleted exports', () => {
-    const source = read('src/db.ts');
+    const source = dbLayerSources();
     for (const table of DEAD_TABLES) {
       expect(source, table).not.toContain(table);
     }
@@ -80,7 +90,9 @@ describe('THESIS-14: five dead tables are removed', () => {
     // The usage insert prepared statement belongs to the deleted batch writer.
     expect(source).not.toContain('insertUsageInsert');
     // The message-level write used by THESIS-07 must survive.
-    expect(source).toContain('export function updateLatestMessageTokenUsage');
+    expect(read('src/db/chats.ts')).toContain(
+      'export function updateLatestMessageTokenUsage',
+    );
   });
 
   test('schema modules no longer create, ensure or assert the five tables', () => {

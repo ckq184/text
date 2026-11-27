@@ -26,6 +26,16 @@ const read = (relative: string) =>
 
 const PRODUCTION_DIRS = ['src', 'container/agent-runner/src', 'scripts'];
 
+/** THESIS-33 后 db 层由 src/db.ts + src/db/*.ts 组成；负向断言扫描整个层。 */
+const dbLayerSources = () =>
+  [
+    read('src/db.ts'),
+    ...fs
+      .readdirSync(path.join(root, 'src/db'))
+      .filter((name) => name.endsWith('.ts'))
+      .map((name) => read(`src/db/${name}`)),
+  ].join('\n');
+
 function listSourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(path.join(root, dir), {
@@ -80,7 +90,7 @@ describe('THESIS-18 S4: generateInviteCode', () => {
 
 describe('THESIS-18 S5: db.ts 空分节注释', () => {
   test('四个空分节注释删除，相邻代码守卫保留', () => {
-    const source = read('src/db.ts');
+    const source = dbLayerSources();
     for (const title of [
       'User Subscriptions',
       'User Balances',
@@ -90,8 +100,8 @@ describe('THESIS-18 S5: db.ts 空分节注释', () => {
       expect(source, title).not.toContain(`// --- ${title} ---`);
     }
     // 非目标：只删注释；schema 版本由 tests/db-upgrade-safety.test.ts 的版本钉锁定。
-    expect(source).toContain('export function deleteMessage(');
-    expect(source).toContain('export function closeDatabase(');
+    expect(read('src/db/chats.ts')).toContain('export function deleteMessage(');
+    expect(read('src/db.ts')).toContain('export function closeDatabase(');
   });
 });
 

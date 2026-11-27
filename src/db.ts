@@ -1,19 +1,18 @@
 /**
  * SQLite 数据层（better-sqlite3，库文件 data/db/messages.db）。
  *
- * 结构导览（按行序）：
+ * 结构导览：
  * - `CURRENT_SCHEMA_VERSION`（schema 演进的唯一真相源，迁移测试直接引用）
- * - prepared-statement 缓存（stmts / getNewMessagesStmt，initDatabase 后惰性建）
  * - schema 辅助：hasColumn / ensureColumn / assertSchema / tableExists、
  *   外键孤儿上报（reportKnownForeignKeyOrphans）、迁移前备份门禁
  *   （createPreMigrationBackup / enforcePreMigrationBackup）
  * - `initDatabase()`：打开库 → PRAGMA（busy_timeout / WAL / synchronous=NORMAL /
  *   foreign_keys 含孤儿修复）→ 全量 CREATE TABLE IF NOT EXISTS →
  *   逐版本迁移至 head → 回写 schema_version
- * - 其余为 CRUD 分区（沿用既有 `// --- XXX ---` 与 `// ===== XXX =====`
- *   分节横幅）：chats/messages、追问队列、router state、sessions、
- *   registered groups、auth、子代理等；定时任务域访问器在
- *   `src/db/tasks.ts`，本文件只做再导出（`Task domain` 区块）。
+ * - 领域访问器在 `src/db/` 下按领域分模块（chats / sessions / agent-profiles /
+ *   workspaces / channel-accounts / registered-groups / workspace-lifecycle /
+ *   web-accessors / users / sub-agents / tasks），本文件只负责连接与启动，
+ *   并把它们的公开符号再导出（`Domain re-exports` 区块）。
  *
  * 迁移纪律（宪法第 2 条）：
  * - 原地升级、向后兼容；改列结构用「建 `_new` 表 → 携带数据 INSERT →
@@ -63,6 +62,15 @@ import {
   WorkspaceAgentProfileBinding,
 } from './types.js';
 import { bindTasksDatabase } from './db/tasks.js';
+import { bindDatabase } from './db/connection.js';
+import {
+  ensureChatExists,
+  normalizeMessageRow,
+  parseChannelTurnContext,
+  resetChatStatementCaches,
+  storeMessageDirect,
+} from './db/chats.js';
+import { getAgent } from './db/sub-agents.js';
 import { toUtf8String } from './db/shared.js';
 import { channelConversationJid } from './channel-address.js';
 import { getChannelFromJid } from './channel-prefixes.js';
@@ -118,66 +126,27 @@ export function isDatabaseInitialized(): boolean {
   return Boolean(db?.open);
 }
 
-// Prepared statement cache — lazy-initialized on first use after initDatabase()
+// Prepared statement cache — lazy-initialized on first use after initDatabase().
+// 聊天/消息域语句缓存在 ./db/chats.ts（THESIS-33）；这里只剩用户会话语句。
 let _stmts: {
-  storeMessageSelect: any;
-  storeMessageInsert: any;
-  updateTokenUsageById: any;
-  updateTokenUsageLatest: any;
   getSessionWithUser: any;
   deleteSession: any;
   updateSessionLastActive: any;
-  getMessagesSince: any;
   getExpiredSessionIds: any;
 } | null = null;
-
-const _newMsgStmtCache = new Map<number, any>();
 
 function stmts() {
   if (!_stmts) {
     _stmts = {
-      storeMessageSelect: db.prepare(
-        `SELECT id FROM messages
-         WHERE chat_jid = ? AND turn_id = ?
-           AND source_kind IN ('sdk_final','truncation_continue','scheduled_task_result')
-         ORDER BY timestamp DESC LIMIT 1`,
-      ),
-      storeMessageInsert: db.prepare(
-        `INSERT OR REPLACE INTO messages (
-          id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me,
-          attachments, token_usage, channel_context, turn_id, session_id, source_kind, finalization_reason, task_id,
-          delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ),
       getSessionWithUser: db.prepare(
         `SELECT s.*, u.username, u.role, u.status, u.display_name, u.must_change_password
          FROM user_sessions s
          JOIN users u ON s.user_id = u.id
          WHERE s.id = ?`,
       ),
-      updateTokenUsageById: db.prepare(
-        `UPDATE messages SET token_usage = ? WHERE id = ? AND chat_jid = ?`,
-      ),
-      updateTokenUsageLatest: db.prepare(
-        `UPDATE messages SET token_usage = ?
-         WHERE rowid = (
-           SELECT rowid FROM messages
-           WHERE chat_jid = ? AND is_from_me = 1 AND token_usage IS NULL
-             AND COALESCE(source_kind, 'legacy') != 'sdk_send_message'
-           ORDER BY timestamp DESC LIMIT 1
-         )`,
-      ),
       deleteSession: db.prepare('DELETE FROM user_sessions WHERE id = ?'),
       updateSessionLastActive: db.prepare(
         'UPDATE user_sessions SET last_active_at = ? WHERE id = ?',
-      ),
-      getMessagesSince: db.prepare(
-        `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, attachments, channel_context, source_kind, task_id,
-                delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
-         FROM messages
-         WHERE chat_jid = ? AND (timestamp > ? OR (timestamp = ? AND id > ?)) AND is_from_me = 0
-           AND COALESCE(delivery_status, '') NOT IN ('queued', 'promoting', 'cancelled')
-         ORDER BY timestamp ASC, id ASC`,
       ),
       getExpiredSessionIds: db.prepare(
         'SELECT id FROM user_sessions WHERE expires_at < ?',
@@ -185,54 +154,6 @@ function stmts() {
     };
   }
   return _stmts;
-}
-
-function getNewMessagesStmt(jidCount: number): any {
-  let s = _newMsgStmtCache.get(jidCount);
-  if (!s) {
-    const placeholders = Array(jidCount).fill('?').join(',');
-    s = db.prepare(
-      `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, attachments, channel_context, source_kind, task_id,
-              delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
-       FROM messages
-       WHERE (timestamp > ? OR (timestamp = ? AND id > ?))
-         AND chat_jid IN (${placeholders})
-         AND is_from_me = 0
-         AND COALESCE(source_kind, '') NOT IN ('user_command', 'scheduled_task_prompt')
-         AND COALESCE(delivery_status, '') NOT IN ('queued', 'promoting', 'cancelled')
-       ORDER BY timestamp ASC, id ASC`,
-    );
-    // Cap cache size to avoid unbounded growth in deployments where the
-    // distinct jidCount values shift over time. better-sqlite3 does not
-    // explicitly require finalization for prepared statements (it relies on
-    // GC), so dropping the reference is safe. 64 entries covers any plausible
-    // workload (the cache key is # of jids polled in one batch, normally 1..32).
-    if (_newMsgStmtCache.size >= 64) {
-      const firstKey = _newMsgStmtCache.keys().next().value as
-        | number
-        | undefined;
-      if (firstKey !== undefined) _newMsgStmtCache.delete(firstKey);
-    }
-    _newMsgStmtCache.set(jidCount, s);
-  } else {
-    // touch — LRU: re-insert to move to end (Map preserves insertion order).
-    _newMsgStmtCache.delete(jidCount);
-    _newMsgStmtCache.set(jidCount, s);
-  }
-  return s;
-}
-
-interface StoredMessageMeta {
-  turnId?: string | null;
-  sessionId?: string | null;
-  sourceKind?: MessageSourceKind | null;
-  finalizationReason?: MessageFinalizationReason | null;
-  deliveryMode?: FollowUpMode | null;
-  deliveryStatus?: FollowUpStatus | null;
-  deliveryRunId?: string | null;
-  deliveryPriority?: number | null;
-  deliveryUpdatedAt?: string | null;
-  taskId?: string | null;
 }
 
 function hasColumn(tableName: string, columnName: string): boolean {
@@ -519,6 +440,9 @@ export function initDatabase(): void {
   } catch (err) {
     logger.error({ err }, 'Failed to enable foreign-key enforcement');
   }
+  // 领域模块（src/db/*）经 bindDatabase() 取用同一连接；必须在迁移 ctx 与
+  // ensure*Tables 之前绑定。
+  bindDatabase(db);
   const ctx: DbMigrationContext = {
     db,
     rawSchemaVersionBeforeInit,
@@ -584,597 +508,6 @@ export function initDatabase(): void {
   db.prepare(
     'INSERT OR REPLACE INTO router_state (key, value) VALUES (?, ?)',
   ).run('schema_version', String(CURRENT_SCHEMA_VERSION));
-}
-
-/**
- * Store chat metadata only (no message content).
- * Used for all chats to enable group discovery without storing sensitive content.
- */
-export function storeChatMetadata(
-  chatJid: string,
-  timestamp: string,
-  name?: string,
-): void {
-  if (name) {
-    // Update with name, preserving existing timestamp if newer
-    db.prepare(
-      `
-      INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
-      ON CONFLICT(jid) DO UPDATE SET
-        name = excluded.name,
-        last_message_time = MAX(last_message_time, excluded.last_message_time)
-    `,
-    ).run(chatJid, name, timestamp);
-  } else {
-    // Update timestamp only, preserve existing name if any
-    db.prepare(
-      `
-      INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
-      ON CONFLICT(jid) DO UPDATE SET
-        last_message_time = MAX(last_message_time, excluded.last_message_time)
-    `,
-    ).run(chatJid, chatJid, timestamp);
-  }
-}
-
-/**
- * Update chat name without changing timestamp for existing chats.
- * New chats get the current time as their initial timestamp.
- * Used during group metadata sync.
- */
-export function updateChatName(chatJid: string, name: string): void {
-  db.prepare(
-    `
-    INSERT INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)
-    ON CONFLICT(jid) DO UPDATE SET name = excluded.name
-  `,
-  ).run(chatJid, name, new Date().toISOString());
-}
-
-interface ChatInfo {
-  jid: string;
-  name: string;
-  last_message_time: string;
-}
-
-/**
- * Get all known chats, ordered by most recent activity.
- */
-export function getAllChats(): ChatInfo[] {
-  return db
-    .prepare(
-      `
-    SELECT jid, name, last_message_time
-    FROM chats
-    ORDER BY last_message_time DESC
-  `,
-    )
-    .all() as ChatInfo[];
-}
-
-/**
- * Get timestamp of last group metadata sync.
- */
-export function getLastGroupSync(): string | null {
-  // Store sync time in a special chat entry
-  const row = db
-    .prepare(`SELECT last_message_time FROM chats WHERE jid = '__group_sync__'`)
-    .get() as { last_message_time: string } | undefined;
-  return row?.last_message_time || null;
-}
-
-/**
- * Record that group metadata was synced.
- */
-export function setLastGroupSync(): void {
-  const now = new Date().toISOString();
-  db.prepare(
-    `INSERT OR REPLACE INTO chats (jid, name, last_message_time) VALUES ('__group_sync__', '__group_sync__', ?)`,
-  ).run(now);
-}
-
-/** Normalize a raw message row from sqlite: decode content + boolify is_from_me.
- *  The is_from_me overload must come first — TS overload resolution stops at
- *  the first match and `NewMessage & { is_from_me: number }` is a subtype of
- *  `NewMessage`. */
-type RawMessageRow = Omit<NewMessage, 'channel_context'> & {
-  channel_context?: unknown;
-  is_from_me?: number;
-};
-
-function parseChannelTurnContext(
-  value: unknown,
-): ChannelTurnContext | undefined {
-  if (!value) return undefined;
-  if (typeof value === 'object') return value as ChannelTurnContext;
-  if (typeof value !== 'string') return undefined;
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === 'object'
-      ? (parsed as ChannelTurnContext)
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function normalizeMessageRow(
-  row: RawMessageRow & { is_from_me: number },
-): NewMessage & { is_from_me: boolean };
-function normalizeMessageRow(row: RawMessageRow): NewMessage;
-function normalizeMessageRow(
-  row: RawMessageRow,
-): NewMessage & { is_from_me?: boolean } {
-  const { is_from_me, content, channel_context, ...rest } = row;
-  const parsedChannelContext = parseChannelTurnContext(channel_context);
-  const out: NewMessage & { is_from_me?: boolean } = {
-    ...rest,
-    content: toUtf8String(content),
-    ...(parsedChannelContext ? { channel_context: parsedChannelContext } : {}),
-  };
-  if (typeof is_from_me === 'number') {
-    out.is_from_me = is_from_me === 1;
-  }
-  return out;
-}
-
-/**
- * Ensure a chat row exists in the chats table (avoids FK violation on messages insert).
- */
-export function ensureChatExists(chatJid: string): void {
-  db.prepare(
-    `INSERT OR IGNORE INTO chats (jid, name, last_message_time) VALUES (?, ?, ?)`,
-  ).run(chatJid, chatJid, new Date().toISOString());
-}
-
-/**
- * Store a message with full content (channel-agnostic).
- * Only call this for registered groups where message history is needed.
- */
-export function storeMessageDirect(
-  msgId: string,
-  chatJid: string,
-  sender: string,
-  senderName: string,
-  content: string,
-  timestamp: string,
-  isFromMe: boolean,
-  opts?: {
-    attachments?: string;
-    tokenUsage?: string;
-    sourceJid?: string;
-    channelContext?: ChannelTurnContext;
-    meta?: StoredMessageMeta;
-  },
-): string {
-  const { attachments, tokenUsage, sourceJid, channelContext, meta } =
-    opts ?? {};
-  // SDK/continuation/scheduled terminals share one logical final-answer row.
-  // A scheduled terminal must upgrade an earlier held sdk_final checkpoint,
-  // while replay of scheduled_task_result must remain idempotent.
-  const existingFinalRow =
-    (meta?.sourceKind === 'sdk_final' ||
-      meta?.sourceKind === 'truncation_continue' ||
-      meta?.sourceKind === 'scheduled_task_result') &&
-    meta.turnId
-      ? (stmts().storeMessageSelect.get(chatJid, meta.turnId) as
-          | { id: string }
-          | undefined)
-      : undefined;
-  const effectiveMsgId = existingFinalRow?.id || msgId;
-  stmts().storeMessageInsert.run(
-    effectiveMsgId,
-    chatJid,
-    sourceJid ?? chatJid,
-    sender,
-    senderName,
-    toUtf8String(content, 'messages.content'),
-    timestamp,
-    isFromMe ? 1 : 0,
-    attachments ?? null,
-    tokenUsage ?? null,
-    channelContext ? JSON.stringify(channelContext) : null,
-    meta?.turnId ?? null,
-    meta?.sessionId ?? null,
-    meta?.sourceKind ?? null,
-    meta?.finalizationReason ?? null,
-    meta?.taskId ?? null,
-    meta?.deliveryMode ?? null,
-    meta?.deliveryStatus ?? null,
-    meta?.deliveryRunId ?? null,
-    meta?.deliveryPriority ?? 0,
-    meta?.deliveryUpdatedAt ?? null,
-  );
-  return effectiveMsgId;
-}
-
-/** Return the sanitized provider context bound to one exact persisted turn. */
-export function getMessageChannelTurnContext(
-  chatJid: string,
-  messageId: string,
-): ChannelTurnContext | null {
-  const row = db
-    .prepare(
-      `SELECT channel_context FROM messages
-       WHERE id = ? AND chat_jid = ? LIMIT 1`,
-    )
-    .get(messageId, chatJid) as { channel_context?: unknown } | undefined;
-  return parseChannelTurnContext(row?.channel_context) ?? null;
-}
-
-function normalizeQueuedFollowUpRow(
-  row: Record<string, unknown>,
-): QueuedFollowUp {
-  return {
-    id: String(row.id),
-    chat_jid: String(row.chat_jid),
-    source_jid: row.source_jid ? String(row.source_jid) : undefined,
-    sender: String(row.sender ?? ''),
-    sender_name: String(row.sender_name ?? ''),
-    content: toUtf8String(row.content, 'messages.content'),
-    timestamp: String(row.timestamp),
-    attachments: row.attachments ? String(row.attachments) : undefined,
-    channel_context: parseChannelTurnContext(row.channel_context),
-    delivery_mode: (row.delivery_mode === 'steer'
-      ? 'steer'
-      : 'queue') as FollowUpMode,
-    delivery_status:
-      row.delivery_status === 'promoting' ? 'promoting' : 'queued',
-    delivery_run_id: row.delivery_run_id ? String(row.delivery_run_id) : null,
-    delivery_priority: Number(row.delivery_priority ?? 0),
-  };
-}
-
-const FOLLOW_UP_SELECT = `
-  SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp,
-         attachments, channel_context, delivery_mode, delivery_status, delivery_run_id,
-         delivery_priority
-  FROM messages
-`;
-
-export function setMessageFollowUp(
-  chatJid: string,
-  messageId: string,
-  input: {
-    mode: FollowUpMode;
-    status: FollowUpStatus;
-    runId?: string | null;
-    priority?: number;
-  },
-): boolean {
-  const result = db
-    .prepare(
-      `UPDATE messages
-       SET delivery_mode = ?, delivery_status = ?, delivery_run_id = ?,
-           delivery_priority = ?, delivery_updated_at = ?
-       WHERE chat_jid = ? AND id = ? AND is_from_me = 0`,
-    )
-    .run(
-      input.mode,
-      input.status,
-      input.runId ?? null,
-      input.priority ?? 0,
-      new Date().toISOString(),
-      chatJid,
-      messageId,
-    );
-  return result.changes === 1;
-}
-
-export function listQueuedFollowUps(chatJid: string): QueuedFollowUp[] {
-  const rows = db
-    .prepare(
-      `${FOLLOW_UP_SELECT}
-       WHERE chat_jid = ? AND delivery_status IN ('queued', 'promoting')
-       ORDER BY delivery_priority ASC, timestamp ASC, id ASC`,
-    )
-    .all(chatJid) as Array<Record<string, unknown>>;
-  return rows.map(normalizeQueuedFollowUpRow);
-}
-
-export function getQueuedFollowUp(
-  chatJid: string,
-  messageId: string,
-): QueuedFollowUp | null {
-  const row = db
-    .prepare(
-      `${FOLLOW_UP_SELECT}
-       WHERE chat_jid = ? AND id = ?
-         AND delivery_status IN ('queued', 'promoting')
-       LIMIT 1`,
-    )
-    .get(chatJid, messageId) as Record<string, unknown> | undefined;
-  return row ? normalizeQueuedFollowUpRow(row) : null;
-}
-
-export function getQueuedFollowUpChatJids(): string[] {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT chat_jid FROM messages
-       WHERE delivery_status IN ('queued', 'promoting')
-       ORDER BY chat_jid`,
-    )
-    .all() as Array<{ chat_jid: string }>;
-  return rows.map((row) => row.chat_jid);
-}
-
-/**
- * Move a queued message to the front as an explicit steer request.
- *
- * Steering is deliberately represented as a durable queued row until the
- * active SDK query has acknowledged its interrupt.  This avoids injecting the
- * message as a weak `queued_command` attachment into the turn being stopped,
- * and also makes the hand-off recoverable if the host or runner exits between
- * the interrupt request and the next query.
- */
-export function prioritizeQueuedFollowUp(
-  chatJid: string,
-  messageId: string,
-  runId: string,
-): QueuedFollowUp | null {
-  const select = db.prepare(
-    `${FOLLOW_UP_SELECT}
-     WHERE chat_jid = ? AND id = ? AND delivery_status = 'queued'
-     LIMIT 1`,
-  );
-  const selectMinPriority = db.prepare(
-    `SELECT MIN(delivery_priority) AS min_priority
-     FROM messages
-     WHERE chat_jid = ? AND delivery_status IN ('queued', 'promoting')`,
-  );
-  const update = db.prepare(
-    `UPDATE messages
-     SET delivery_mode = 'steer', delivery_run_id = ?,
-         delivery_priority = ?, delivery_updated_at = ?
-     WHERE chat_jid = ? AND id = ? AND delivery_status = 'queued'`,
-  );
-  return db.transaction(() => {
-    const current = select.get(chatJid, messageId) as
-      | Record<string, unknown>
-      | undefined;
-    if (!current) return null;
-    const priorityRow = selectMinPriority.get(chatJid) as
-      | { min_priority?: number | null }
-      | undefined;
-    const minPriority = Number(priorityRow?.min_priority ?? 0);
-    const priority = Math.max(Number.MIN_SAFE_INTEGER, minPriority - 1);
-    const result = update.run(
-      runId,
-      priority,
-      new Date().toISOString(),
-      chatJid,
-      messageId,
-    );
-    if (result.changes !== 1) return null;
-    const updated = select.get(chatJid, messageId) as
-      | Record<string, unknown>
-      | undefined;
-    return updated ? normalizeQueuedFollowUpRow(updated) : null;
-  })();
-}
-
-/** Update the text of a message that is still waiting in the normal queue. */
-export function updateQueuedFollowUpContent(
-  chatJid: string,
-  messageId: string,
-  content: string,
-): QueuedFollowUp | null {
-  const normalizedContent = content.trim();
-  if (!normalizedContent) return null;
-  const result = db
-    .prepare(
-      `UPDATE messages
-       SET content = ?, delivery_updated_at = ?
-       WHERE chat_jid = ? AND id = ?
-         AND delivery_status = 'queued' AND delivery_mode = 'queue'`,
-    )
-    .run(normalizedContent, new Date().toISOString(), chatJid, messageId);
-  return result.changes === 1 ? getQueuedFollowUp(chatJid, messageId) : null;
-}
-
-/** Move a normal queued message one place while preserving durable FIFO order. */
-export function moveQueuedFollowUp(
-  chatJid: string,
-  messageId: string,
-  direction: 'up' | 'down',
-): QueuedFollowUp | null {
-  const select = db.prepare(
-    `${FOLLOW_UP_SELECT}
-     WHERE chat_jid = ? AND delivery_status = 'queued'
-       AND delivery_mode = 'queue'
-     ORDER BY delivery_priority ASC, timestamp ASC, id ASC`,
-  );
-  const update = db.prepare(
-    `UPDATE messages
-     SET delivery_priority = ?, delivery_updated_at = ?
-     WHERE chat_jid = ? AND id = ?
-       AND delivery_status = 'queued' AND delivery_mode = 'queue'`,
-  );
-
-  return db.transaction(() => {
-    const rows = select.all(chatJid) as Array<Record<string, unknown>>;
-    const currentIndex = rows.findIndex((row) => String(row.id) === messageId);
-    if (currentIndex < 0) return null;
-    const targetIndex =
-      direction === 'up' ? currentIndex - 1 : currentIndex + 1;
-    if (targetIndex < 0 || targetIndex >= rows.length) return null;
-
-    [rows[currentIndex], rows[targetIndex]] = [
-      rows[targetIndex],
-      rows[currentIndex],
-    ];
-    const updatedAt = new Date().toISOString();
-    for (const [priority, row] of rows.entries()) {
-      update.run(priority, updatedAt, chatJid, String(row.id));
-    }
-    return getQueuedFollowUp(chatJid, messageId);
-  })();
-}
-
-function transitionFollowUp(
-  chatJid: string,
-  messageId: string,
-  from: Array<'queued' | 'promoting'>,
-  to: FollowUpStatus,
-  opts?: {
-    runId?: string | null;
-    priority?: number;
-    updatedAt?: string;
-  },
-): QueuedFollowUp | null {
-  const placeholders = from.map(() => '?').join(',');
-  const update = db.prepare(
-    `UPDATE messages
-     SET delivery_status = ?,
-         delivery_run_id = COALESCE(?, delivery_run_id),
-         delivery_priority = COALESCE(?, delivery_priority),
-         delivery_updated_at = ?
-     WHERE chat_jid = ? AND id = ?
-       AND delivery_status IN (${placeholders})`,
-  );
-  const select = db.prepare(
-    `${FOLLOW_UP_SELECT} WHERE chat_jid = ? AND id = ? LIMIT 1`,
-  );
-  return db.transaction(() => {
-    const current = select.get(chatJid, messageId) as
-      | Record<string, unknown>
-      | undefined;
-    if (
-      !current ||
-      !from.includes(current.delivery_status as 'queued' | 'promoting')
-    ) {
-      return null;
-    }
-    const result = update.run(
-      to,
-      opts?.runId ?? null,
-      opts?.priority ?? null,
-      opts?.updatedAt ?? new Date().toISOString(),
-      chatJid,
-      messageId,
-      ...from,
-    );
-    return result.changes === 1 ? normalizeQueuedFollowUpRow(current) : null;
-  })();
-}
-
-export function claimNextQueuedFollowUp(
-  chatJid: string,
-  runId: string,
-): QueuedFollowUp | null {
-  const select = db.prepare(
-    `${FOLLOW_UP_SELECT}
-     WHERE chat_jid = ? AND delivery_status = 'queued'
-     ORDER BY delivery_priority ASC, timestamp ASC, id ASC
-     LIMIT 1`,
-  );
-  const update = db.prepare(
-    `UPDATE messages
-     SET delivery_status = 'promoting', delivery_run_id = ?,
-         delivery_updated_at = ?
-     WHERE chat_jid = ? AND id = ? AND delivery_status = 'queued'`,
-  );
-  return db.transaction(() => {
-    const row = select.get(chatJid) as Record<string, unknown> | undefined;
-    if (!row) return null;
-    const result = update.run(
-      runId,
-      new Date().toISOString(),
-      chatJid,
-      String(row.id),
-    );
-    return result.changes === 1 ? normalizeQueuedFollowUpRow(row) : null;
-  })();
-}
-
-export function releaseQueuedFollowUp(
-  chatJid: string,
-  messageId: string,
-  runId: string,
-  updatedAt?: string,
-): QueuedFollowUp | null {
-  return transitionFollowUp(
-    chatJid,
-    messageId,
-    ['queued', 'promoting'],
-    'released',
-    {
-      runId,
-      updatedAt,
-    },
-  );
-}
-
-export function restorePromotingFollowUp(
-  chatJid: string,
-  messageId: string,
-): QueuedFollowUp | null {
-  return transitionFollowUp(chatJid, messageId, ['promoting'], 'queued');
-}
-
-export function cancelQueuedFollowUp(
-  chatJid: string,
-  messageId: string,
-  updatedAt?: string,
-): QueuedFollowUp | null {
-  return transitionFollowUp(
-    chatJid,
-    messageId,
-    ['queued', 'promoting'],
-    'cancelled',
-    { updatedAt },
-  );
-}
-
-/**
- * Update the token_usage field on a specific agent message, or fall back to
- * the most recent agent message without token_usage for the given chat.
- * When msgId is provided, uses precise `WHERE id = ? AND chat_jid = ?` match
- * to avoid race conditions in concurrent scenarios.
- */
-export function updateLatestMessageTokenUsage(
-  chatJid: string,
-  tokenUsage: string,
-  msgId?: string,
-): void {
-  if (msgId) {
-    stmts().updateTokenUsageById.run(tokenUsage, msgId, chatJid);
-  } else {
-    stmts().updateTokenUsageLatest.run(tokenUsage, chatJid);
-  }
-}
-
-export function getNewMessages(
-  jids: string[],
-  cursor: MessageCursor,
-): { messages: NewMessage[]; newCursor: MessageCursor } {
-  if (jids.length === 0) return { messages: [], newCursor: cursor };
-
-  const rawRows = getNewMessagesStmt(jids.length).all(
-    cursor.timestamp,
-    cursor.timestamp,
-    cursor.id,
-    ...jids,
-  ) as NewMessage[];
-  const rows = rawRows.map((r) => normalizeMessageRow(r));
-  const last = rows[rows.length - 1];
-  return {
-    messages: rows,
-    newCursor: last ? { timestamp: last.timestamp, id: last.id } : cursor,
-  };
-}
-
-export function getMessagesSince(
-  chatJid: string,
-  cursor: MessageCursor,
-): NewMessage[] {
-  const rows = stmts().getMessagesSince.all(
-    chatJid,
-    cursor.timestamp,
-    cursor.timestamp,
-    cursor.id,
-  ) as NewMessage[];
-  return rows.map((row) => normalizeMessageRow(row));
 }
 
 // ===================== Task domain (moved to ./db/tasks.ts) =====================
@@ -3516,289 +2849,6 @@ export function getRegisteredGroup(
   return parseGroupRow(row);
 }
 
-type ChannelAccountRow = {
-  id: string;
-  owner_user_id: string;
-  provider: string;
-  name: string;
-  secret_ref: string;
-  enabled: number;
-  is_default: number;
-  is_legacy_default: number;
-  auth_mode: string;
-  auth_status: string;
-  transport_status: string;
-  status: string;
-  default_workspace_jid: string | null;
-  last_error: string | null;
-  connected_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-function parseChannelAccountRow(row: ChannelAccountRow): ChannelAccount {
-  const transportStatus = [
-    'connecting',
-    'reconnecting',
-    'connected',
-    'error',
-  ].includes(row.transport_status || row.status)
-    ? ((row.transport_status ||
-        row.status) as ChannelAccount['transport_status'])
-    : 'disconnected';
-  const authMode = ['bot_token', 'qr_session'].includes(row.auth_mode)
-    ? (row.auth_mode as ChannelAccount['auth_mode'])
-    : 'credentials';
-  const authStatus = [
-    'awaiting_scan',
-    'authorized',
-    'revoked',
-    'error',
-  ].includes(row.auth_status)
-    ? (row.auth_status as ChannelAccount['auth_status'])
-    : 'draft';
-  return {
-    id: row.id,
-    owner_user_id: row.owner_user_id,
-    provider: row.provider as ChannelProvider,
-    name: row.name,
-    secret_ref: row.secret_ref,
-    enabled: row.enabled === 1,
-    is_default: row.is_default === 1,
-    is_legacy_default: row.is_legacy_default === 1,
-    auth_mode: authMode,
-    auth_status: authStatus,
-    transport_status: transportStatus,
-    status: transportStatus,
-    default_workspace_jid: row.default_workspace_jid,
-    last_error: row.last_error,
-    connected_at: row.connected_at,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  };
-}
-
-export function createChannelAccount(input: {
-  id?: string;
-  owner_user_id: string;
-  provider: ChannelProvider;
-  name: string;
-  secret_ref: string;
-  enabled?: boolean;
-  is_default?: boolean;
-  is_legacy_default?: boolean;
-  auth_mode?: ChannelAccount['auth_mode'];
-  auth_status?: ChannelAccount['auth_status'];
-  default_workspace_jid?: string | null;
-}): ChannelAccount {
-  return db.transaction(() => {
-    const id = input.id ?? crypto.randomUUID();
-    const now = new Date().toISOString();
-    const wantsDefault = input.is_default === true;
-    const existingCount = db
-      .prepare(
-        'SELECT COUNT(*) AS count FROM channel_accounts WHERE provider = ?',
-      )
-      .get(input.provider) as { count: number };
-    const isDefault = wantsDefault || existingCount.count === 0;
-    if (isDefault) {
-      db.prepare(
-        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE provider = ?',
-      ).run(now, input.provider);
-    }
-    db.prepare(
-      `INSERT INTO channel_accounts (
-        id, owner_user_id, provider, name, secret_ref, enabled, is_default, is_legacy_default,
-        auth_mode, auth_status, transport_status, status, default_workspace_jid,
-        created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'disconnected', 'disconnected', ?, ?, ?)`,
-    ).run(
-      id,
-      input.owner_user_id,
-      input.provider,
-      input.name.trim(),
-      input.secret_ref,
-      input.enabled === false ? 0 : 1,
-      isDefault ? 1 : 0,
-      input.is_legacy_default === true ? 1 : 0,
-      input.auth_mode ?? 'credentials',
-      input.auth_status ?? 'draft',
-      input.default_workspace_jid ?? null,
-      now,
-      now,
-    );
-    return getChannelAccount(id)!;
-  })();
-}
-
-export function getChannelAccount(id: string): ChannelAccount | undefined {
-  const row = db
-    .prepare('SELECT * FROM channel_accounts WHERE id = ?')
-    .get(id) as ChannelAccountRow | undefined;
-  return row ? parseChannelAccountRow(row) : undefined;
-}
-
-export function getDefaultChannelAccount(
-  provider: ChannelProvider,
-): ChannelAccount | undefined {
-  const row = db
-    .prepare(
-      'SELECT * FROM channel_accounts WHERE provider = ? ORDER BY is_default DESC, created_at ASC LIMIT 1',
-    )
-    .get(provider) as ChannelAccountRow | undefined;
-  return row ? parseChannelAccountRow(row) : undefined;
-}
-
-/** The account that owns historical unscoped JIDs, independent of UI default. */
-export function getLegacyChannelAccount(
-  provider: ChannelProvider,
-): ChannelAccount | undefined {
-  const row = db
-    .prepare(
-      'SELECT * FROM channel_accounts WHERE provider = ? AND is_legacy_default = 1 ORDER BY created_at ASC LIMIT 1',
-    )
-    .get(provider) as ChannelAccountRow | undefined;
-  return row ? parseChannelAccountRow(row) : undefined;
-}
-
-export function listChannelAccounts(): ChannelAccount[] {
-  const rows = db
-    .prepare(
-      'SELECT * FROM channel_accounts ORDER BY provider, is_default DESC, created_at ASC',
-    )
-    .all() as ChannelAccountRow[];
-  return rows.map(parseChannelAccountRow);
-}
-
-export function listEnabledChannelAccounts(): ChannelAccount[] {
-  return (
-    db
-      .prepare(
-        'SELECT * FROM channel_accounts WHERE enabled = 1 ORDER BY provider, created_at',
-      )
-      .all() as ChannelAccountRow[]
-  ).map(parseChannelAccountRow);
-}
-
-export function updateChannelAccount(
-  id: string,
-  patch: Partial<
-    Pick<
-      ChannelAccount,
-      'name' | 'enabled' | 'is_default' | 'default_workspace_jid'
-    >
-  >,
-): ChannelAccount | undefined {
-  return db.transaction(() => {
-    const current = getChannelAccount(id);
-    if (!current) return undefined;
-    const now = new Date().toISOString();
-    if (patch.is_default === true) {
-      db.prepare(
-        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE provider = ? AND id != ?',
-      ).run(now, current.provider, id);
-    }
-    db.prepare(
-      `UPDATE channel_accounts SET
-        name = ?, enabled = ?, is_default = ?,
-        default_workspace_jid = ?, updated_at = ?
-       WHERE id = ?`,
-    ).run(
-      patch.name?.trim() ?? current.name,
-      (patch.enabled ?? current.enabled) ? 1 : 0,
-      (patch.is_default ?? current.is_default) ? 1 : 0,
-      patch.default_workspace_jid === undefined
-        ? current.default_workspace_jid
-        : patch.default_workspace_jid,
-      now,
-      id,
-    );
-    if (current.is_default && patch.is_default === false) {
-      const replacement = db
-        .prepare(
-          'SELECT id FROM channel_accounts WHERE provider = ? AND id != ? ORDER BY created_at ASC LIMIT 1',
-        )
-        .get(current.provider, id) as { id: string } | undefined;
-      if (replacement) {
-        db.prepare(
-          'UPDATE channel_accounts SET is_default = 1, updated_at = ? WHERE id = ?',
-        ).run(now, replacement.id);
-      } else {
-        db.prepare(
-          'UPDATE channel_accounts SET is_default = 1, updated_at = ? WHERE id = ?',
-        ).run(now, id);
-      }
-    }
-    return getChannelAccount(id);
-  })();
-}
-
-export function updateChannelAccountStatus(
-  id: string,
-  status: ChannelAccount['status'],
-  error?: string | null,
-): void {
-  const now = new Date().toISOString();
-  db.prepare(
-    `UPDATE channel_accounts SET
-       transport_status = ?, status = ?, last_error = ?,
-       connected_at = CASE
-         WHEN ? = 'connected' THEN ?
-         WHEN ? = 'reconnecting' THEN connected_at
-         ELSE NULL
-       END,
-       updated_at = ?
-     WHERE id = ?`,
-  ).run(status, status, error ?? null, status, now, status, now, id);
-}
-
-export function updateChannelAccountAuthStatus(
-  id: string,
-  authStatus: ChannelAccount['auth_status'],
-  error?: string | null,
-): void {
-  const now = new Date().toISOString();
-  db.prepare(
-    `UPDATE channel_accounts SET auth_status = ?, last_error = ?, updated_at = ? WHERE id = ?`,
-  ).run(authStatus, error ?? null, now, id);
-}
-
-export function countChannelAccountBindings(id: string): number {
-  const row = db
-    .prepare(
-      `SELECT COUNT(*) AS count FROM (
-        SELECT jid AS key FROM registered_groups WHERE channel_account_id = ?
-        UNION SELECT channel_jid AS key FROM channel_mounts WHERE channel_account_id = ?
-        UNION SELECT channel_jid AS key FROM agent_channel_mounts WHERE channel_account_id = ?
-      )`,
-    )
-    .get(id, id, id) as { count: number };
-  return row.count;
-}
-
-export function deleteChannelAccount(id: string): boolean {
-  return db.transaction(() => {
-    const current = getChannelAccount(id);
-    if (!current) return false;
-    const result = db
-      .prepare('DELETE FROM channel_accounts WHERE id = ?')
-      .run(id);
-    if (result.changes > 0 && current.is_default) {
-      const replacement = db
-        .prepare(
-          'SELECT id FROM channel_accounts WHERE provider = ? ORDER BY created_at ASC LIMIT 1',
-        )
-        .get(current.provider) as { id: string } | undefined;
-      if (replacement) {
-        db.prepare(
-          'UPDATE channel_accounts SET is_default = 1, updated_at = ? WHERE id = ?',
-        ).run(new Date().toISOString(), replacement.id);
-      }
-    }
-    return result.changes > 0;
-  })();
-}
-
 export function setRegisteredGroup(jid: string, group: RegisteredGroup): void {
   if (group.containerConfigError) {
     throw new Error(
@@ -4440,10 +3490,6 @@ export function listImContextBindingsByAgent(
   return rows.map(mapImContextBindingRow);
 }
 
-function deleteImContextBindingsByAgent(agentId: string): void {
-  db.prepare('DELETE FROM im_context_bindings WHERE agent_id = ?').run(agentId);
-}
-
 /** Lightweight update: only touch last_active_at + updated_at on an existing binding. */
 export function touchImContextBindingActivity(
   sourceJid: string,
@@ -4521,14 +3567,6 @@ export function ensureUserHomeGroup(userId: string, username?: string): string {
   ensureChatExists(jid);
 
   return jid;
-}
-
-export function deleteChatHistory(chatJid: string): void {
-  const tx = db.transaction((jid: string) => {
-    db.prepare('DELETE FROM messages WHERE chat_jid = ?').run(jid);
-    db.prepare('DELETE FROM chats WHERE jid = ?').run(jid);
-  });
-  tx(chatJid);
 }
 
 /**
@@ -5411,356 +4449,72 @@ export function deleteExpiredSessions(): number {
   return result.changes;
 }
 
-// ===================== Sub-Agent CRUD =====================
+// ===================== Domain re-exports (THESIS-33) =====================
+//
+// 领域访问器已搬到 `src/db/` 下；这里只再导出，名称、签名与行为不变，
+// `src/db.ts` 仍是生产代码的唯一入口。
 
-export function createAgent(agent: SubAgent): void {
-  db.prepare(
-    `INSERT INTO agents (id, group_folder, chat_jid, name, prompt, status, kind, created_by, created_at, completed_at, result_summary, spawned_from_jid, source_kind, thread_id, root_message_id, title_source, last_active_at, last_im_jid)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    agent.id,
-    agent.group_folder,
-    agent.chat_jid,
-    agent.name,
-    agent.prompt,
-    agent.status,
-    agent.kind || 'task',
-    agent.created_by ?? null,
-    agent.created_at,
-    agent.completed_at ?? null,
-    agent.result_summary ?? null,
-    agent.spawned_from_jid ?? null,
-    agent.source_kind ?? null,
-    agent.thread_id ?? null,
-    agent.root_message_id ?? null,
-    agent.title_source ?? null,
-    agent.last_active_at ?? null,
-    agent.last_im_jid ?? null,
-  );
-}
+export {
+  storeChatMetadata,
+  updateChatName,
+  getAllChats,
+  getLastGroupSync,
+  setLastGroupSync,
+  ensureChatExists,
+  storeMessageDirect,
+  getMessageChannelTurnContext,
+  setMessageFollowUp,
+  listQueuedFollowUps,
+  getQueuedFollowUp,
+  getQueuedFollowUpChatJids,
+  prioritizeQueuedFollowUp,
+  updateQueuedFollowUpContent,
+  moveQueuedFollowUp,
+  claimNextQueuedFollowUp,
+  releaseQueuedFollowUp,
+  restorePromotingFollowUp,
+  cancelQueuedFollowUp,
+  updateLatestMessageTokenUsage,
+  getNewMessages,
+  getMessagesSince,
+  deleteChatHistory,
+  deleteMessagesForChatJid,
+  getMessage,
+  getAgentBuilderInputMessage,
+  deleteMessage,
+} from './db/chats.js';
 
-export function getAgent(id: string): SubAgent | undefined {
-  const row = db.prepare('SELECT * FROM agents WHERE id = ?').get(id) as
-    | Record<string, unknown>
-    | undefined;
-  if (!row) return undefined;
-  return mapAgentRow(row);
-}
+export {
+  createChannelAccount,
+  getChannelAccount,
+  getDefaultChannelAccount,
+  getLegacyChannelAccount,
+  listChannelAccounts,
+  listEnabledChannelAccounts,
+  updateChannelAccount,
+  updateChannelAccountStatus,
+  updateChannelAccountAuthStatus,
+  countChannelAccountBindings,
+  deleteChannelAccount,
+} from './db/channel-accounts.js';
 
-export function listAgentsByJid(chatJid: string): SubAgent[] {
-  const rows = db
-    .prepare('SELECT * FROM agents WHERE chat_jid = ? ORDER BY created_at DESC')
-    .all(chatJid) as Array<Record<string, unknown>>;
-  return rows.map(mapAgentRow);
-}
-
-export function updateAgentStatus(
-  id: string,
-  status: AgentStatus,
-  resultSummary?: string,
-): void {
-  const completedAt =
-    status !== 'running' && status !== 'idle' ? new Date().toISOString() : null;
-  db.prepare(
-    'UPDATE agents SET status = ?, completed_at = ?, result_summary = ? WHERE id = ?',
-  ).run(status, completedAt, resultSummary ?? null, id);
-}
-
-export function updateAgentLastImJid(
-  id: string,
-  lastImJid: string | null,
-): void {
-  db.prepare('UPDATE agents SET last_im_jid = ? WHERE id = ?').run(
-    lastImJid,
-    id,
-  );
-}
-
-export function updateAgentInfo(
-  id: string,
-  name: string,
-  prompt: string,
-): void {
-  db.prepare('UPDATE agents SET name = ?, prompt = ? WHERE id = ?').run(
-    name,
-    prompt,
-    id,
-  );
-}
-
-export function updateAgentContextInfo(
-  id: string,
-  updates: Partial<
-    Pick<
-      SubAgent,
-      | 'name'
-      | 'source_kind'
-      | 'thread_id'
-      | 'root_message_id'
-      | 'title_source'
-      | 'last_active_at'
-    >
-  >,
-): void {
-  const fields: string[] = [];
-  const values: unknown[] = [];
-  if (updates.name !== undefined) {
-    fields.push('name = ?');
-    values.push(updates.name);
-  }
-  if (updates.source_kind !== undefined) {
-    fields.push('source_kind = ?');
-    values.push(updates.source_kind);
-  }
-  if (updates.thread_id !== undefined) {
-    fields.push('thread_id = ?');
-    values.push(updates.thread_id);
-  }
-  if (updates.root_message_id !== undefined) {
-    fields.push('root_message_id = ?');
-    values.push(updates.root_message_id);
-  }
-  if (updates.title_source !== undefined) {
-    fields.push('title_source = ?');
-    values.push(updates.title_source);
-  }
-  if (updates.last_active_at !== undefined) {
-    fields.push('last_active_at = ?');
-    values.push(updates.last_active_at);
-  }
-  if (fields.length === 0) return;
-  values.push(id);
-  db.prepare(`UPDATE agents SET ${fields.join(', ')} WHERE id = ?`).run(
-    ...values,
-  );
-}
-
-export function deleteCompletedAgents(beforeTimestamp: string): number {
-  const result = db
-    .prepare(
-      "DELETE FROM agents WHERE kind IN ('task', 'spawn') AND status IN ('completed', 'error') AND completed_at IS NOT NULL AND completed_at < ?",
-    )
-    .run(beforeTimestamp);
-  return result.changes;
-}
-
-/**
- * Archive conversation/spawn sessions with no activity since the cutoff.
- * Rows stay resolvable (thread bindings keep pointing at them), so a new
- * message in an old topic still revives the same session; archived rows just
- * stop participating in startup recovery, which otherwise grows unboundedly.
- */
-export function archiveInactiveConversationAgents(
-  beforeTimestamp: string,
-): number {
-  const now = new Date().toISOString();
-  const result = db
-    .prepare(
-      `UPDATE agents SET status = 'completed', completed_at = ?
-       WHERE kind IN ('conversation', 'spawn') AND status IN ('running', 'idle')
-         AND COALESCE(last_active_at, created_at) < ?`,
-    )
-    .run(now, beforeTimestamp);
-  return result.changes;
-}
-
-export function getRunningTaskAgentsByChat(chatJid: string): SubAgent[] {
-  const rows = db
-    .prepare(
-      "SELECT * FROM agents WHERE chat_jid = ? AND kind = 'task' AND status = 'running'",
-    )
-    .all(chatJid) as Array<Record<string, unknown>>;
-  return rows.map(mapAgentRow);
-}
-
-export function markRunningTaskAgentsAsError(chatJid: string): number {
-  const now = new Date().toISOString();
-  const result = db
-    .prepare(
-      "UPDATE agents SET status = 'error', completed_at = ? WHERE chat_jid = ? AND kind = 'task' AND status = 'running'",
-    )
-    .run(now, chatJid);
-  return result.changes;
-}
-
-export function markAllRunningTaskAgentsAsError(
-  summary = '进程重启，任务中断',
-): number {
-  const now = new Date().toISOString();
-  const result = db
-    .prepare(
-      "UPDATE agents SET status = 'error', completed_at = ?, result_summary = COALESCE(result_summary, ?) WHERE kind = 'task' AND status = 'running'",
-    )
-    .run(now, summary);
-  return result.changes;
-}
-
-/**
- * Mark stale spawn agents (idle/running) as error at startup.
- * After a process restart, spawn agents that were idle or running can never
- * resume — their in-memory task callbacks are lost. Mark them as error so
- * they don't render as "正在思考..." in the frontend.
- */
-export function markStaleSpawnAgentsAsError(
-  summary = '进程重启，并行任务中断',
-): number {
-  const now = new Date().toISOString();
-  const result = db
-    .prepare(
-      "UPDATE agents SET status = 'error', completed_at = ?, result_summary = COALESCE(result_summary, ?) WHERE kind = 'spawn' AND status IN ('idle', 'running')",
-    )
-    .run(now, summary);
-  return result.changes;
-}
-
-export function listActiveConversationAgents(): SubAgent[] {
-  return (
-    db
-      .prepare(
-        "SELECT * FROM agents WHERE kind IN ('conversation', 'spawn') AND status IN ('running', 'idle')",
-      )
-      .all() as Record<string, unknown>[]
-  ).map(mapAgentRow);
-}
-
-export function deleteAgent(id: string): void {
-  db.transaction(() => {
-    // A product Session can own an SDK runtime resume row and channel mounts;
-    // clear all three projections together so direct DB callers cannot leave
-    // routable ghosts behind.
-    db.prepare(
-      `UPDATE registered_groups
-       SET target_agent_id = NULL, binding_mode = 'single_context'
-       WHERE target_agent_id = ?`,
-    ).run(id);
-    db.prepare('DELETE FROM channel_mounts WHERE session_id = ?').run(id);
-    db.prepare('DELETE FROM agent_channel_mounts WHERE session_id = ?').run(id);
-    db.prepare(
-      'DELETE FROM workspace_runtime_sessions WHERE runtime_agent_id = ?',
-    ).run(id);
-    db.prepare('DELETE FROM sessions WHERE agent_id = ?').run(id);
-    deleteImContextBindingsByAgent(id);
-    db.prepare('DELETE FROM agents WHERE id = ?').run(id);
-  })();
-}
-
-function mapAgentRow(row: Record<string, unknown>): SubAgent {
-  return {
-    id: String(row.id),
-    group_folder: String(row.group_folder),
-    chat_jid: String(row.chat_jid),
-    name: String(row.name),
-    prompt: String(row.prompt),
-    status: (row.status as AgentStatus) || 'running',
-    kind: (row.kind as AgentKind) || 'task',
-    created_by: typeof row.created_by === 'string' ? row.created_by : null,
-    created_at: String(row.created_at),
-    completed_at:
-      typeof row.completed_at === 'string' ? row.completed_at : null,
-    result_summary:
-      typeof row.result_summary === 'string' ? row.result_summary : null,
-    last_im_jid: typeof row.last_im_jid === 'string' ? row.last_im_jid : null,
-    spawned_from_jid:
-      typeof row.spawned_from_jid === 'string' ? row.spawned_from_jid : null,
-    source_kind:
-      typeof row.source_kind === 'string'
-        ? (row.source_kind as
-            | 'manual'
-            | 'native_thread'
-            | 'feishu_thread'
-            | 'auto_im')
-        : null,
-    thread_id: typeof row.thread_id === 'string' ? row.thread_id : null,
-    root_message_id:
-      typeof row.root_message_id === 'string' ? row.root_message_id : null,
-    title_source:
-      typeof row.title_source === 'string'
-        ? (row.title_source as
-            | 'manual'
-            | 'native_root'
-            | 'feishu_root'
-            | 'auto'
-            | 'auto_pending')
-        : null,
-    last_active_at:
-      typeof row.last_active_at === 'string' ? row.last_active_at : null,
-  };
-}
-
-export function deleteMessagesForChatJid(chatJid: string): void {
-  db.prepare('DELETE FROM messages WHERE chat_jid = ?').run(chatJid);
-  db.prepare('DELETE FROM chats WHERE jid = ?').run(chatJid);
-}
-
-export function getMessage(
-  chatJid: string,
-  messageId: string,
-): {
-  id: string;
-  chat_jid: string;
-  sender: string | null;
-  is_from_me: number;
-} | null {
-  const row = db
-    .prepare(
-      'SELECT id, chat_jid, sender, is_from_me FROM messages WHERE id = ? AND chat_jid = ?',
-    )
-    .get(messageId, chatJid) as
-    | {
-        id: string;
-        chat_jid: string;
-        sender: string | null;
-        is_from_me: number;
-      }
-    | undefined;
-  return row ?? null;
-}
-
-/** Read the host-persisted human input used to authorize Agent Builder calls. */
-export function getAgentBuilderInputMessage(
-  chatJid: string,
-  messageId: string,
-): {
-  id: string;
-  chat_jid: string;
-  content: string;
-  sender: string | null;
-  source_jid: string | null;
-  is_from_me: number;
-  source_kind: string | null;
-  task_id: string | null;
-} | null {
-  const row = db
-    .prepare(
-      `SELECT id, chat_jid, content, sender, source_jid, is_from_me, source_kind, task_id
-       FROM messages WHERE id = ? AND chat_jid = ? LIMIT 1`,
-    )
-    .get(messageId, chatJid) as
-    | {
-        id: string;
-        chat_jid: string;
-        content: unknown;
-        sender: string | null;
-        source_jid: string | null;
-        is_from_me: number;
-        source_kind: string | null;
-        task_id: string | null;
-      }
-    | undefined;
-  return row
-    ? {
-        ...row,
-        content: toUtf8String(row.content),
-      }
-    : null;
-}
-
-export function deleteMessage(chatJid: string, messageId: string): boolean {
-  const result = db
-    .prepare('DELETE FROM messages WHERE id = ? AND chat_jid = ?')
-    .run(messageId, chatJid);
-  return result.changes > 0;
-}
+export {
+  createAgent,
+  getAgent,
+  listAgentsByJid,
+  updateAgentStatus,
+  updateAgentLastImJid,
+  updateAgentInfo,
+  updateAgentContextInfo,
+  deleteCompletedAgents,
+  archiveInactiveConversationAgents,
+  getRunningTaskAgentsByChat,
+  markRunningTaskAgentsAsError,
+  markAllRunningTaskAgentsAsError,
+  markStaleSpawnAgentsAsError,
+  listActiveConversationAgents,
+  deleteAgent,
+} from './db/sub-agents.js';
 
 /**
  * Close the database connection.
@@ -5768,8 +4522,9 @@ export function deleteMessage(chatJid: string, messageId: string): boolean {
  */
 export function closeDatabase(): void {
   bindTasksDatabase(null);
+  bindDatabase(null);
   _stmts = null;
-  _newMsgStmtCache.clear();
+  resetChatStatementCaches();
   bindChannelReliabilityDatabase(null);
   bindWorkspaceMemoryDatabase(null);
   bindOwnerProfileDatabase(null);
