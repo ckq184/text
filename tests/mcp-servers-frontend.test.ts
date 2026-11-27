@@ -20,25 +20,17 @@ import {
 import {
   buildMcpPolicyOptions,
   mcpServerEndpoint,
-  normalizeMcpPolicyReferences,
-  normalizeMcpServers,
-  parseMcpSourceKey,
 } from '../web/src/utils/mcp-servers';
 
 const server = (overrides: Partial<McpServer> = {}): McpServer => ({
   id: 'github',
-  source: 'user',
-  sourceKey: 'user:github',
-  readonly: false,
-  conflictSources: ['user'],
-  effective: true,
   command: 'npx',
   enabled: true,
   addedAt: '2026-07-14T00:00:00.000Z',
   ...overrides,
 });
 
-describe('source-qualified MCP frontend behavior', () => {
+describe('single-list MCP frontend behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useMcpServersStore.setState({
@@ -49,181 +41,103 @@ describe('source-qualified MCP frontend behavior', () => {
     });
   });
 
-  test('keeps same-name system and user definitions distinct and marks user effective', () => {
-    const normalized = normalizeMcpServers([
-      server({
-        source: 'system',
-        sourceKey: 'system:github',
-        readonly: true,
-      }),
-      server(),
-    ]);
-
-    expect(normalized).toHaveLength(2);
-    expect(normalized.map((item) => item.sourceKey)).toEqual([
-      'system:github',
-      'user:github',
-    ]);
-    expect(normalized[0]).toMatchObject({
-      conflictSources: ['system', 'user'],
-      effective: false,
-    });
-    expect(normalized[1]).toMatchObject({
-      conflictSources: ['system', 'user'],
-      effective: true,
-    });
-  });
-
-  test('falls back to enabled system definition when same-name user MCP is disabled', () => {
-    const normalized = normalizeMcpServers([
-      server({ source: 'system', sourceKey: 'system:github' }),
-      server({ enabled: false }),
-    ]);
-    expect(normalized[0].effective).toBe(true);
-    expect(normalized[1].effective).toBe(false);
-  });
-
-  test('builds source-qualified endpoints and migrates historical bare policy ids', () => {
-    expect(parseMcpSourceKey('system:git/hub')).toEqual({
-      source: 'system',
-      id: 'git/hub',
-    });
-    expect(mcpServerEndpoint('system:git/hub')).toBe(
-      '/api/mcp-servers/git%2Fhub?source=system',
-    );
-    expect(normalizeMcpPolicyReferences(['legacy', 'system:platform'])).toEqual(
-      ['user:legacy', 'system:platform'],
-    );
-  });
-
-  test('loads both source layers without overwriting equal ids', async () => {
+  test('loads one list without scope or conflict bookkeeping', async () => {
     vi.mocked(api.get).mockResolvedValue({
       servers: [
-        server({
-          source: 'system',
-          sourceKey: 'system:github',
-          readonly: true,
-        }),
-        server(),
+        server({ envKeys: undefined, headerKeys: undefined }),
+        server({ id: 'remote', type: 'http', url: 'https://example.test' }),
       ],
     });
 
     await useMcpServersStore.getState().loadServers();
 
     expect(api.get).toHaveBeenCalledWith('/api/mcp-servers');
-    expect(
-      useMcpServersStore.getState().servers.map((item) => item.sourceKey),
-    ).toEqual(['system:github', 'user:github']);
+    const state = useMcpServersStore.getState();
+    expect(state.servers.map((item) => item.id)).toEqual(['github', 'remote']);
+    expect(state.servers[0]).toMatchObject({ envKeys: [], headerKeys: [] });
+    expect(state.servers[0]).not.toHaveProperty('source');
+    expect(state.servers[0]).not.toHaveProperty('sourceKey');
+    expect(state.servers[0]).not.toHaveProperty('memberAccess');
   });
 
-  test('passes scope on create and source on detail, update, toggle and delete', async () => {
-    vi.mocked(api.post).mockResolvedValue({ server: server() });
+  test('uses bare id endpoints for detail, update, toggle and delete', async () => {
     vi.mocked(api.get)
       .mockResolvedValueOnce({ servers: [] })
       .mockResolvedValueOnce({ server: server() })
       .mockResolvedValue({ servers: [] });
+    vi.mocked(api.post).mockResolvedValue({ server: server() });
     vi.mocked(api.patch).mockResolvedValue({ success: true });
     vi.mocked(api.delete).mockResolvedValue({ success: true });
 
     const store = useMcpServersStore.getState();
     await store.addServer({
       id: 'platform',
-      scope: 'system',
       command: 'platform-mcp',
-      memberAccess: 'admin_only',
     });
     expect(api.post).toHaveBeenCalledWith('/api/mcp-servers', {
       id: 'platform',
-      scope: 'system',
       command: 'platform-mcp',
-      memberAccess: 'admin_only',
     });
 
-    await store.getServer('system:platform');
-    expect(api.get).toHaveBeenCalledWith(
-      '/api/mcp-servers/platform?source=system',
-    );
+    await store.getServer('git/hub');
+    expect(api.get).toHaveBeenCalledWith('/api/mcp-servers/git%2Fhub');
 
-    await store.updateServer('system:platform', { description: 'shared' });
-    expect(api.patch).toHaveBeenCalledWith(
-      '/api/mcp-servers/platform?source=system',
-      { description: 'shared' },
-    );
+    await store.updateServer('platform', { description: 'updated' });
+    expect(api.patch).toHaveBeenCalledWith('/api/mcp-servers/platform', {
+      description: 'updated',
+    });
 
-    await store.toggleServer('user:github', false);
-    expect(api.patch).toHaveBeenCalledWith(
-      '/api/mcp-servers/github?source=user',
-      { enabled: false },
-    );
+    await store.toggleServer('github', false);
+    expect(api.patch).toHaveBeenCalledWith('/api/mcp-servers/github', {
+      enabled: false,
+    });
 
-    await store.deleteServer('user:github');
-    expect(api.delete).toHaveBeenCalledWith(
-      '/api/mcp-servers/github?source=user',
-    );
+    await store.deleteServer('github');
+    expect(api.delete).toHaveBeenCalledWith('/api/mcp-servers/github');
   });
 
-  test('Agent picker values are sourceKeys and imported host copies stay user-scoped', () => {
-    const options = buildMcpPolicyOptions(
-      normalizeMcpServers([
-        server({ source: 'system', sourceKey: 'system:github' }),
-        server({ importedFromHost: true }),
-      ]),
-    );
-
-    expect(options.map((option) => option.id)).toEqual([
-      'system:github',
-      'user:github',
+  test('Agent picker values are bare ids and exclude disabled servers', () => {
+    const options = buildMcpPolicyOptions([
+      server(),
+      server({ id: 'disabled', enabled: false }),
+      server({ id: 'remote', type: 'http', url: 'https://example.test' }),
     ]);
-    expect(options[1].name).toContain('我的');
+
+    expect(options.map((option) => option.id)).toEqual(['github', 'remote']);
+    expect(options[0].name).toBe('github');
+    expect(mcpServerEndpoint('github')).toBe('/api/mcp-servers/github');
   });
 
-  test('excludes admin-only system MCP from member Agent policy options', () => {
-    const options = buildMcpPolicyOptions(
-      normalizeMcpServers([
-        server({
-          source: 'system',
-          sourceKey: 'system:private',
-          memberAccess: 'admin_only',
-          runtimeAvailable: false,
-        }),
-        server({
-          id: 'shared',
-          source: 'system',
-          sourceKey: 'system:shared',
-          memberAccess: 'shared',
-          runtimeAvailable: true,
-        }),
-      ]),
-    );
-
-    expect(options.map((option) => option.id)).toEqual(['system:shared']);
-  });
-
-  test('system create/edit forms keep member access out of the UI', () => {
-    const addDialog = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        'web/src/components/mcp-servers/AddMcpServerDialog.tsx',
-      ),
-      'utf8',
-    );
-    const detail = fs.readFileSync(
-      path.join(
-        process.cwd(),
-        'web/src/components/mcp-servers/McpServerDetail.tsx',
-      ),
-      'utf8',
-    );
-
-    for (const source of [addDialog, detail]) {
-      expect(source).not.toContain('memberAccess');
-      expect(source).not.toContain('成员访问');
-      expect(source).not.toContain('共享给成员');
+  test('MCP UI and store no longer expose scope or member access', () => {
+    const files = [
+      'web/src/pages/McpServersPage.tsx',
+      'web/src/components/mcp-servers/AddMcpServerDialog.tsx',
+      'web/src/components/mcp-servers/McpServerCard.tsx',
+      'web/src/components/mcp-servers/McpServerDetail.tsx',
+      'web/src/stores/mcp-servers.ts',
+      'web/src/utils/mcp-servers.ts',
+    ];
+    for (const file of files) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+      for (const removed of [
+        'memberAccess',
+        'sourceKey',
+        'McpServerSource',
+        '?source=',
+        'conflictSources',
+        'runtimeAvailable',
+      ]) {
+        expect(source, `${file} still contains ${removed}`).not.toContain(
+          removed,
+        );
+      }
     }
-    // 隐藏的只是成员访问控件；系统 MCP 徽标仍保留。
-    expect(detail).toContain(
-      "{server.source === 'system' ? '系统 MCP' : '我的 MCP'}",
+    const page = fs.readFileSync(
+      path.join(process.cwd(), 'web/src/pages/McpServersPage.tsx'),
+      'utf8',
     );
+    expect(page).not.toContain('系统 MCP');
+    expect(page).not.toContain('我的 MCP');
   });
 
   test('toggle failures preserve the loaded list and reject for row-level feedback', async () => {
@@ -235,7 +149,7 @@ describe('source-qualified MCP frontend behavior', () => {
     vi.mocked(api.patch).mockRejectedValue(new Error('connection refused'));
 
     await expect(
-      useMcpServersStore.getState().toggleServer(current.sourceKey, false),
+      useMcpServersStore.getState().toggleServer(current.id, false),
     ).rejects.toThrow('connection refused');
 
     expect(useMcpServersStore.getState()).toMatchObject({

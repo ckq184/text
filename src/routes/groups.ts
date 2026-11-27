@@ -109,7 +109,7 @@ import {
   startPinnedHttpsProxy,
 } from '../safe-git-proxy.js';
 import {
-  SYSTEM_CAPABILITY_LOCK_KEY,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 
@@ -906,7 +906,7 @@ groupRoutes.post('/', authMiddleware, async (c) => {
   let hostOnlyPolicyChangedDuringCreate = false;
   try {
     publishedAgentProfile = await withCapabilityScopeLocks(
-      [SYSTEM_CAPABILITY_LOCK_KEY],
+      [ACCOUNT_CAPABILITY_LOCK_KEY],
       async () => {
         const profile = await withAgentProfileLocks([agentProfile.id], () => {
           // The target may have been archived while the request performed its

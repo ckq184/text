@@ -25,9 +25,8 @@ function skill(overrides: Partial<Skill>): Skill {
 }
 
 describe('frontend capability source semantics', () => {
-  test('labels every MCP layer returned by the backend', () => {
-    expect(capabilitySourceLabel('system')).toBe('系统 MCP');
-    expect(capabilitySourceLabel('user')).toBe('我的 MCP');
+  test('labels every capability layer returned by the backend', () => {
+    expect(capabilitySourceLabel('managed')).toBe('系统附加');
     expect(capabilitySourceLabel('host')).toBe('宿主机');
     expect(capabilitySourceLabel('workspace')).toBe('工作区项目');
   });

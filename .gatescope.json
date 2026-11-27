@@ -1,5 +1,5 @@
 {
-  "task": "THESIS-36 Skills 与 feishu-cli 单一目录 - data/skills 与 data/config/user-cli/feishu-cli 固定目录、派生缓存去 owner 段、Skills 路由与 IPC 去 userId",
+  "task": "THESIS-36 与 THESIS-37 合入 main - THESIS-36 Skills 与 feishu-cli 单一目录（data/skills 与 data/config/user-cli/feishu-cli 固定、派生缓存去 owner 段、Skills 路由与 IPC 去 userId）与 THESIS-37 MCP 单一作用域（data/mcp-servers 单存储、删 scope/memberAccess/system 伪用户、旧 system:/user: 引用按缺失失败、前端单列表）",
   "base": "340520b",
   "allow": [
     ".gatescope.json",
@@ -21,6 +21,24 @@
     "src/container-runner.ts",
     "src/routes/agent-profiles.ts",
     "src/routes/mcp-servers.ts",
-    "tests/**"
+    "tests/**",
+    "docs/API.md",
+    "docs/issues4/THESIS-37-single-scope-mcp.md",
+    "docs/issues4/task-personal-slim-plan.md",
+    "docs/thesis-37-single-scope-mcp-plan.md",
+    "src/capability-runtime-mutation.ts",
+    "src/mcp-utils.ts",
+    "src/routes/config.ts",
+    "src/routes/groups.ts",
+    "web/src/components/mcp-servers/AddMcpServerDialog.tsx",
+    "web/src/components/mcp-servers/McpServerCard.tsx",
+    "web/src/components/mcp-servers/McpServerDetail.tsx",
+    "web/src/components/settings/MainAgentCapabilitiesSection.tsx",
+    "web/src/hooks/useAgentRuntimePolicy.ts",
+    "web/src/pages/McpServersPage.tsx",
+    "web/src/stores/mcp-servers.ts",
+    "web/src/types.ts",
+    "web/src/utils/capability-sources.ts",
+    "web/src/utils/mcp-servers.ts"
   ]
 }

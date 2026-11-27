@@ -81,7 +81,7 @@ describe('personal-edition UI wording contract', () => {
     expect(read('web/src/constants/im.ts')).toContain('响应允许成员的所有消息');
   });
 
-  test('MCP member access control is hidden while API fields stay', () => {
+  test('MCP member access control and API fields are removed', () => {
     for (const file of [
       'web/src/components/mcp-servers/AddMcpServerDialog.tsx',
       'web/src/components/mcp-servers/McpServerDetail.tsx',
@@ -92,9 +92,11 @@ describe('personal-edition UI wording contract', () => {
       expect(source).not.toContain('共享给成员');
     }
 
-    // D-U2 ①：只隐藏界面控件，接口与存储字段保留，存量值不受影响。
-    expect(read('web/src/stores/mcp-servers.ts')).toContain('memberAccess');
-    expect(read('src/routes/mcp-servers.ts')).toContain('memberAccess');
+    // THESIS-37：单一作用域后接口与存储字段一并删除；路由只保留明确拒绝。
+    expect(read('web/src/stores/mcp-servers.ts')).not.toContain('memberAccess');
+    expect(read('src/routes/mcp-servers.ts')).toContain(
+      'memberAccess is no longer supported',
+    );
   });
 
   test('rewritten surfaces use functional wording instead of empty text', () => {

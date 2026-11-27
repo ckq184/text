@@ -42,7 +42,7 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
   useEffect(() => {
     setEditing(false);
     setSecretRows(null);
-  }, [server?.sourceKey]);
+  }, [server?.id]);
 
   if (!server) {
     return (
@@ -56,14 +56,9 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
 
   const isHttp = server.type === 'http' || server.type === 'sse';
   const isImported = server.importedFromHost || server.syncedFromHost;
-  const hasConflict = server.conflictSources.length > 1;
   const secretKeys = isHttp
     ? (server.headerKeys ?? [])
     : (server.envKeys ?? []);
-  const hasHiddenSystemSecretKeys =
-    server.source === 'system' &&
-    server.readonly &&
-    (isHttp ? server.hasHeaderSecrets : server.hasEnvSecrets);
   const secretLabel = isHttp ? '请求 Headers' : '环境变量';
 
   const startEdit = () => {
@@ -83,7 +78,7 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
         secretRows,
       );
       await updateServer(
-        server.sourceKey,
+        server.id,
         isHttp
           ? {
               url: editUrl.trim(),
@@ -112,7 +107,7 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
     setSaving(true);
     try {
       await updateServer(
-        server.sourceKey,
+        server.id,
         buildMcpSecretClear(isHttp ? 'headers' : 'env'),
       );
       setSecretRows(null);
@@ -128,7 +123,7 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
     if (!confirm(`确认删除 MCP 服务器「${server.id}」？`)) return;
     setDeleting(true);
     try {
-      await deleteServer(server.sourceKey);
+      await deleteServer(server.id);
       onDeleted?.();
       toast.success('MCP 服务器已删除');
     } catch (error) {
@@ -144,15 +139,6 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-xl font-semibold">{server.id}</h2>
-            <span
-              className={`rounded px-2 py-0.5 text-xs ${
-                server.source === 'system'
-                  ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'bg-muted text-muted-foreground'
-              }`}
-            >
-              {server.source === 'system' ? '系统 MCP' : '我的 MCP'}
-            </span>
             {isImported && (
               <span className="inline-flex items-center gap-1 rounded bg-warning-bg px-2 py-0.5 text-xs text-warning">
                 <Download size={10} /> 宿主机副本
@@ -171,43 +157,28 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
           )}
         </div>
         <div className="flex gap-2">
-          {!editing && !server.readonly && (
+          {!editing && (
             <Button type="button" variant="ghost" size="sm" onClick={startEdit}>
               <Pencil size={15} />
               编辑
             </Button>
           )}
-          {!server.readonly && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-error hover:text-error"
-              disabled={deleting}
-              onClick={() => void handleDelete()}
-            >
-              <Trash2 size={15} />
-              {deleting ? '删除中…' : '删除'}
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-error hover:text-error"
+            disabled={deleting}
+            onClick={() => void handleDelete()}
+          >
+            <Trash2 size={15} />
+            {deleting ? '删除中…' : '删除'}
+          </Button>
         </div>
       </div>
 
       {editing ? (
         <div className="space-y-5 p-5 sm:p-6">
-          {server.readonly && (
-            <p className="rounded-lg bg-muted px-3 py-2 text-xs leading-5 text-muted-foreground">
-              系统 MCP 统一维护，你可以查看并在智能体能力中引用，但不能修改。
-            </p>
-          )}
-          {hasConflict && (
-            <p className="rounded-lg border border-warning/20 bg-warning-bg px-3 py-2 text-xs leading-5 text-warning">
-              存在同名的系统与用户配置。运行时按系统层、用户层顺序合并，
-              {server.effective
-                ? '当前这份配置生效。'
-                : '当前由“我的 MCP”配置覆盖。'}
-            </p>
-          )}
           {isHttp ? (
             <Field label="URL">
               <Input
@@ -393,28 +364,24 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
         </div>
       ) : (
         <div className="space-y-5 p-5 sm:p-6">
-          {server.runtimeAvailable !== false && (
-            <>
-              <Field label={isHttp ? '连接地址' : '命令'}>
-                <div className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-sm">
-                  {isHttp ? server.url : server.command}
-                </div>
-              </Field>
-              {!isHttp && server.args && server.args.length > 0 && (
-                <Field label="参数">
-                  <div className="flex flex-wrap gap-1.5">
-                    {server.args.map((arg, index) => (
-                      <code
-                        key={index}
-                        className="rounded bg-muted px-2 py-1 text-xs"
-                      >
-                        {arg}
-                      </code>
-                    ))}
-                  </div>
-                </Field>
-              )}
-            </>
+          <Field label={isHttp ? '连接地址' : '命令'}>
+            <div className="break-all rounded-lg bg-muted px-3 py-2 font-mono text-sm">
+              {isHttp ? server.url : server.command}
+            </div>
+          </Field>
+          {!isHttp && server.args && server.args.length > 0 && (
+            <Field label="参数">
+              <div className="flex flex-wrap gap-1.5">
+                {server.args.map((arg, index) => (
+                  <code
+                    key={index}
+                    className="rounded bg-muted px-2 py-1 text-xs"
+                  >
+                    {arg}
+                  </code>
+                ))}
+              </div>
+            </Field>
           )}
           <Field label={secretLabel}>
             {secretKeys.length > 0 ? (
@@ -432,10 +399,6 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
                   </div>
                 ))}
               </div>
-            ) : hasHiddenSystemSecretKeys ? (
-              <p className="text-xs text-muted-foreground">
-                已配置（名称不可见）
-              </p>
             ) : (
               <p className="text-xs text-muted-foreground">未配置</p>
             )}

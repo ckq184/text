@@ -27,9 +27,7 @@ export function McpServersPage() {
 
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin');
 
-  const [selectedSourceKey, setSelectedSourceKey] = useState<string | null>(
-    null,
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedServer, setSelectedServer] = useState<McpServer | null>(null);
   const [selectedLoading, setSelectedLoading] = useState(false);
   const [selectedError, setSelectedError] = useState<string | null>(null);
@@ -53,18 +51,16 @@ export function McpServersPage() {
     );
   }, [servers, searchQuery]);
 
-  const userServers = filtered.filter((server) => server.source === 'user');
-  const systemServers = filtered.filter((server) => server.source === 'system');
   const importedCount = servers.filter(
     (server) => server.importedFromHost || server.syncedFromHost,
   ).length;
 
   const enabledCount = servers.filter((s) => s.enabled).length;
   const selectedSummary =
-    servers.find((server) => server.sourceKey === selectedSourceKey) || null;
+    servers.find((server) => server.id === selectedId) || null;
 
   useEffect(() => {
-    if (!selectedSourceKey || !selectedSummary) {
+    if (!selectedId || !selectedSummary) {
       setSelectedServer(null);
       setSelectedError(null);
       return;
@@ -73,14 +69,10 @@ export function McpServersPage() {
     let cancelled = false;
     setSelectedLoading(true);
     setSelectedError(null);
-    getServer(selectedSourceKey)
+    getServer(selectedId)
       .then((server) => {
         if (!cancelled) {
-          setSelectedServer({
-            ...server,
-            conflictSources: selectedSummary.conflictSources,
-            effective: selectedSummary.effective,
-          });
+          setSelectedServer(server);
         }
       })
       .catch((error) => {
@@ -98,7 +90,7 @@ export function McpServersPage() {
     return () => {
       cancelled = true;
     };
-  }, [getServer, selectedSourceKey, selectedSummary]);
+  }, [getServer, selectedId, selectedSummary]);
 
   const handleSync = async () => {
     setSyncMessage(null);
@@ -125,7 +117,7 @@ export function McpServersPage() {
         <div className="bg-background border-b border-border px-6 py-4">
           <PageHeader
             title="MCP 服务器"
-            subtitle={`我的 ${servers.filter((server) => server.source === 'user').length} · 系统 ${servers.filter((server) => server.source === 'system').length} · 启用 ${enabledCount}${importedCount > 0 ? ` · 宿主机副本 ${importedCount}` : ''}`}
+            subtitle={`共 ${servers.length} · 启用 ${enabledCount}${importedCount > 0 ? ` · 宿主机副本 ${importedCount}` : ''}`}
             actions={
               <div className="flex items-center gap-3">
                 {isAdmin && (
@@ -211,50 +203,16 @@ export function McpServersPage() {
                   }
                 />
               ) : (
-                <>
-                  {userServers.length > 0 && (
-                    <div>
-                      <h2 className="text-sm font-semibold text-muted-foreground mb-3">
-                        我的 MCP ({userServers.length})
-                      </h2>
-                      <div className="space-y-2">
-                        {userServers.map((server) => (
-                          <McpServerCard
-                            key={server.sourceKey}
-                            server={server}
-                            selected={selectedSourceKey === server.sourceKey}
-                            onSelect={() =>
-                              setSelectedSourceKey(server.sourceKey)
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {systemServers.length > 0 && (
-                    <div>
-                      <h2 className="text-sm font-semibold text-muted-foreground mb-3">
-                        系统 MCP ({systemServers.length})
-                      </h2>
-                      <p className="mb-3 text-xs leading-5 text-muted-foreground">
-                        系统列表对所有账号可见，配置在此统一维护。系统与个人存在同名配置时，个人配置优先。
-                      </p>
-                      <div className="space-y-2">
-                        {systemServers.map((server) => (
-                          <McpServerCard
-                            key={server.sourceKey}
-                            server={server}
-                            selected={selectedSourceKey === server.sourceKey}
-                            onSelect={() =>
-                              setSelectedSourceKey(server.sourceKey)
-                            }
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
+                <div className="space-y-2">
+                  {filtered.map((server) => (
+                    <McpServerCard
+                      key={server.id}
+                      server={server}
+                      selected={selectedId === server.id}
+                      onSelect={() => setSelectedId(server.id)}
+                    />
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -275,14 +233,14 @@ export function McpServersPage() {
             ) : (
               <McpServerDetail
                 server={selectedServer}
-                onDeleted={() => setSelectedSourceKey(null)}
+                onDeleted={() => setSelectedId(null)}
               />
             )}
           </div>
         </div>
 
         {/* Mobile detail */}
-        {selectedSourceKey && (
+        {selectedId && (
           <div className="lg:hidden p-4">
             {selectedLoading ? (
               <div className="flex min-h-32 items-center justify-center rounded-xl border border-border">
@@ -298,7 +256,7 @@ export function McpServersPage() {
             ) : (
               <McpServerDetail
                 server={selectedServer}
-                onDeleted={() => setSelectedSourceKey(null)}
+                onDeleted={() => setSelectedId(null)}
               />
             )}
           </div>
@@ -307,7 +265,6 @@ export function McpServersPage() {
 
       <AddMcpServerDialog
         open={showAddDialog}
-        isAdmin={isAdmin}
         onClose={() => setShowAddDialog(false)}
         onAdd={handleAdd}
       />

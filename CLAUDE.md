@@ -227,7 +227,7 @@ data/
 ├── memory/
 ├── skills/
 ├── builtin-skills/
-├── mcp-servers/{userId}/
+├── mcp-servers/
 ├── agent-profile-runtime/
 ├── env/
 └── extra/
@@ -259,7 +259,7 @@ Channel Reliability 的 Inbox/Turn/Outbox/Card 表由
 - 登录限流按用户名与来源 IP 计数，超过阈值返回 429。
 - 系统只剩管理员一个角色：系统配置、Host 集成、系统外观与运行状态管理操作只需有效登录会话；`GET /api/status` 同样对已登录账号开放。
 - Host 工作区由服务端强制使用 Host；启动前用 `canExecuteOnHost(getActiveAccount())` 复查唯一账号仍为 active。
-- Web 账号侧没有数据归属判断：资源存在即可达，不存在返回 404；主工作区不可删除。`created_by`、`owner_user_id`、`user_id` 在写入时填唯一账号 id，Web 路由与 DB 访问器的读路径和授权不使用；运行时结构也不再按用户分组：IM 连接池按渠道账号管理，WebSocket 广播发给所有已登录会话。按用户存储（Skills、MCP、容器上下文目录）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（`resolveEffectiveAgentProfile` 读 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续存储包收口。非请求上下文（IM、IPC、调度器、启动）取账号用 `getActiveAccount()`。
+- Web 账号侧没有数据归属判断：资源存在即可达，不存在返回 404；主工作区不可删除。`created_by`、`owner_user_id`、`user_id` 在写入时填唯一账号 id，Web 路由与 DB 访问器的读路径和授权不使用；运行时结构也不再按用户分组：IM 连接池按渠道账号管理，WebSocket 广播发给所有已登录会话。按用户存储（Skills、容器上下文目录；MCP 已收口为 `data/mcp-servers/` 单一存储）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（`resolveEffectiveAgentProfile` 读 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续存储包收口。非请求上下文（IM、IPC、调度器、启动）取账号用 `getActiveAccount()`。
 - IM 侧访问控制独立于 Web 会话：机器人主人、发送者白名单、响应对象、激活方式与 IM 命令的主人约束。
 - 敏感写操作必须先停止或暂停相关 Runner，并在提交失败时恢复队列。
 - API 返回资源不存在时使用 404。

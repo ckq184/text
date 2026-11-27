@@ -15,7 +15,7 @@
 2. **宿主机执行**：Host Runner、Host 目录挂载与 Script 任务的执行许可。
 3. **IM 侧访问控制**：渠道消息的发送者身份与命令约束。
 
-Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构也不再按用户分组：IM 连接池按渠道账号（`channel_accounts.id`）管理，WebSocket 广播发给所有已登录会话。按用户存储（Skills、MCP、容器上下文的目录）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（按 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续的存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
+Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构也不再按用户分组：IM 连接池按渠道账号（`channel_accounts.id`）管理，WebSocket 广播发给所有已登录会话。按用户存储（Skills、容器上下文的目录；MCP 已收口为 `data/mcp-servers/` 单一存储）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（按 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续的存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
 
 ## 1. 第一层：登录会话
 
@@ -56,27 +56,27 @@ Origin 校验独立于 HTTP CORS：同源放行；存在 Origin 但不在白名�
 
 系统只剩管理员一个角色，管理操作只要求有效登录会话：
 
-| 路由族/操作                             | 要求                                         |
-| --------------------------------------- | -------------------------------------------- |
-| Provider、系统容量、Host 集成、系统外观 | 登录                                         |
-| 系统 MCP 写入                           | 登录（唯一账号恒为管理员，可见性语义待统一） |
-| `/api/docker/pull`、运行监控管理        | 登录                                         |
-| `/api/status/channel-outbox/*` 人工裁决 | 登录                                         |
-| `POST /api/groups/:jid/reset-owner`     | 登录的应急入口，同时仍验证目标资源存在       |
+| 路由族/操作                             | 要求                                   |
+| --------------------------------------- | -------------------------------------- |
+| Provider、系统容量、Host 集成、系统外观 | 登录                                   |
+| MCP 写入                                | 登录（`sync-host` 额外要求管理员）     |
+| `/api/docker/pull`、运行监控管理        | 登录                                   |
+| `/api/status/channel-outbox/*` 人工裁决 | 登录                                   |
+| `POST /api/groups/:jid/reset-owner`     | 登录的应急入口，同时仍验证目标资源存在 |
 
-`GET /api/status` 对已登录账号开放。系统 MCP 的 `system` 作用域与 `memberAccess` 不在本层展开。API 不回传 Secret 明文。
+`GET /api/status` 对已登录账号开放。MCP 只有单一托管列表，不再有 `system` 作用域与 `memberAccess`。API 不回传 Secret 明文。MCP 写操作当前只要求登录，不区分角色（单账号恒为管理员）；若将来恢复多账号，需要重新加管理员门禁。
 
 ### 1.5 资源可达性
 
 #### 1.5.1 账号资源
 
-| 路由族                                              | 要求                                                     |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| `/api/auth/me`、profile、password、sessions、avatar | 登录，仅当前账号                                         |
-| `/api/agent-profiles/*`                             | 登录；不按 `owner_user_id` 过滤                          |
-| `/api/channel-accounts/*`                           | 登录；不按 `owner_user_id` 过滤，渠道多账号仍各自独立    |
-| `/api/skills/*`                                     | 登录；固定托管目录 `data/skills/` 读写（不按账号分目录） |
-| 用户级 `/api/mcp-servers/*`                         | 登录；按账号存储目录读写                                 |
+| 路由族                                              | 要求                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------- |
+| `/api/auth/me`、profile、password、sessions、avatar | 登录，仅当前账号                                                       |
+| `/api/agent-profiles/*`                             | 登录；不按 `owner_user_id` 过滤                                        |
+| `/api/channel-accounts/*`                           | 登录；不按 `owner_user_id` 过滤，渠道多账号仍各自独立                  |
+| `/api/skills/*`                                     | 登录；固定托管目录 `data/skills/` 读写（不按账号分目录）               |
+| `/api/mcp-servers/*`                                | 登录；读写单一托管列表，不再按账号或作用域分目录；`sync-host` 仅管理员 |
 
 渠道账号的“多账号”指同一 Provider 下的多个机器人身份，不是多个 Web 用户：每个渠道 JID 与挂载仍携带 `channel_account_id`，凭据只在对应账号的加密 secret 里，互不串用。
 

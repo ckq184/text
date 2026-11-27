@@ -69,7 +69,7 @@ beforeAll(() => {
     path.join(skillDir, 'SKILL.md'),
     '---\nname: Research\ndescription: Test research skill\n---\n',
   );
-  const mcpDir = path.join(tmpDataDir, 'mcp-servers', 'routes-agent-user');
+  const mcpDir = path.join(tmpDataDir, 'mcp-servers');
   fs.mkdirSync(mcpDir, { recursive: true });
   fs.writeFileSync(
     path.join(mcpDir, 'servers.json'),
@@ -81,34 +81,12 @@ beforeAll(() => {
           enabled: true,
           addedAt: '2026-07-10T00:00:00.000Z',
         },
-      },
-    }),
-  );
-  const systemMcpDir = path.join(tmpDataDir, 'mcp-servers', 'system');
-  fs.mkdirSync(systemMcpDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(systemMcpDir, 'servers.json'),
-    JSON.stringify({
-      servers: {
         platform: {
           command: 'platform-mcp',
           enabled: true,
-          memberAccess: 'shared',
-          addedAt: '2026-07-10T00:00:00.000Z',
-        },
-        vault: {
-          command: 'vault-mcp',
-          enabled: true,
-          memberAccess: 'admin_only',
           addedAt: '2026-07-10T00:00:00.000Z',
         },
       },
-    }),
-  );
-  fs.writeFileSync(
-    path.join(systemMcpDir, 'secrets.json'),
-    JSON.stringify({
-      servers: { vault: { env: { SYSTEM_TOKEN: 'system-secret' } } },
     }),
   );
 });
@@ -405,57 +383,50 @@ describe('/api/agent-profiles routes', () => {
     });
   });
 
-  test('accepts source-qualified system MCP and keeps bare ids user-scoped', async () => {
+  test('accepts bare MCP ids from the single managed list', async () => {
     const response = await routes.request('/', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         name: 'Scoped MCP Agent',
         runtime_policy: {
-          mcp: { mode: 'custom', ids: ['system:platform', 'github'] },
+          mcp: { mode: 'custom', ids: ['platform', 'github'] },
         },
       }),
     });
     expect(response.status).toBe(201);
     expect((await response.json()).profile.runtime_policy.mcp).toEqual({
       mode: 'custom',
-      ids: ['system:platform', 'github'],
+      ids: ['platform', 'github'],
     });
   });
 
-  test('rejects admin-only system MCP for members with an explicit reason but allows admins', async () => {
-    const memberResponse = await routes.request('/', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: 'Restricted System MCP Agent',
-        runtime_policy: {
-          mcp: { mode: 'custom', ids: ['system:vault'] },
+  test('rejects legacy prefixed MCP references for every role', async () => {
+    for (const role of ['member', 'admin']) {
+      const response = await routes.request('/', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(role === 'admin' ? { 'x-test-role': 'admin' } : {}),
         },
-      }),
-    });
-    expect(memberResponse.status).toBe(400);
-    expect(await memberResponse.json()).toMatchObject({
-      invalid_runtime_policy: {
-        mcp: ['system:vault'],
-        restricted_system_mcp: ['system:vault'],
-      },
-    });
-
-    const adminResponse = await routes.request('/', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({
-        name: 'Admin System MCP Agent',
-        runtime_policy: {
-          mcp: { mode: 'custom', ids: ['system:vault'] },
+        body: JSON.stringify({
+          name: `Legacy MCP Agent ${role}`,
+          runtime_policy: {
+            mcp: { mode: 'custom', ids: ['system:platform', 'user:github'] },
+          },
+        }),
+      });
+      expect(response.status).toBe(400);
+      const body = await response.json();
+      expect(body).toMatchObject({
+        invalid_runtime_policy: {
+          mcp: ['system:platform', 'user:github'],
         },
-      }),
-    });
-    expect(adminResponse.status).toBe(201);
+      });
+      expect(body.invalid_runtime_policy).not.toHaveProperty(
+        'restricted_system_mcp',
+      );
+    }
   });
 
   test('rejects AgentProfile model policy because models are configured by providers', async () => {

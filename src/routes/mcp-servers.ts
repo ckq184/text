@@ -9,19 +9,16 @@ import { listAgentProfiles } from '../db.js';
 import { getEffectiveExternalDir } from '../runtime-config.js';
 import { loadHostClaudeMcpServers } from '../mcp-context.js';
 import {
-  getUserMcpSecretsFilePath,
-  getUserMcpServersDir,
-  getUserMcpServersFilePath,
-  readStoredUserMcpServers,
+  getMcpSecretsFilePath,
+  getMcpServersDir,
+  getMcpServersFilePath,
+  readStoredMcpServers,
   type StoredMcpServerDefinition,
   type StoredMcpServerSecrets,
   type StoredMcpServersFile,
   type StoredMcpSecretsFile,
-  type ManagedMcpScope,
-  type McpMemberAccess,
 } from '../mcp-utils.js';
 import {
-  SYSTEM_CAPABILITY_LOCK_KEY,
   ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
@@ -53,23 +50,22 @@ function validateServerId(id: string): boolean {
   );
 }
 
-async function readMcpServersFile(userId: string): Promise<{
+async function readMcpServersFile(): Promise<{
   definitions: McpServersFile;
   secrets: McpSecretsFile;
 }> {
-  return readStoredUserMcpServers(userId);
+  return readStoredMcpServers();
 }
 
 async function writeMcpServersFile(
-  userId: string,
   definitions: McpServersFile,
   secrets: McpSecretsFile,
 ): Promise<void> {
-  const dir = getUserMcpServersDir(userId);
+  const dir = getMcpServersDir();
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   await fs.chmod(dir, 0o700).catch(() => undefined);
-  const definitionPath = getUserMcpServersFilePath(userId);
-  const secretPath = getUserMcpSecretsFilePath(userId);
+  const definitionPath = getMcpServersFilePath();
+  const secretPath = getMcpSecretsFilePath();
   const suffix = `${process.pid}.${Date.now()}.tmp`;
   const definitionTmp = `${definitionPath}.${suffix}`;
   const secretTmp = `${secretPath}.${suffix}`;
@@ -99,7 +95,7 @@ async function writeMcpServersFile(
 // --- Routes ---
 
 // 单个 MCP server 字段上限：避免认证用户用一个深度对象 / 巨型 args 把
-// data/mcp-servers/{userId}/servers.json 撑成多 MB（每次容器启动会 JSON.parse
+// data/mcp-servers/servers.json 撑成多 MB（每次容器启动会 JSON.parse
 // 整个文件，OOM-class 退化）。配额同 ContainerEnvSchema 的口径。
 const MAX_MCP_STRING_LEN = 4096;
 const MAX_MCP_ARG_LEN = 2048;
@@ -170,28 +166,18 @@ function validateMcpKeyValueRecord(
 
 const mcpServersRoutes = new Hono<{ Variables: Variables }>();
 
-function requestedScope(value: unknown): ManagedMcpScope | null {
-  if (value === undefined || value === null || value === '') return 'user';
-  return value === 'system' || value === 'user' ? value : null;
+function removedScopeFieldError(body: Record<string, unknown>): string | null {
+  if (Object.prototype.hasOwnProperty.call(body, 'scope')) {
+    return 'scope is no longer supported; MCP servers share one managed list';
+  }
+  if (Object.prototype.hasOwnProperty.call(body, 'memberAccess')) {
+    return 'memberAccess is no longer supported; MCP servers share one managed list';
+  }
+  return null;
 }
 
-function scopeOwnerId(scope: ManagedMcpScope, userId: string): string {
-  return scope === 'system' ? 'system' : userId;
-}
-
-function canMutateScope(user: AuthUser, scope: ManagedMcpScope): boolean {
-  return scope === 'user' || user.role === 'admin';
-}
-
-function isMcpMemberAccess(value: unknown): value is McpMemberAccess {
-  return value === 'admin_only' || value === 'shared';
-}
-
-function mcpMutationImpact(
-  scope: ManagedMcpScope,
-  ids?: string[],
-): CapabilityMutationImpact {
-  return { kind: 'mcp', scope, ids };
+function mcpMutationImpact(ids?: string[]): CapabilityMutationImpact {
+  return { kind: 'mcp', ids };
 }
 
 function runtimeMutationFailure(error: unknown, action: string) {
@@ -215,158 +201,89 @@ function runtimeMutationFailure(error: unknown, action: string) {
 }
 
 async function repairPreviousMcpCleanup(
-  scope: ManagedMcpScope,
   ids: string[] | undefined,
   action: string,
 ): Promise<number> {
-  return repairCapabilityRuntimeSafetyBlock(
-    mcpMutationImpact(scope, ids),
-    action,
-  );
+  return repairCapabilityRuntimeSafetyBlock(mcpMutationImpact(ids), action);
 }
 
-// All managed MCP mutations share the same scope locks as Agent policy
-// validation/commit. Locking system + current user also makes cross-scope name
-// collisions deterministic for list/update operations.
+// All managed MCP mutations share the same account-wide capability lock as
+// Agent policy validation/commit, so list/update operations cannot race a
+// policy that selects these servers.
 mcpServersRoutes.use('*', authMiddleware, async (c, next) => {
   if (!['POST', 'PATCH', 'DELETE'].includes(c.req.method)) return next();
-  const user = c.get('user') as AuthUser;
-  return withCapabilityScopeLocks(
-    [SYSTEM_CAPABILITY_LOCK_KEY, ACCOUNT_CAPABILITY_LOCK_KEY],
-    next,
-  );
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], next);
 });
 
 function toMcpServerSummary(
   id: string,
   entry: McpServerEntry,
   secrets?: StoredMcpServerSecrets,
-  source: ManagedMcpScope = 'user',
-  readonly = false,
 ) {
   const hasEnvSecrets = Object.keys(secrets?.env ?? {}).length > 0;
   const hasHeaderSecrets = Object.keys(secrets?.headers ?? {}).length > 0;
-  const memberAccess: McpMemberAccess | undefined =
-    source === 'system'
-      ? entry.memberAccess === 'shared'
-        ? 'shared'
-        : 'admin_only'
-      : undefined;
-  const systemMemberView = source === 'system' && readonly;
-  const runtimeAvailable =
-    source !== 'system' || !readonly || memberAccess === 'shared';
-  const { memberAccess: _storedMemberAccess, ...definition } = entry;
-  const visibleDefinition =
-    systemMemberView && memberAccess === 'admin_only'
-      ? {
-          enabled: definition.enabled,
-          ...(definition.type ? { type: definition.type } : {}),
-          ...(definition.importedFromHost ? { importedFromHost: true } : {}),
-          ...(definition.syncedFromHost ? { syncedFromHost: true } : {}),
-          addedAt: definition.addedAt,
-        }
-      : definition;
+  // Project the contract shape explicitly. Spreading the stored object would
+  // echo hand-copied legacy keys (source, memberAccess, ...) back to clients.
   return {
     id,
-    source,
-    sourceKey: `${source}:${id}`,
-    readonly,
-    ...visibleDefinition,
-    ...(memberAccess ? { memberAccess } : {}),
-    // System secret key names stay inside the administrator boundary even
-    // when the server is explicitly shared for member Agent runtimes.
-    envKeys: systemMemberView ? [] : Object.keys(secrets?.env ?? {}),
-    headerKeys: systemMemberView ? [] : Object.keys(secrets?.headers ?? {}),
+    enabled: entry.enabled,
+    ...(entry.command !== undefined ? { command: entry.command } : {}),
+    ...(entry.args !== undefined ? { args: entry.args } : {}),
+    ...(entry.type !== undefined ? { type: entry.type } : {}),
+    ...(entry.url !== undefined ? { url: entry.url } : {}),
+    ...(entry.description !== undefined
+      ? { description: entry.description }
+      : {}),
+    ...(entry.importedFromHost ? { importedFromHost: true } : {}),
+    ...(entry.syncedFromHost ? { syncedFromHost: true } : {}),
+    addedAt: entry.addedAt,
+    envKeys: Object.keys(secrets?.env ?? {}),
+    headerKeys: Object.keys(secrets?.headers ?? {}),
     hasEnvSecrets,
     hasHeaderSecrets,
-    runtimeAvailable,
-    ...(!runtimeAvailable
-      ? { unavailableReason: 'system_admin_only' as const }
-      : {}),
   };
 }
 
-function referencedByCustomMcpProfiles(
-  id: string,
-  scope: ManagedMcpScope,
-): string[] {
+function referencedByCustomMcpProfiles(id: string): string[] {
   return listAgentProfiles()
     .filter((profile) => {
       if (profile.runtime_policy.mcp.mode !== 'custom') return false;
-      return profile.runtime_policy.mcp.ids.some((reference) =>
-        scope === 'system'
-          ? reference === `system:${id}`
-          : reference === id || reference === `user:${id}`,
-      );
+      return profile.runtime_policy.mcp.ids.includes(id);
     })
     .map((profile) => profile.name);
 }
 
-// GET / — list all MCP servers for the current user
+// GET / — list all MCP servers
 mcpServersRoutes.get('/', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
-  const [systemStore, userStore] = await Promise.all([
-    readMcpServersFile('system'),
-    readMcpServersFile(authUser.id),
-  ]);
-  const servers = [
-    ...Object.entries(systemStore.definitions.servers).map(([id, entry]) =>
-      toMcpServerSummary(
-        id,
-        entry,
-        systemStore.secrets.servers[id],
-        'system',
-        authUser.role !== 'admin',
-      ),
-    ),
-    ...Object.entries(userStore.definitions.servers).map(([id, entry]) =>
-      toMcpServerSummary(id, entry, userStore.secrets.servers[id], 'user'),
-    ),
-  ];
+  const store = await readMcpServersFile();
+  const servers = Object.entries(store.definitions.servers).map(([id, entry]) =>
+    toMcpServerSummary(id, entry, store.secrets.servers[id]),
+  );
   return c.json({ servers });
 });
 
 // GET /:id — load one server definition. Secret values are never returned.
 mcpServersRoutes.get('/:id', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const id = c.req.param('id');
   if (!validateServerId(id)) {
     return c.json({ error: 'Invalid server ID' }, 400);
   }
-  const scope = requestedScope(c.req.query('source'));
-  if (!scope) return c.json({ error: 'Invalid MCP source' }, 400);
 
-  const store = await readMcpServersFile(scopeOwnerId(scope, authUser.id));
+  const store = await readMcpServersFile();
   const entry = store.definitions.servers[id];
   if (!entry) return c.json({ error: 'Server not found' }, 404);
   return c.json({
-    server: toMcpServerSummary(
-      id,
-      entry,
-      store.secrets.servers[id],
-      scope,
-      scope === 'system' && authUser.role !== 'admin',
-    ),
+    server: toMcpServerSummary(id, entry, store.secrets.servers[id]),
   });
 });
 
 // POST / — add a new MCP server
 mcpServersRoutes.post('/', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const body = await c.req.json().catch(() => ({}));
+  const removedError = removedScopeFieldError(body);
+  if (removedError) return c.json({ error: removedError }, 400);
 
-  const {
-    id,
-    command,
-    args,
-    env,
-    description,
-    type,
-    url,
-    headers,
-    scope: rawScope,
-    memberAccess,
-  } = body as {
+  const { id, command, args, env, description, type, url, headers } = body as {
     id?: string;
     command?: string;
     args?: string[];
@@ -375,27 +292,7 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
     type?: string;
     url?: string;
     headers?: Record<string, string>;
-    scope?: string;
-    memberAccess?: McpMemberAccess;
   };
-  const scope = requestedScope(rawScope);
-  if (!scope) return c.json({ error: 'Invalid MCP scope' }, 400);
-  if (!canMutateScope(authUser, scope)) {
-    return c.json({ error: 'Only admin can manage system MCP servers' }, 403);
-  }
-  if (memberAccess !== undefined && !isMcpMemberAccess(memberAccess)) {
-    return c.json(
-      { error: 'memberAccess must be "admin_only" or "shared"' },
-      400,
-    );
-  }
-  if (scope === 'user' && memberAccess !== undefined) {
-    return c.json(
-      { error: 'memberAccess is only valid for system MCP servers' },
-      400,
-    );
-  }
-  const ownerId = scopeOwnerId(scope, authUser.id);
 
   if (!id || typeof id !== 'string') {
     return c.json({ error: 'id is required and must be a string' }, 400);
@@ -411,7 +308,7 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
   }
 
   try {
-    await repairPreviousMcpCleanup(scope, [id], 'Create MCP');
+    await repairPreviousMcpCleanup([id], 'Create MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP creation cleanup');
     if (failure) return c.json(failure, 503);
@@ -462,7 +359,7 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
     }
   }
 
-  const store = await readMcpServersFile(ownerId);
+  const store = await readMcpServersFile();
   if (store.definitions.servers[id]) {
     return c.json({ error: `Server "${id}" already exists` }, 409);
   }
@@ -470,9 +367,6 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
   const entry: McpServerEntry = {
     enabled: true,
     ...(description ? { description } : {}),
-    ...(scope === 'system'
-      ? { memberAccess: memberAccess ?? 'admin_only' }
-      : {}),
     addedAt: new Date().toISOString(),
   };
 
@@ -496,9 +390,9 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
   try {
     invalidatedRuntimeJids = (
       await mutateCapabilityAroundRuntimeQuiesce(
-        mcpMutationImpact(scope, [id]),
-        `MCP ${scope}:${id} created`,
-        () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
+        mcpMutationImpact([id]),
+        `MCP ${id} created`,
+        () => writeMcpServersFile(store.definitions, store.secrets),
       )
     ).invalidatedRuntimeJids;
   } catch (error) {
@@ -513,40 +407,25 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
       id,
       store.definitions.servers[id],
       store.secrets.servers[id],
-      scope,
     ),
   });
 });
 
 // PATCH /:id — update config / enable / disable
 mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const id = c.req.param('id');
 
   if (!validateServerId(id)) {
     return c.json({ error: 'Invalid server ID' }, 400);
   }
-  const scope = requestedScope(c.req.query('source'));
-  if (!scope) return c.json({ error: 'Invalid MCP source' }, 400);
-  if (!canMutateScope(authUser, scope)) {
-    return c.json({ error: 'Only admin can manage system MCP servers' }, 403);
-  }
-  const ownerId = scopeOwnerId(scope, authUser.id);
 
   const body = (await c.req.json().catch(() => ({}))) as Record<
     string,
     unknown
   >;
-  const {
-    command,
-    args,
-    env,
-    enabled,
-    description,
-    url,
-    headers,
-    memberAccess,
-  } = body as {
+  const removedError = removedScopeFieldError(body);
+  if (removedError) return c.json({ error: removedError }, 400);
+  const { command, args, env, enabled, description, url, headers } = body as {
     command?: string;
     args?: string[];
     env?: Record<string, string> | null;
@@ -554,33 +433,17 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
     description?: string | null;
     url?: string;
     headers?: Record<string, string> | null;
-    memberAccess?: McpMemberAccess;
   };
 
-  if (Object.prototype.hasOwnProperty.call(body, 'memberAccess')) {
-    if (!isMcpMemberAccess(memberAccess)) {
-      return c.json(
-        { error: 'memberAccess must be "admin_only" or "shared"' },
-        400,
-      );
-    }
-    if (scope !== 'system') {
-      return c.json(
-        { error: 'memberAccess is only valid for system MCP servers' },
-        400,
-      );
-    }
-  }
-
   try {
-    await repairPreviousMcpCleanup(scope, [id], 'Update MCP');
+    await repairPreviousMcpCleanup([id], 'Update MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP update cleanup');
     if (failure) return c.json(failure, 503);
     throw error;
   }
 
-  const store = await readMcpServersFile(ownerId);
+  const store = await readMcpServersFile();
   const entry = store.definitions.servers[id];
   if (!entry) {
     return c.json({ error: 'Server not found' }, 404);
@@ -632,7 +495,7 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
       return c.json({ error: 'enabled must be a boolean' }, 400);
     }
     if (!enabled) {
-      const referencedByProfiles = referencedByCustomMcpProfiles(id, scope);
+      const referencedByProfiles = referencedByCustomMcpProfiles(id);
       if (referencedByProfiles.length > 0) {
         return c.json(
           {
@@ -661,9 +524,6 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
     entry.description =
       typeof description === 'string' ? description : undefined;
   }
-  if (memberAccess !== undefined) {
-    entry.memberAccess = memberAccess;
-  }
 
   const secretEntry = { ...(store.secrets.servers[id] ?? {}) };
   if (Object.prototype.hasOwnProperty.call(body, 'env')) {
@@ -690,9 +550,9 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
   try {
     invalidatedRuntimeJids = (
       await mutateCapabilityAroundRuntimeQuiesce(
-        mcpMutationImpact(scope, [id]),
-        `MCP ${scope}:${id} updated`,
-        () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
+        mcpMutationImpact([id]),
+        `MCP ${id} updated`,
+        () => writeMcpServersFile(store.definitions, store.secrets),
       )
     ).invalidatedRuntimeJids;
   } catch (error) {
@@ -703,39 +563,28 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
   return c.json({
     success: true,
     invalidated_runtime_jids: invalidatedRuntimeJids,
-    server: toMcpServerSummary(id, entry, store.secrets.servers[id], scope),
+    server: toMcpServerSummary(id, entry, store.secrets.servers[id]),
   });
 });
 
 // DELETE /:id — delete a server
 mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const id = c.req.param('id');
 
   if (!validateServerId(id)) {
     return c.json({ error: 'Invalid server ID' }, 400);
   }
-  const scope = requestedScope(c.req.query('source'));
-  if (!scope) return c.json({ error: 'Invalid MCP source' }, 400);
-  if (!canMutateScope(authUser, scope)) {
-    return c.json({ error: 'Only admin can manage system MCP servers' }, 403);
-  }
-  const ownerId = scopeOwnerId(scope, authUser.id);
 
   let repairedRuntimeJids = 0;
   try {
-    repairedRuntimeJids = await repairPreviousMcpCleanup(
-      scope,
-      [id],
-      'Delete MCP',
-    );
+    repairedRuntimeJids = await repairPreviousMcpCleanup([id], 'Delete MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP deletion cleanup');
     if (failure) return c.json(failure, 503);
     throw error;
   }
 
-  const store = await readMcpServersFile(ownerId);
+  const store = await readMcpServersFile();
   if (!store.definitions.servers[id]) {
     if (repairedRuntimeJids > 0) {
       return c.json({
@@ -747,7 +596,7 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
     return c.json({ error: 'Server not found' }, 404);
   }
 
-  const referencedByProfiles = referencedByCustomMcpProfiles(id, scope);
+  const referencedByProfiles = referencedByCustomMcpProfiles(id);
   if (referencedByProfiles.length > 0) {
     return c.json(
       {
@@ -762,9 +611,9 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
   delete store.secrets.servers[id];
   try {
     const result = await mutateCapabilityAroundRuntimeQuiesce(
-      mcpMutationImpact(scope, [id]),
-      `MCP ${scope}:${id} deleted`,
-      () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
+      mcpMutationImpact([id]),
+      `MCP ${id} deleted`,
+      () => writeMcpServersFile(store.definitions, store.secrets),
     );
     return c.json({
       success: true,
@@ -787,7 +636,7 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
     return c.json({ error: 'Only admin can sync host MCP servers' }, 403);
   }
   try {
-    await repairPreviousMcpCleanup('user', undefined, 'Import host MCP');
+    await repairPreviousMcpCleanup(undefined, 'Import host MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'Host MCP import cleanup');
     if (failure) return c.json(failure, 503);
@@ -808,7 +657,7 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
     });
   }
 
-  const store = await readMcpServersFile(authUser.id);
+  const store = await readMcpServersFile();
   const stats = { added: 0, updated: 0, deleted: 0, skipped: 0 };
   for (const [id, hostEntry] of Object.entries(hostServers)) {
     if (!validateServerId(id)) {
@@ -883,9 +732,9 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
 
   try {
     const result = await mutateCapabilityAroundRuntimeQuiesce(
-      mcpMutationImpact('user'),
-      'Host MCP copies imported into managed user scope',
-      () => writeMcpServersFile(authUser.id, store.definitions, store.secrets),
+      mcpMutationImpact(),
+      'Host MCP copies imported into managed MCP list',
+      () => writeMcpServersFile(store.definitions, store.secrets),
     );
     return c.json({
       ...stats,
@@ -899,5 +748,4 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
   }
 });
 
-export { getUserMcpServersDir, readMcpServersFile };
 export default mcpServersRoutes;

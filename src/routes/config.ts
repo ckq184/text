@@ -87,7 +87,7 @@ import {
 } from '../agent-profile-runtime.js';
 import { notifyTaskSchedulerChanged } from '../task-scheduler.js';
 import {
-  SYSTEM_CAPABILITY_LOCK_KEY,
+  ACCOUNT_CAPABILITY_LOCK_KEY,
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import {
@@ -1298,7 +1298,7 @@ configRoutes.put('/host-integration', authMiddleware, async (c) => {
     }
   }
 
-  return withCapabilityScopeLocks([SYSTEM_CAPABILITY_LOCK_KEY], async () => {
+  return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], async () => {
     const before = toHostIntegrationResponse(getSystemSettings());
     const mainContextSourceChanged =
       validation.data.mainAgentContextSource !== undefined &&

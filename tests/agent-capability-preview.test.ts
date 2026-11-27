@@ -59,40 +59,14 @@ beforeAll(() => {
     path.join(groupsDir, 'workspace', '.mcp.json'),
     JSON.stringify({ mcpServers: { project: { command: 'project' } } }),
   );
-  fs.mkdirSync(path.join(dataDir, 'mcp-servers', 'owner'), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, 'mcp-servers'), { recursive: true });
   fs.writeFileSync(
-    path.join(dataDir, 'mcp-servers', 'owner', 'servers.json'),
+    path.join(dataDir, 'mcp-servers', 'servers.json'),
     JSON.stringify({
       servers: {
         shared: { enabled: true, command: 'managed' },
         managed: { enabled: true, command: 'managed' },
       },
-    }),
-  );
-  fs.mkdirSync(path.join(dataDir, 'mcp-servers', 'system'), {
-    recursive: true,
-  });
-  fs.writeFileSync(
-    path.join(dataDir, 'mcp-servers', 'system', 'servers.json'),
-    JSON.stringify({
-      servers: {
-        shared: {
-          enabled: true,
-          command: 'system-shared',
-          memberAccess: 'shared',
-        },
-        platform: {
-          enabled: true,
-          command: 'system-platform',
-          memberAccess: 'admin_only',
-        },
-      },
-    }),
-  );
-  fs.writeFileSync(
-    path.join(dataDir, 'mcp-servers', 'system', 'secrets.json'),
-    JSON.stringify({
-      servers: { platform: { env: { SYSTEM_TOKEN: 'preview-secret' } } },
     }),
   );
 });
@@ -136,7 +110,6 @@ describe('buildAgentCapabilityPreview', () => {
     };
     const before = buildAgentCapabilityPreview({
       profile,
-      ownerRole: 'admin',
     });
     expect(
       before.skills.entries.some((entry) => entry.id === 'added-later'),
@@ -146,7 +119,6 @@ describe('buildAgentCapabilityPreview', () => {
     try {
       const after = buildAgentCapabilityPreview({
         profile,
-        ownerRole: 'admin',
       });
       expect(after.skills.entries).toContainEqual(
         expect.objectContaining({
@@ -198,7 +170,6 @@ describe('buildAgentCapabilityPreview', () => {
           mcp: { mode: 'inherit', ids: [] },
         },
       },
-      ownerRole: 'admin',
     });
 
     expect(preview.skills.host).toEqual({
@@ -296,11 +267,10 @@ describe('buildAgentCapabilityPreview', () => {
       expect.arrayContaining([
         expect.objectContaining({
           id: 'shared',
-          source: 'user',
-          overrides: ['host', 'system'],
+          source: 'managed',
+          overrides: ['host'],
           available: true,
         }),
-        expect.objectContaining({ id: 'platform', source: 'system' }),
         expect.objectContaining({
           id: 'project',
           source: 'workspace',
@@ -308,45 +278,47 @@ describe('buildAgentCapabilityPreview', () => {
         }),
       ]),
     );
+    for (const entry of preview.mcp.entries) {
+      expect(['host', 'workspace', 'managed']).toContain(entry.source);
+    }
   });
 
-  test('marks admin-only system MCP available to the admin account', () => {
-    const profile = {
-      id: 'credential-preview-profile',
-      owner_user_id: 'owner',
-      name: 'Credential Preview Agent',
-      identity_prompt: '',
-      include_claude_preset: true,
-      avatar_emoji: null,
-      avatar_color: null,
-      avatar_url: null,
-      identity_hash: 'hash',
-      version: 1,
-      is_default: false,
-      status: 'active' as const,
-      created_at: '',
-      updated_at: '',
-      runtime_policy: {
-        context: {
-          source: 'managed' as const,
-          auto_compact_window: 0,
-          auto_compact_percentage: 0,
+  test('marks managed MCP available without an owner role', () => {
+    const preview = buildAgentCapabilityPreview({
+      profile: {
+        id: 'managed-mcp-profile',
+        owner_user_id: 'owner',
+        name: 'Managed MCP Agent',
+        identity_prompt: '',
+        include_claude_preset: true,
+        avatar_emoji: null,
+        avatar_color: null,
+        avatar_url: null,
+        identity_hash: 'hash',
+        version: 1,
+        is_default: false,
+        status: 'active' as const,
+        created_at: '',
+        updated_at: '',
+        runtime_policy: {
+          context: {
+            source: 'managed' as const,
+            auto_compact_window: 0,
+            auto_compact_percentage: 0,
+          },
+          skills: { mode: 'inherit' as const, ids: [] },
+          mcp: { mode: 'inherit' as const, ids: [] },
         },
-        skills: { mode: 'inherit' as const, ids: [] },
-        mcp: { mode: 'inherit' as const, ids: [] },
       },
-    };
-
-    const adminPreview = buildAgentCapabilityPreview({
-      profile,
-      ownerRole: 'admin',
     });
-    expect(adminPreview.mcp.entries).toContainEqual(
-      expect.objectContaining({
-        id: 'platform',
-        source: 'system',
-        available: true,
-      }),
+    expect(preview.mcp.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'managed',
+          source: 'managed',
+          available: true,
+        }),
+      ]),
     );
   });
 });
