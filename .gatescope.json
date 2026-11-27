@@ -1,11 +1,11 @@
 {
-  "task": "THESIS-32 db.ts 拆分（一）：任务域 - 把定时任务定义 / 运行 / 通知 / 日志访问器与通知载荷类型搬到 src/db/tasks.ts，共享文本 helper 移到 src/db/shared.ts，db.ts 唯一入口再导出；绑定连接与 messages 依赖改用 bind 注入，不改 SQL/事务/签名",
-  "base": "e3aa7dc",
+  "task": "THESIS-33 db.ts 拆分（二）：其余领域 - 把聊天/消息、router state 与 sessions、Agent 档案、工作区投影、渠道账号、注册群与挂载、工作区重建、置顶与 Web 分页、用户与子 Agent 访问器搬到 src/db/ 各领域模块；新增 connection.ts 由 db.ts 绑定唯一连接，db.ts 只留启动与显式再导出，不改 SQL/事务/签名",
+  "base": "8beee34",
   "allow": [
     ".gatescope.json",
     "CLAUDE.md",
-    "docs/thesis-32-db-split-tasks-plan.md",
-    "docs/issues4/THESIS-32-db-split-tasks.md",
+    "docs/thesis-33-db-split-rest-plan.md",
+    "docs/issues4/THESIS-33-db-split-rest.md",
     "docs/issues4/README.md",
     "docs/审查记录.md",
     "src/db.ts",
