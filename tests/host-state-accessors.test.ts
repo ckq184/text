@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 
 import {
   getGlobalMessageCursor,
@@ -32,6 +32,13 @@ const cursor = (timestamp: string, id: string): MessageCursor => ({
 });
 
 describe('host-state 模块状态读写器', () => {
+  afterEach(() => {
+    setRegisteredGroups({});
+    setSessions({});
+    setLastAgentTimestamp({});
+    setGlobalMessageCursor({ timestamp: '', id: '' });
+  });
+
   test('registeredGroups：getter 返回当前引用，setter 整体替换', () => {
     setRegisteredGroups({});
     const live = getRegisteredGroups();
@@ -79,24 +86,51 @@ describe('host-state 模块状态读写器', () => {
     expect(getLastAgentTimestamp()['web:first']).toBeUndefined();
   });
 
-  test('globalMessageCursor：setter 替换引用，getter 读回同一对象', () => {
+  test('globalMessageCursor：原地写字段可见，setter 替换引用', () => {
     const next = cursor('2026-01-01T00:00:02Z', 'm3');
     setGlobalMessageCursor(next);
+    getGlobalMessageCursor().id = 'm4';
 
     expect(getGlobalMessageCursor()).toBe(next);
+    expect(getGlobalMessageCursor().id).toBe('m4');
+
+    const replacement = cursor('2026-01-01T00:00:03Z', 'm5');
+    setGlobalMessageCursor(replacement);
+    expect(getGlobalMessageCursor()).toBe(replacement);
   });
 
-  test('src/index.ts 不再声明这四个顶层可变状态', () => {
+  test('src/index.ts 只经读写器访问这四个状态', () => {
     const source = fs.readFileSync(path.join(root, 'src/index.ts'), 'utf8');
-    for (const name of [
+    const stateNames = [
       'registeredGroups',
       'sessions',
       'lastAgentTimestamp',
       'globalMessageCursor',
-    ]) {
+    ];
+    for (const name of stateNames) {
+      // 顶层 let/var 声明（含缩进的模块级声明）都不允许。
       expect(source, `${name} 应在 host-state.ts`).not.toMatch(
-        new RegExp(`^let\\s+${name}\\b`, 'm'),
+        new RegExp(`^[ \\t]*(?:let|var)\\s+${name}\\b`, 'm'),
       );
+      // 直接元素访问/整体赋值绕过读写器时报警；注释、字符串与 DI 对象键不含这两种形态。
+      expect(source, `${name} 不应被直接元素访问`).not.toMatch(
+        new RegExp(`(?<![A-Za-z0-9_$])${name}\\s*\\[`),
+      );
+      expect(source, `${name} 不应被直接整体赋值`).not.toMatch(
+        new RegExp(`(?<![A-Za-z0-9_$])${name}\\s*=(?!=)`),
+      );
+    }
+    for (const accessor of [
+      'getRegisteredGroups',
+      'setRegisteredGroups',
+      'getSessions',
+      'setSessions',
+      'getLastAgentTimestamp',
+      'setLastAgentTimestamp',
+      'getGlobalMessageCursor',
+      'setGlobalMessageCursor',
+    ]) {
+      expect(source, `index.ts 应使用 ${accessor}`).toContain(accessor);
     }
   });
 });

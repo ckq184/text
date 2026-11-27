@@ -103,7 +103,8 @@ beforeAll(() => {
   // Routes guard on getWebDeps(); they only touch getRegisteredGroups().
   // Back the stub with a single persistent object (not a fresh {} per call) so
   // reset-owner's persistGroupUpdate cache-sync writes to a stable map, matching
-  // production's `() => registeredGroups` and keeping cache state assertable.
+  // production's host-state `getRegisteredGroups` and keeping cache state
+  // assertable.
   webContext.setWebDeps({
     getRegisteredGroups: () => webDepsCache,
   } as unknown as Parameters<typeof webContext.setWebDeps>[0]);

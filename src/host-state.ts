@@ -11,7 +11,8 @@ import type { MessageCursor, RegisteredGroup } from './types.js';
 // THESIS-28：index.ts 的四个模块级可变状态外迁。读写器只是薄封装：
 // getter 返回当前对象引用（原代码里"原地修改"的写法继续原地改同一个对象），
 // setter 整体替换引用（原代码里"整体重新赋值"的写法保持替换语义）；
-// 不复制对象、不发事件。THESIS-29 至 31 搬出的模块经这里读写这些状态。
+// 不复制对象、不发事件。注意：不要缓存 getter 的结果——状态被 setter
+// 整体替换后需重新调用 getter。THESIS-29 至 31 搬出的模块经这里读写。
 let registeredGroups: Record<string, RegisteredGroup> = {};
 let sessions: Record<string, string> = {};
 let lastAgentTimestamp: Record<string, MessageCursor> = {};
