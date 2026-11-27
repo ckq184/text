@@ -83,14 +83,13 @@ import {
   loadHostClaudeSettings,
   syncHostClaudeContext,
 } from './claude-context-resolver.js';
-import { MessageSourceKind, RegisteredGroup, StreamEvent } from './types.js';
+import { RegisteredGroup, StreamEvent } from './types.js';
 import type {
   AgentProfileRuntimePolicy,
   ChannelTurnContext,
   InteractionMode,
 } from './types.js';
 import { validateSkillId, validateSkillPath } from './skill-utils.js';
-import type { ClaudeContextAudit } from './stream-event.types.js';
 import {
   resolveHostSkillPolicy,
   type HostSkillPolicy,

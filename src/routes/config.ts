@@ -75,7 +75,6 @@ import {
   markNativeContextWorkspace,
   refreshAgentLastImJid,
   restoreDefaultChannelMount,
-  type ChannelChatInfo,
 } from '../channel-mount-service.js';
 import { providerPool } from '../provider-pool.js';
 import {

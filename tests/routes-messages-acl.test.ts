@@ -110,8 +110,9 @@ let activeQueryId: string | null = null;
 
 // Back getRegisteredGroups with a single persistent object (NOT a fresh {} per
 // call) so any route's persistGroupUpdate cache-sync writes to a stable map,
-// matching production's `() => registeredGroups`. Keeps future cache-coherence
-// assertions meaningful instead of writing to a discarded object.
+// matching production's host-state `getRegisteredGroups`. Keeps future
+// cache-coherence assertions meaningful instead of writing to a discarded
+// object.
 const registeredGroupsCache: Record<string, unknown> = {};
 
 const testDeps = {

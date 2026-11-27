@@ -29,12 +29,7 @@ import {
   getChannelAccount,
 } from '../db.js';
 import { DATA_DIR } from '../config.js';
-import type {
-  AudienceMode,
-  AuthUser,
-  RegisteredGroup,
-  SubAgent,
-} from '../types.js';
+import type { AudienceMode, RegisteredGroup, SubAgent } from '../types.js';
 import { logger } from '../logger.js';
 import { getChannelType } from '../im-channel.js';
 import { ensureAgentDirectories } from '../utils.js';
