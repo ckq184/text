@@ -7,8 +7,8 @@
  * - 回复路由准入与每回合回复上限（ReplyRouteUpdater / MAX_REPLIES_PER_TURN）
  * - 追问（follow-up）队列：入队 / 派发 / 提升 / 取消 / 编辑 / 重排 / steering 中断
  * - IM 路由解析与群绑定（resolveImRoute / resolveEffectiveGroup / unbindImGroup）
- * - 渠道输出口：deliverScopedChannelOutput、sendImWithRetry、各类系统通知、
- *   任务图片/文件投递与 IPC 结算
+ * - 渠道输出口已迁至 src/im-delivery/**（durable 投递、重试发送、系统通知、
+ *   任务图片/文件投递）；本文件保留 IPC 结算与接线
  * - IM 命令处理已迁至 src/im-commands/**（handleCommand：/bind /new /allow /recall 等）
  * - 状态持久化与群元数据同步（loadState / saveState / registerGroup / syncGroupMetadata）
  * - 群消息主流程（processGroupMessages）与任务 IPC（processTaskIpc）
@@ -56,14 +56,8 @@ import {
   wasGenuineReplyDeliveredForInput,
   type IpcReplyTurnTracker,
 } from './reply-delivery.js';
-import {
-  TurnOutputCoordinator,
-  type TurnMessageDeliveryRole,
-} from './turn-output-coordinator.js';
-import {
-  recoverProactiveFinalCandidate,
-  type ProactiveFinalFallbackDelivery,
-} from './proactive-final-recovery.js';
+import { TurnOutputCoordinator } from './turn-output-coordinator.js';
+import { recoverProactiveFinalCandidate } from './proactive-final-recovery.js';
 import { resolveBoundWorkspaceJid } from './workspace-attribution.js';
 import {
   buildInterruptedReply,
@@ -218,29 +212,17 @@ import {
   startChannelReliabilityRecoveryLoop,
 } from './channel-reliability-recovery.js';
 import {
-  deliverChannelOutboxItem,
   reconcileChannelOutboxDeliveries,
   runChannelOutboxRetryPass,
 } from './channel-outbox-delivery.js';
-import {
-  semanticChannelOutboxIdentity,
-  stableChannelOutboxOrdinal,
-  syntheticChannelProviderAck,
-  type ActiveChannelOutboxScope,
-} from './channel-outbox-runtime-scope.js';
+import { type ActiveChannelOutboxScope } from './channel-outbox-runtime-scope.js';
 import {
   cleanupChannelReliability,
-  getChannelTurnRun,
   getUncertainChannelOutboxForTurn,
-  CHANNEL_RELIABILITY_TERMINAL_STATUSES,
 } from './channel-reliability-store.js';
 import { ChannelTurnRuntime } from './channel-turn-runtime.js';
 import { resolveStickyChannelOwner } from './channel-session-owner.js';
-import {
-  getChannelType,
-  type StreamingSession,
-  type ChannelMessageDeliveryOptions,
-} from './im-channel.js';
+import { getChannelType, type StreamingSession } from './im-channel.js';
 import { ConversationIndicatorLedger } from './conversation-indicator-ledger.js';
 import {
   completeChannelTurnRuntimesForOutput,
@@ -257,8 +239,6 @@ import {
   finalizeStreamingCardOnExit,
 } from './streaming-card-lifecycle.js';
 import {
-  PROACTIVE_TAIL_INTERRUPTION_NOTICE,
-  buildInteractionTextOutboxPayload,
   isProactiveControlPlaneSuccess,
   publishesFrameworkAnswer,
   resolveRuntimeInteractionMode,
@@ -278,7 +258,6 @@ import {
 import {
   registerStreamingSession,
   unregisterStreamingSession,
-  hasActiveStreamingSession,
   abortAllStreamingSessions,
   registerMessageIdMapping,
   getStreamingSession,
@@ -327,6 +306,43 @@ import { handleCommand } from './im-commands/index.js';
 import type { ImCommandRuntime, ImMention } from './im-commands/types.js';
 import { readChannelAccountOwnerOpenId } from './im-commands/owner.js';
 import { generateAndApplyLLMTitle } from './im-commands/title.js';
+import {
+  bindChannelOutboxScope,
+  channelOutboxRefForInput,
+  type ChannelOutboxDeliveryRef,
+} from './im-delivery/outbox.js';
+import {
+  clearImSendFailureCount,
+  sendImWithRetry,
+} from './im-delivery/send.js';
+import {
+  deliverChannelManualReconciliationNotice,
+  deliverContainerImageUnavailableNotice,
+  deliverProactiveFinalFallback,
+  deliverProactiveTailInterruptionNotice,
+  sendSystemMessage,
+} from './im-delivery/notices.js';
+import {
+  sendTaskFileWithRetry,
+  sendTaskImageWithRetry,
+} from './im-delivery/attachments.js';
+import {
+  clearStandaloneProcessingIndicator,
+  clearStandaloneProcessingIndicatorsForMessages,
+  clearTrackedProcessingIndicators,
+  clearTrackedTypingIndicator,
+  setTyping,
+  trackProcessingIndicator,
+  trackTypingIndicator,
+  untrackProcessingIndicator,
+} from './im-delivery/indicators.js';
+import {
+  cleanStreamingBufferDir,
+  recoverStreamingBuffer,
+  startStreamingBuffer,
+  stopStreamingBuffer,
+} from './im-delivery/streaming-buffer.js';
+import { setImDeliveryHost } from './im-delivery/host.js';
 import {
   closeIpcWatchers,
   runIpcWatcher,
@@ -1208,10 +1224,6 @@ function recordSuccessfulIpcSend(
   ipcSendDedup.recordSuccessfulSend(sourceGroup, chatJid, text);
 }
 
-// Track consecutive IM send failures per JID for auto-unbind
-const imSendFailCounts = new Map<string, number>();
-const IM_SEND_FAIL_THRESHOLD = 3;
-
 // Groups whose pending messages were recovered after a restart.
 // processGroupMessages injects recent conversation history for these groups
 // so the fresh session has context despite the session being cleared.
@@ -1231,7 +1243,7 @@ const imCommandRuntime: ImCommandRuntime = {
   unbindImGroup,
   registerGroup,
   resetImFailureCounters: (jid) => {
-    imSendFailCounts.delete(jid);
+    clearImSendFailureCount(jid);
     imHealthCheckFailCounts.delete(jid);
   },
   createAutoImConversationAgent,
@@ -1362,7 +1374,7 @@ function unbindImGroup(jid: string, reason: string): boolean {
   ) {
     detachThreadMapWorkspace(targetMainJid, jid);
   }
-  imSendFailCounts.delete(jid);
+  clearImSendFailureCount(jid);
   imHealthCheckFailCounts.delete(jid);
   logger.info(
     { jid, agentId, targetMainJid, restoredWorkspace: restored.workspaceJid },
@@ -1389,7 +1401,7 @@ export function removeImGroupRecord(jid: string, reason: string): void {
   if (detachedThreadTarget) {
     detachThreadMapWorkspace(detachedThreadTarget, jid);
   }
-  imSendFailCounts.delete(jid);
+  clearImSendFailureCount(jid);
   imHealthCheckFailCounts.delete(jid);
   logger.info(
     {
@@ -1733,763 +1745,6 @@ function extractLocalImImagePaths(
 }
 
 /**
- * Generic IM operation retry with linear backoff (2s, 4s, 6s).
- * Returns true on success, false when all retries are exhausted.
- */
-const IM_SEND_MAX_RETRIES = 3;
-const IM_SEND_RETRY_DELAY_MS = 2_000;
-
-interface ChannelOutboxDeliveryRef {
-  scopeKey: string;
-  operationKey: string;
-  scopeToken: string;
-  ordinalSlot?: string;
-}
-
-/**
- * `inputTurnId` is the correlation key runner-side MCP output resolves against,
- * so it must be the id the runner actually reports — its IPC deliveryId for a
- * warm turn, or ContainerInput.turnId for the cold startup turn.
- *
- * The runtime's own `inputTurnId` only matches on the cold path, where the
- * durable message id and the runner turn id are the same value. Warm admission
- * starts the runtime from the native message id (durable turn idempotency) but
- * hands the runner a random deliveryId, so those callers must pass the
- * deliveryId explicitly or every MCP-sent output would fail closed.
- */
-function bindChannelOutboxScope(
-  key: string,
-  runtime: ChannelTurnRuntime,
-  route: {
-    provider: string;
-    accountId: string;
-    sourceJid: string;
-    chatId: string;
-    rootId?: string | null;
-    threadId?: string | null;
-    logicalBaseChatJid?: string;
-  },
-  inputTurnId: string | undefined = runtime.inputTurnId,
-): ActiveChannelOutboxScope {
-  return activeChannelOutboxScopes.bind(key, {
-    ...route,
-    rootId: route.rootId ?? null,
-    threadId: route.threadId ?? null,
-    turnRunId: runtime.runId,
-    inputTurnId,
-    owner: `ckqclaw-outbox:${process.pid}:${runtime.runId}`,
-  });
-}
-
-function channelOutboxRefForInput(
-  scopeKey: string,
-  targetJid: string,
-  inputTurnId: unknown,
-  operationKey: string,
-): ChannelOutboxDeliveryRef | undefined {
-  if (typeof inputTurnId !== 'string' || !inputTurnId) return undefined;
-  const scope = activeChannelOutboxScopes.resolveInput(
-    scopeKey,
-    inputTurnId,
-    targetJid,
-  );
-  return {
-    scopeKey,
-    // A missing exact scope must fail closed in deliverScopedChannelOutput;
-    // never let an old MCP output borrow the newest warm turn's scope.
-    scopeToken: scope?.token ?? `missing:${inputTurnId}`,
-    operationKey,
-  };
-}
-
-async function deliverScopedChannelOutput(
-  targetJid: string,
-  ref: ChannelOutboxDeliveryRef | undefined,
-  input: {
-    kind: 'text' | 'card' | 'image' | 'file';
-    payload: unknown;
-    send: () => Promise<void>;
-  },
-): Promise<boolean | null> {
-  if (!ref) return null;
-  const scope = activeChannelOutboxScopes.resolveToken(
-    ref.scopeKey,
-    ref.scopeToken,
-    targetJid,
-  );
-  if (!scope) {
-    logger.error(
-      {
-        targetJid,
-        scopeKey: ref.scopeKey,
-        operationKey: ref.operationKey,
-        // Carries the unresolved correlation id as `missing:<inputTurnId>` when
-        // the lookup failed, which is what distinguishes a genuinely expired
-        // scope from a correlation-key mismatch.
-        scopeToken: ref.scopeToken,
-      },
-      'Suppressed channel side effect because its exact outbox scope is unavailable',
-    );
-    return false;
-  }
-  // The scope projection deliberately outlives a single input turn so a late
-  // duplicate callback resolves the same delivered Outbox row. That must not
-  // become an open window: once the turn itself reached a terminal state, its
-  // output window is closed and anything still arriving is out of bounds.
-  // Proactive mode makes this reachable in normal operation, because the
-  // contract explicitly lets a model keep working after a send.
-  const scopeTurnRun = getChannelTurnRun(scope.turnRunId);
-  if (
-    !scopeTurnRun ||
-    (CHANNEL_RELIABILITY_TERMINAL_STATUSES.turns as readonly string[]).includes(
-      scopeTurnRun.status,
-    )
-  ) {
-    logger.error(
-      {
-        targetJid,
-        turnRunId: scope.turnRunId,
-        turnStatus: scopeTurnRun?.status ?? 'missing',
-        operationKey: ref.operationKey,
-      },
-      'Suppressed channel side effect because its turn already closed its output window',
-    );
-    return false;
-  }
-  const uncertainSibling = getUncertainChannelOutboxForTurn(scope.turnRunId);
-  if (uncertainSibling) {
-    logger.warn(
-      {
-        targetJid,
-        turnRunId: scope.turnRunId,
-        uncertainOutboxItemId: uncertainSibling.id,
-        operationKey: ref.operationKey,
-      },
-      'Blocked channel side effect until uncertain turn is manually reconciled',
-    );
-    return false;
-  }
-  const semanticIdentity = semanticChannelOutboxIdentity({
-    route: scope,
-    kind: input.kind,
-    payload: input.payload,
-    ordinalSlot: ref.ordinalSlot,
-  });
-  const ordinal = stableChannelOutboxOrdinal(semanticIdentity);
-  const result = await deliverChannelOutboxItem({
-    provider: scope.provider,
-    accountId: scope.accountId,
-    sourceJid: scope.sourceJid,
-    chatId: scope.chatId,
-    rootId: scope.rootId,
-    threadId: scope.threadId,
-    turnRunId: scope.turnRunId,
-    ordinal,
-    kind: input.kind,
-    payload: input.payload,
-    idempotencyKey: `${scope.turnRunId}:${semanticIdentity}`,
-    owner: scope.owner,
-    delivery: {
-      mode: 'single',
-      send: async ({ item }) => {
-        // deliverChannelOutboxItem persists `sending` before entering here.
-        await input.send();
-        return {
-          providerMessageId: syntheticChannelProviderAck({
-            turnRunId: scope.turnRunId,
-            ordinal,
-            payloadHash: item.payloadHash,
-          }),
-        };
-      },
-    },
-  });
-  if (result.status !== 'delivered') {
-    logger.warn(
-      {
-        targetJid,
-        turnRunId: scope.turnRunId,
-        outboxItemId: result.itemId,
-        outboxStatus: result.status,
-        operationKey: ref.operationKey,
-        error: result.error,
-      },
-      result.status === 'uncertain'
-        ? 'Channel delivery outcome is uncertain; automatic replay blocked'
-        : 'Durable channel delivery did not complete',
-    );
-  }
-  return result.status === 'delivered';
-}
-
-async function retryImOperation(
-  label: string,
-  imJid: string,
-  fn: () => Promise<void>,
-): Promise<boolean> {
-  for (let attempt = 0; attempt < IM_SEND_MAX_RETRIES; attempt++) {
-    try {
-      await fn();
-      return true;
-    } catch (err) {
-      logger.warn(
-        { imJid, attempt, label, err },
-        'IM operation attempt failed',
-      );
-      if (attempt < IM_SEND_MAX_RETRIES - 1) {
-        await new Promise((r) =>
-          setTimeout(r, IM_SEND_RETRY_DELAY_MS * (attempt + 1)),
-        );
-      }
-    }
-  }
-  logger.error({ imJid, label }, 'IM operation failed after all retries');
-  return false;
-}
-
-/**
- * Send an IM message with retry.
- * On final failure, increments imSendFailCounts and may auto-unbind the IM group.
- */
-async function sendImWithRetry(
-  imJid: string,
-  text: string,
-  localImagePaths: string[],
-  outbox?: ChannelOutboxDeliveryRef,
-  deliveryOptions?: ChannelMessageDeliveryOptions,
-  outboxMetadata?: {
-    deliveryRole?: TurnMessageDeliveryRole | null;
-    inputTurnId?: string | null;
-    logicalChatJid?: string | null;
-  },
-): Promise<boolean> {
-  let ok: boolean;
-  const durableScoped = outbox !== undefined;
-  if (durableScoped) {
-    ok = true;
-    if (text) {
-      const delivered = await deliverScopedChannelOutput(
-        imJid,
-        {
-          ...outbox!,
-          operationKey: `${outbox!.operationKey}:text`,
-          ordinalSlot: `${outbox!.ordinalSlot ?? 'message'}:text`,
-        },
-        {
-          kind: 'text',
-          payload: buildInteractionTextOutboxPayload(
-            text,
-            deliveryOptions?.presentation,
-            outboxMetadata,
-          ),
-          send: () => imManager.sendMessage(imJid, text, [], deliveryOptions),
-        },
-      );
-      ok = delivered === true;
-    }
-    for (let index = 0; index < localImagePaths.length; index++) {
-      const imagePath = localImagePaths[index];
-      const imageBuffer = fs.readFileSync(imagePath);
-      const contentHash = crypto
-        .createHash('sha256')
-        .update(imageBuffer)
-        .digest('hex');
-      const mimeType = detectImageMimeType(imageBuffer);
-      const delivered = await deliverScopedChannelOutput(
-        imJid,
-        {
-          ...outbox!,
-          operationKey: `${outbox!.operationKey}:image:${index}`,
-          ordinalSlot: `${outbox!.ordinalSlot ?? 'message'}:image:${index}`,
-        },
-        {
-          kind: 'image',
-          payload: {
-            fileName: path.basename(imagePath),
-            contentHash,
-          },
-          // One physical attachment per outbox row. A later attachment failure
-          // therefore cannot cause the already delivered body to be resent.
-          send: () =>
-            imManager.sendImage(
-              imJid,
-              imageBuffer,
-              mimeType,
-              undefined,
-              path.basename(imagePath),
-            ),
-        },
-      );
-      if (delivered !== true) ok = false;
-    }
-  } else {
-    ok = await retryImOperation('send_message', imJid, () =>
-      imManager.sendMessage(imJid, text, localImagePaths, deliveryOptions),
-    );
-  }
-  if (ok) {
-    imSendFailCounts.delete(imJid);
-    return true;
-  }
-  // `uncertain` is not evidence that the channel is unhealthy. In particular,
-  // do not auto-unbind a Bot merely because its ACK was lost after acceptance.
-  if (durableScoped) return false;
-  // All retries exhausted — track cumulative failures
-  const count = (imSendFailCounts.get(imJid) ?? 0) + 1;
-  imSendFailCounts.set(imJid, count);
-  if (count >= IM_SEND_FAIL_THRESHOLD) {
-    try {
-      removeImGroupRecord(
-        imJid,
-        'Auto-removed IM group after consecutive send failures',
-      );
-    } catch (unbindErr) {
-      logger.error({ imJid, unbindErr }, 'Failed to auto-remove IM group');
-    }
-  }
-  return false;
-}
-
-const CHANNEL_MANUAL_RECONCILIATION_NOTICE =
-  '⚠️ 上一次回复在部分内容已送达后异常中断。为避免重复发送，系统已停止自动重放；可能仍有附件或结论未送达，请重新发起请求并核对附件与结论是否送达。';
-
-/**
- * Surface a crash-after-delivery fence to the exact native route. The notice
- * itself uses an independent auxiliary Turn: an uncertain effect on the
- * original Turn must not block the warning that tells the user why automatic
- * replay stopped.
- */
-async function deliverChannelManualReconciliationNotice(input: {
-  logicalChatJid: string;
-  scopeKey: string;
-  targetJid: string;
-  runtime: ChannelTurnRuntime;
-  agentId?: string | null;
-  presentation?: 'default' | 'native';
-  route: {
-    provider: string;
-    accountId: string;
-    sourceJid: string;
-    chatId: string;
-    rootId?: string | null;
-    threadId?: string | null;
-  };
-}): Promise<boolean> {
-  const delivered = await deliverIndependentChannelSystemNotice({
-    logicalChatJid: input.logicalChatJid,
-    scopeKey: input.scopeKey,
-    targetJid: input.targetJid,
-    route: input.route,
-    agentId: input.agentId,
-    originalInputTurnId: input.runtime.inputTurnId,
-    originalRunId: input.runtime.runId,
-    noticeKey: 'manual-reconciliation',
-    text: CHANNEL_MANUAL_RECONCILIATION_NOTICE,
-    presentation: input.presentation,
-  });
-  if (delivered) return true;
-
-  // The native warning can itself fail. Preserve an auditable Web-visible
-  // terminal error instead of leaving the session looking permanently stuck.
-  sendSystemMessage(
-    input.logicalChatJid,
-    'delivery_uncertain',
-    CHANNEL_MANUAL_RECONCILIATION_NOTICE,
-  );
-  return true;
-}
-
-async function deliverIndependentChannelSystemNotice(input: {
-  logicalChatJid: string;
-  scopeKey: string;
-  targetJid: string;
-  originalInputTurnId: string;
-  originalRunId: string;
-  noticeKey: string;
-  text: string;
-  sender?: string;
-  senderName?: string;
-  agentId?: string | null;
-  presentation?: 'default' | 'native';
-  /** Override the dedupe key; defaults to `${originalInputTurnId}:system-notice:${noticeKey}`. */
-  externalMessageId?: string;
-  /** Outbox operation prefix; defaults to 'system-notice'. */
-  operationPrefix?: string;
-  /** Store a web-chat copy of the notice; default true. */
-  storeMessage?: boolean;
-  messageMeta?: {
-    turnId?: string;
-    sessionId?: string;
-    sourceKind?: MessageSourceKind;
-    finalizationReason?: MessageFinalizationReason;
-  };
-  route: {
-    provider: string;
-    accountId: string;
-    sourceJid: string;
-    chatId: string;
-    rootId?: string | null;
-    threadId?: string | null;
-  };
-}): Promise<boolean> {
-  const operationPrefix = input.operationPrefix ?? 'system-notice';
-  const noticeRuntime = ChannelTurnRuntime.start({
-    ...input.route,
-    externalMessageId:
-      input.externalMessageId ??
-      `${input.originalInputTurnId}:system-notice:${input.noticeKey}`,
-    correlationId: input.originalInputTurnId,
-    agentId: input.agentId,
-  });
-  if (noticeRuntime.executionDisposition === 'defer') {
-    noticeRuntime.dispose();
-    return false;
-  }
-  const scope = bindChannelOutboxScope(
-    input.scopeKey,
-    noticeRuntime,
-    input.route,
-  );
-  try {
-    // An uncertain notice might already be visible. Never send a sibling;
-    // preserve the Web audit record and let an operator reconcile provider
-    // state instead of risking duplicate warnings.
-    let acknowledged = Boolean(
-      getUncertainChannelOutboxForTurn(noticeRuntime.runId),
-    );
-    if (!acknowledged) {
-      acknowledged = await sendImWithRetry(
-        input.targetJid,
-        input.text,
-        [],
-        {
-          scopeKey: input.scopeKey,
-          scopeToken: scope.token,
-          operationKey: `${operationPrefix}:${input.noticeKey}`,
-          ordinalSlot: `${operationPrefix}:${input.noticeKey}`,
-        },
-        input.presentation === 'native'
-          ? { presentation: 'native' }
-          : undefined,
-      );
-    }
-    const becameUncertain = Boolean(
-      getUncertainChannelOutboxForTurn(noticeRuntime.runId),
-    );
-    if (!acknowledged && !becameUncertain) {
-      if (noticeRuntime.executionDisposition === 'execute') {
-        noticeRuntime.retry('System notice delivery failed before ACK');
-      }
-      return false;
-    }
-
-    if (noticeRuntime.executionDisposition === 'execute') {
-      if (becameUncertain) {
-        noticeRuntime.interrupt(
-          `System notice ${input.noticeKey} delivery is uncertain; manual reconciliation required`,
-        );
-      } else {
-        noticeRuntime.markFinalizing();
-        noticeRuntime.complete({
-          originalRunId: input.originalRunId,
-          noticeKey: input.noticeKey,
-          delivered: true,
-        });
-      }
-    }
-
-    const msgId = `sys_notice_${noticeRuntime.runId}`;
-    const timestamp = new Date().toISOString();
-    if (input.storeMessage !== false) {
-      ensureChatExists(input.logicalChatJid);
-      storeMessageDirect(
-        msgId,
-        input.logicalChatJid,
-        input.sender ?? '__reconciliation__',
-        input.senderName ?? ASSISTANT_NAME,
-        input.text,
-        timestamp,
-        true,
-        {
-          sourceJid: input.targetJid,
-          meta: {
-            turnId: input.messageMeta?.turnId,
-            sessionId: input.messageMeta?.sessionId,
-            sourceKind: input.messageMeta?.sourceKind,
-            finalizationReason: input.messageMeta?.finalizationReason,
-          },
-        },
-      );
-      broadcastNewMessage(input.logicalChatJid, {
-        id: msgId,
-        chat_jid: input.logicalChatJid,
-        sender: input.sender ?? '__reconciliation__',
-        sender_name: input.senderName ?? ASSISTANT_NAME,
-        content: input.text,
-        timestamp,
-        is_from_me: true,
-        source_jid: input.targetJid,
-        turn_id: input.messageMeta?.turnId ?? null,
-        session_id: input.messageMeta?.sessionId ?? null,
-        source_kind: input.messageMeta?.sourceKind ?? null,
-        finalization_reason: input.messageMeta?.finalizationReason ?? null,
-      });
-    }
-    return true;
-  } finally {
-    activeChannelOutboxScopes.unbind(input.scopeKey, scope);
-    noticeRuntime.dispose();
-  }
-}
-
-/** Native route for a turn-scoped system notice: exact turn scope first, then the reply JID. */
-function resolveSystemNoticeRoute(
-  scope: ActiveChannelOutboxScope | undefined,
-  targetJid: string | null | undefined,
-) {
-  const scopeRoute = scope?.chatId
-    ? {
-        provider: scope.provider,
-        accountId: scope.accountId,
-        sourceJid: scope.sourceJid,
-        chatId: scope.chatId,
-        rootId: scope.rootId,
-        threadId: scope.threadId,
-      }
-    : null;
-  return (
-    scopeRoute ?? (targetJid ? resolveDurableChannelRoute(targetJid) : null)
-  );
-}
-
-async function deliverProactiveTailInterruptionNotice(input: {
-  logicalChatJid: string;
-  scopeKey: string;
-  inputTurnId: string;
-  agentId?: string | null;
-  targetJid?: string | null;
-  scope?: ActiveChannelOutboxScope;
-}): Promise<boolean> {
-  const route = resolveSystemNoticeRoute(input.scope, input.targetJid);
-  if (input.targetJid && route) {
-    const delivered = await deliverIndependentChannelSystemNotice({
-      logicalChatJid: input.logicalChatJid,
-      scopeKey: input.scopeKey,
-      targetJid: input.targetJid,
-      originalInputTurnId: input.inputTurnId,
-      originalRunId: input.scope?.turnRunId ?? `proactive:${input.inputTurnId}`,
-      noticeKey: 'proactive-tail-interruption',
-      text: PROACTIVE_TAIL_INTERRUPTION_NOTICE,
-      sender: '__system__',
-      senderName: 'system',
-      agentId: input.agentId,
-      presentation: 'native',
-      route,
-    });
-    if (delivered) return true;
-  }
-
-  // Web-only sessions, and native notices that could not be acknowledged,
-  // still receive a durable system record explaining why no replay occurred.
-  sendSystemMessage(
-    input.logicalChatJid,
-    'proactive_interrupted',
-    PROACTIVE_TAIL_INTERRUPTION_NOTICE,
-  );
-  return true;
-}
-
-/**
- * ISSUE-20：容器镜像不可用时，把同一份用户文案回复给 IM 发送方（拍板 3b）。
- * Web 工作区已由调用方发 agent_error 系统消息，这里不再存 Web 副本。
- * Web-only 会话（无 IM 路由）直接跳过。
- */
-async function deliverContainerImageUnavailableNotice(input: {
-  logicalChatJid: string;
-  scopeKey: string;
-  inputTurnId: string;
-  targetJid?: string | null;
-  scope?: ActiveChannelOutboxScope;
-}): Promise<boolean> {
-  const route = resolveSystemNoticeRoute(input.scope, input.targetJid);
-  if (!input.targetJid || !route) return false;
-  return deliverIndependentChannelSystemNotice({
-    logicalChatJid: input.logicalChatJid,
-    scopeKey: input.scopeKey,
-    targetJid: input.targetJid,
-    originalInputTurnId: input.inputTurnId,
-    originalRunId:
-      input.scope?.turnRunId ?? `container-image:${input.inputTurnId}`,
-    noticeKey: 'container-image-unavailable',
-    text: CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
-    sender: '__system__',
-    senderName: 'system',
-    presentation: 'native',
-    storeMessage: false,
-    route,
-  });
-}
-
-/**
- * Recover non-empty SDK final text that a Proactive model forgot to send.
- *
- * Native delivery gets a fresh, durable Outbox turn because the original turn
- * may already be finalizing. A failed/unavailable native route still projects
- * the exact answer into the canonical Web session so the result is never
- * silently lost; it deliberately does not claim a physical provider ACK.
- */
-async function deliverProactiveFinalFallback(input: {
-  logicalChatJid: string;
-  scopeKey: string;
-  inputTurnId: string;
-  text: string;
-  sessionId?: string;
-  agentId?: string | null;
-  targetJid?: string | null;
-  scope?: ActiveChannelOutboxScope;
-}): Promise<ProactiveFinalFallbackDelivery> {
-  const scopeRoute = input.scope?.chatId
-    ? {
-        provider: input.scope.provider,
-        accountId: input.scope.accountId,
-        sourceJid: input.scope.sourceJid,
-        chatId: input.scope.chatId,
-        rootId: input.scope.rootId,
-        threadId: input.scope.threadId,
-      }
-    : null;
-  const route =
-    scopeRoute ??
-    (input.targetJid ? resolveDurableChannelRoute(input.targetJid) : null);
-  if (input.targetJid && route) {
-    const delivered = await deliverIndependentChannelSystemNotice({
-      logicalChatJid: input.logicalChatJid,
-      scopeKey: input.scopeKey,
-      targetJid: input.targetJid,
-      originalInputTurnId: input.inputTurnId,
-      originalRunId: input.scope?.turnRunId ?? `proactive:${input.inputTurnId}`,
-      noticeKey: 'proactive-final-fallback',
-      text: input.text,
-      sender: 'ckqclaw-agent',
-      senderName: ASSISTANT_NAME,
-      agentId: input.agentId,
-      presentation: 'native',
-      messageMeta: {
-        turnId: input.inputTurnId,
-        sessionId: input.sessionId,
-        sourceKind: 'proactive_sdk_fallback',
-        finalizationReason: 'completed',
-      },
-      route,
-    });
-    if (delivered) {
-      return { projected: true, targetDelivered: true, path: 'native' };
-    }
-  }
-
-  const messageId = `proactive_final_${crypto
-    .createHash('sha256')
-    .update(`${input.logicalChatJid}\0${input.inputTurnId}\0${input.text}`)
-    .digest('hex')
-    .slice(0, 32)}`;
-  const webDelivery = await sendMessageWithOutcome(
-    input.logicalChatJid,
-    input.text,
-    {
-      sendToIM: false,
-      messageId,
-      messageMeta: {
-        turnId: input.inputTurnId,
-        sessionId: input.sessionId,
-        sourceKind: 'proactive_sdk_fallback',
-        finalizationReason: 'completed',
-      },
-    },
-  );
-  return {
-    projected: webDelivery.targetDelivered,
-    targetDelivered: !input.targetJid && webDelivery.targetDelivered,
-    path: input.targetJid ? 'web_after_native_failure' : 'web',
-  };
-}
-
-function resolveDurableChannelRoute(targetJid: string): {
-  provider: string;
-  accountId: string;
-  sourceJid: string;
-  chatId: string;
-  rootId: string | null;
-  threadId: string | null;
-} | null {
-  const address = parseChannelAddress(targetJid);
-  if (!address) return null;
-  const group = getRegisteredGroup(channelConversationJid(targetJid));
-  const accountId = address.channelAccountId ?? group?.channel_account_id;
-  if (!accountId) return null;
-  return {
-    provider: address.provider,
-    accountId,
-    sourceJid: targetJid,
-    chatId: address.externalChatId,
-    rootId: address.rootMessageId ?? null,
-    threadId: address.threadId ?? null,
-  };
-}
-
-async function sendTaskImageWithRetry(
-  targetJid: string,
-  imageBuffer: Buffer,
-  mimeType: string,
-  caption?: string,
-  fileName?: string,
-  outbox?: ChannelOutboxDeliveryRef,
-): Promise<boolean> {
-  if (!imManager.isChannelAvailableForJid(targetJid)) return false;
-  const scoped = await deliverScopedChannelOutput(targetJid, outbox, {
-    kind: 'image',
-    payload: {
-      mimeType,
-      caption: caption ?? null,
-      fileName: fileName ?? null,
-      contentHash: crypto
-        .createHash('sha256')
-        .update(imageBuffer)
-        .digest('hex'),
-    },
-    send: () =>
-      imManager.sendImage(targetJid, imageBuffer, mimeType, caption, fileName),
-  });
-  if (scoped !== null) return scoped;
-  return retryImOperation('send_task_image', targetJid, () =>
-    imManager.sendImage(targetJid, imageBuffer, mimeType, caption, fileName),
-  );
-}
-
-async function sendTaskFileWithRetry(
-  targetJid: string,
-  filePath: string,
-  fileName: string,
-  outbox?: ChannelOutboxDeliveryRef,
-): Promise<boolean> {
-  if (!imManager.isChannelAvailableForJid(targetJid)) return false;
-  const scoped = await deliverScopedChannelOutput(targetJid, outbox, {
-    kind: 'file',
-    payload: {
-      fileName,
-      contentHash: crypto
-        .createHash('sha256')
-        .update(fs.readFileSync(filePath))
-        .digest('hex'),
-    },
-    send: () => imManager.sendFile(targetJid, filePath, fileName),
-  });
-  if (scoped !== null) return scoped;
-  return retryImOperation('send_task_file', targetJid, () =>
-    imManager.sendFile(targetJid, filePath, fileName),
-  );
-}
-
-/**
  * Statuses that may still emit user-visible output.
  *
  * This is an allow-list on purpose. The previous deny-list rejected only
@@ -2582,30 +1837,6 @@ function normalizeCursor(value: unknown): MessageCursor {
   return { ...EMPTY_CURSOR };
 }
 
-function sendSystemMessage(jid: string, type: string, detail: string): void {
-  const msgId = crypto.randomUUID();
-  const timestamp = new Date().toISOString();
-  ensureChatExists(jid);
-  storeMessageDirect(
-    msgId,
-    jid,
-    '__system__',
-    'system',
-    `${type}:${detail}`,
-    timestamp,
-    true,
-  );
-  broadcastNewMessage(jid, {
-    id: msgId,
-    chat_jid: jid,
-    sender: '__system__',
-    sender_name: 'system',
-    content: `${type}:${detail}`,
-    timestamp,
-    is_from_me: true,
-  });
-}
-
 function getSessionClaudeDir(folder: string, agentId?: string): string {
   return agentId
     ? path.join(DATA_DIR, 'sessions', folder, 'agents', agentId, '.claude')
@@ -2658,143 +1889,6 @@ async function clearSessionRuntimeFiles(
 function isAdminHostOnlyPolicyActive(): boolean {
   if (!getSystemSettings().adminHostOnlyMode) return false;
   return canExecuteOnHost(getActiveAccount());
-}
-
-async function setTyping(
-  jid: string,
-  isTyping: boolean,
-  leaseId?: string,
-  transportJid = jid,
-): Promise<void> {
-  // Skip Feishu Reaction when a streaming card is active — the card itself
-  // serves as a live typing indicator.
-  if (isTyping && hasActiveStreamingSession(transportJid)) {
-    return;
-  }
-  await imManager.setTyping(transportJid, isTyping, leaseId);
-}
-
-async function clearStandaloneProcessingIndicator(
-  logicalJid: string,
-  transportJid: string,
-  inputTurnId: string,
-): Promise<void> {
-  await setTyping(logicalJid, false, inputTurnId, transportJid);
-  let ackCleared = false;
-  await imManager.clearAckReaction(transportJid, inputTurnId).then(
-    () => {
-      ackCleared = true;
-    },
-    (err) => {
-      logger.debug(
-        { err, logicalJid, transportJid, inputTurnId },
-        'Failed to clear standalone exact processing indicator',
-      );
-    },
-  );
-  if (ackCleared) untrackProcessingIndicator(logicalJid, inputTurnId);
-}
-
-async function clearStandaloneProcessingIndicatorsForMessages(
-  logicalJid: string,
-  messages: Array<Pick<NewMessage, 'id' | 'source_jid' | 'chat_jid'>>,
-): Promise<void> {
-  for (const message of messages) {
-    const sourceJid = message.source_jid || message.chat_jid;
-    if (!getChannelType(sourceJid)) continue;
-    await clearStandaloneProcessingIndicator(logicalJid, sourceJid, message.id);
-  }
-}
-
-const trackedProcessingIndicators = new Map<string, Map<string, string>>();
-const trackedTypingIndicators = new Map<
-  string,
-  Map<string, { transportJid: string; ready: Promise<void> }>
->();
-
-function trackProcessingIndicator(
-  logicalJid: string,
-  inputTurnId: string,
-  transportJid: string,
-): void {
-  let inputs = trackedProcessingIndicators.get(logicalJid);
-  if (!inputs) {
-    inputs = new Map<string, string>();
-    trackedProcessingIndicators.set(logicalJid, inputs);
-  }
-  inputs.set(inputTurnId, transportJid);
-}
-
-function untrackProcessingIndicator(
-  logicalJid: string,
-  inputTurnId: string,
-): void {
-  const inputs = trackedProcessingIndicators.get(logicalJid);
-  inputs?.delete(inputTurnId);
-  if (inputs?.size === 0) trackedProcessingIndicators.delete(logicalJid);
-}
-
-function trackTypingIndicator(
-  logicalJid: string,
-  leaseId: string,
-  transportJid: string,
-  ready: Promise<void>,
-): void {
-  let leases = trackedTypingIndicators.get(logicalJid);
-  if (!leases) {
-    leases = new Map();
-    trackedTypingIndicators.set(logicalJid, leases);
-  }
-  // Observe acquisition failure immediately to avoid an unhandled rejection;
-  // a later clear still sends the provider stop because some adapters install
-  // their local lease before the provider call settles.
-  const observedReady = ready.catch((err) => {
-    logger.debug(
-      { err, logicalJid, leaseId, transportJid },
-      'Processing typing indicator acquisition failed',
-    );
-  });
-  leases.set(leaseId, { transportJid, ready: observedReady });
-}
-
-function untrackTypingIndicator(logicalJid: string, leaseId: string): void {
-  const leases = trackedTypingIndicators.get(logicalJid);
-  leases?.delete(leaseId);
-  if (leases?.size === 0) trackedTypingIndicators.delete(logicalJid);
-}
-
-async function clearTrackedTypingIndicator(
-  logicalJid: string,
-  leaseId: string,
-  fallbackTransportJid?: string,
-): Promise<void> {
-  const owner = trackedTypingIndicators.get(logicalJid)?.get(leaseId);
-  if (owner) {
-    await owner.ready;
-    await setTyping(logicalJid, false, leaseId, owner.transportJid);
-    untrackTypingIndicator(logicalJid, leaseId);
-    return;
-  }
-  if (fallbackTransportJid) {
-    await setTyping(logicalJid, false, leaseId, fallbackTransportJid);
-  }
-}
-
-async function clearTrackedProcessingIndicators(
-  logicalJid: string,
-): Promise<void> {
-  const inputs = trackedProcessingIndicators.get(logicalJid);
-  const typingLeases = trackedTypingIndicators.get(logicalJid);
-  await Promise.allSettled([
-    ...[...(inputs ?? [])].map(async ([inputTurnId, transportJid]) => {
-      await setTyping(logicalJid, false, inputTurnId, transportJid);
-      await imManager.clearAckReaction(transportJid, inputTurnId);
-      untrackProcessingIndicator(logicalJid, inputTurnId);
-    }),
-    ...[...(typingLeases ?? [])].map(async ([leaseId]) => {
-      await clearTrackedTypingIndicator(logicalJid, leaseId);
-    }),
-  ]);
 }
 
 interface SendMessageOptions {
@@ -7029,6 +6123,9 @@ async function sendMessageWithOutcome(
   }
 }
 
+// THESIS-30：IM 投递模块的宿主动作注入（模块加载期完成，main() 之前生效）。
+setImDeliveryHost({ removeImGroupRecord, sendMessageWithOutcome });
+
 async function sendMessage(
   jid: string,
   text: string,
@@ -7084,150 +6181,6 @@ function saveInterruptedStreamingMessages(): void {
 
   // Clean up buffer files since we saved to DB (avoids duplicates on next startup)
   cleanStreamingBufferDir();
-}
-
-// ─── Periodic Streaming Buffer ──────────────────────────────────────
-// Writes in-progress streaming text to disk every 5s so that even SIGKILL
-// crashes preserve most of the partial response.
-
-const STREAMING_BUFFER_DIR = path.join(DATA_DIR, 'streaming-buffer');
-const STREAMING_BUFFER_INTERVAL_MS = 5000;
-let streamingBufferInterval: ReturnType<typeof setInterval> | null = null;
-
-function encodeJidForFilename(jid: string): string {
-  return Buffer.from(jid).toString('base64url');
-}
-
-function decodeJidFromFilename(filename: string): string {
-  const name = filename.endsWith('.txt') ? filename.slice(0, -4) : filename;
-  return Buffer.from(name, 'base64url').toString();
-}
-
-/** Write all active streaming texts to disk (atomic write per file). */
-function flushStreamingBuffer(): void {
-  try {
-    const activeTexts = getActiveStreamingTexts();
-    if (activeTexts.size === 0) {
-      // Nothing streaming — clean up any stale files
-      cleanStreamingBufferDir();
-      return;
-    }
-
-    fs.mkdirSync(STREAMING_BUFFER_DIR, { recursive: true });
-
-    const activeFiles = new Set<string>();
-    for (const [jid, text] of activeTexts) {
-      const filename = encodeJidForFilename(jid) + '.txt';
-      activeFiles.add(filename);
-      const filePath = path.join(STREAMING_BUFFER_DIR, filename);
-      const tmpPath = filePath + '.tmp';
-      fs.writeFileSync(tmpPath, text);
-      fs.renameSync(tmpPath, filePath);
-    }
-
-    // Remove files for JIDs that are no longer streaming
-    try {
-      for (const f of fs.readdirSync(STREAMING_BUFFER_DIR)) {
-        if (f.endsWith('.txt') && !activeFiles.has(f)) {
-          fs.unlinkSync(path.join(STREAMING_BUFFER_DIR, f));
-        }
-      }
-    } catch {
-      /* ignore cleanup errors */
-    }
-  } catch (err) {
-    logger.debug({ err }, 'Error flushing streaming buffer');
-  }
-}
-
-/** On startup, recover interrupted responses from buffer files left by a crash. */
-function recoverStreamingBuffer(): void {
-  try {
-    if (!fs.existsSync(STREAMING_BUFFER_DIR)) return;
-
-    const txtFiles = fs
-      .readdirSync(STREAMING_BUFFER_DIR)
-      .filter((f) => f.endsWith('.txt'));
-    if (txtFiles.length === 0) return;
-
-    logger.info(
-      { count: txtFiles.length },
-      'Recovering interrupted streaming messages from buffer files',
-    );
-
-    for (const filename of txtFiles) {
-      try {
-        const jid = decodeJidFromFilename(filename);
-        const text = fs.readFileSync(
-          path.join(STREAMING_BUFFER_DIR, filename),
-          'utf-8',
-        );
-        if (text.trim()) {
-          const interruptedText = buildInterruptedReply(text);
-          const msgId = crypto.randomUUID();
-          const timestamp = new Date().toISOString();
-          ensureChatExists(jid);
-          storeMessageDirect(
-            msgId,
-            jid,
-            'ckqclaw-agent',
-            ASSISTANT_NAME,
-            interruptedText,
-            timestamp,
-            true,
-            {
-              meta: {
-                sourceKind: 'interrupt_partial',
-                finalizationReason: 'crash_recovery',
-              },
-            },
-          );
-          logger.info(
-            { jid, textLen: text.length },
-            'Recovered interrupted streaming message',
-          );
-        }
-        fs.unlinkSync(path.join(STREAMING_BUFFER_DIR, filename));
-      } catch (err) {
-        logger.warn(
-          { err, filename },
-          'Error recovering streaming buffer file',
-        );
-      }
-    }
-  } catch (err) {
-    logger.warn({ err }, 'Error recovering streaming buffer');
-  }
-}
-
-/** Remove all buffer files. */
-function cleanStreamingBufferDir(): void {
-  try {
-    if (!fs.existsSync(STREAMING_BUFFER_DIR)) return;
-    for (const f of fs.readdirSync(STREAMING_BUFFER_DIR)) {
-      try {
-        fs.unlinkSync(path.join(STREAMING_BUFFER_DIR, f));
-      } catch {
-        /* ignore */
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
-function startStreamingBuffer(): void {
-  streamingBufferInterval = setInterval(
-    flushStreamingBuffer,
-    STREAMING_BUFFER_INTERVAL_MS,
-  );
-}
-
-function stopStreamingBuffer(): void {
-  if (streamingBufferInterval) {
-    clearInterval(streamingBufferInterval);
-    streamingBufferInterval = null;
-  }
 }
 
 // Thin production wrapper around the pure helper in ./cross-group-acl.ts so
