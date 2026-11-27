@@ -124,7 +124,7 @@ npx vitest run tests/thesis-32-db-split-tasks.test.ts tests/task-scheduler-contr
 ## 9. 执行偏差
 
 1. **ISSUE-26 源码测试改读新文件（修正 §2/§5 事实）。** 计划写“源码文本测试只有 thesis-14/18/19，无需改读”，实际 `tests/issue26-scheduler-residue.test.ts` 也读 `src/db.ts` 并断言 `export function createTask(` / `completeTaskRun(` 存在。按 issue 约束“读 `src/db.ts` 源码文本的测试改读对应新文件，断言不变”，该测试改为：删除断言同时覆盖 `src/db.ts` 与 `src/db/tasks.ts`，入口存在断言改读 `src/db/tasks.ts`。断言强度未降（负向覆盖面更广，正向由新增契约测试的再导出断言补位）。
-2. **规模。** `src/db.ts` 9,081 → 5,778 行（净 −3,303）；新增 `src/db/tasks.ts` 3,375 行、`src/db/shared.ts` 50 行、`tests/thesis-32-db-split-tasks.test.ts` 209 行。变更 8 个路径（生产 3、测试 2、文档与声明 3），低于约 30 文件拆分阈值；本任务以搬运为主，净增行阈值不适用。
+2. **规模。** `src/db.ts` 9,081 → 5,778 行（净 −3,303）；新增 `src/db/tasks.ts` 3,375 行、`src/db/shared.ts` 50 行、`tests/thesis-32-db-split-tasks.test.ts` 209 行；生产净 +123，测试净 +212。变更 11 个路径（生产 3、测试 2、文档与声明 6），低于约 30 文件拆分阈值；本任务以搬运为主，净增行阈值不适用。
 3. **绑定生命周期与失败方式。** `initDatabase()` 在 `ensureTaskTableColumns(ctx)` 后绑定；`closeDatabase()` 先解绑再关闭连接。从未 init 时任务访问器在 `db.prepare` 抛 TypeError，与基线一致；close 之后访问器抛 `Cannot read properties of undefined (reading 'prepare')`，基线则为 better-sqlite3 的 `connection is not open`。两者同为 TypeError，全仓无按错误文案分支的代码；这是 D3 “close 解绑”的固有结果，记录为已知差异。
 4. **新模块导出面。** 按 D2/D3，`bindTasksDatabase`、`TaskStoreDependencies` 与 `db/shared.ts` 的两个 helper 不再导出；issue 约束“新模块的导出全部经 db.ts 再导出”落实为 56 个被搬符号全部再导出，基础设施符号保持内部。生产直连由契约测试与 `git grep` 双门禁锁定。
 5. **测试与门禁。** 基线 380 文件 / 3,174 通过 / 23 跳过 → 381 文件 / 3,181 通过 / 23 跳过（+1 文件 7 用例）。期间一次全量复跑出现 1 个未捕获名称的瞬时失败（输出被摘要过滤），立即复测连续两次全绿；按 `tests/load-sensitive-budget-contract.test.ts` 的负载敏感预算定性，未定位到具体用例，证据按“未定位、两次复跑全绿”记录。
@@ -136,3 +136,4 @@ npx vitest run tests/thesis-32-db-split-tasks.test.ts tests/task-scheduler-contr
 - 代码质量：**通过**（Critical 0 / Major 0 / Minor 5）。已修：`db.ts` 未使用的 `toUtf8StringOrNull` 导入、文件头“定时任务”分区描述、入口测试动态 import/反向环缺口。登记：`bindTasksDatabase` 依赖可选（同规格 m3）、close 后错误文案（同规格 m4）、源码正则匹配注释/字符串（同规格 m2）。
 - 修复后定向：`tests/thesis-32-db-split-tasks.test.ts` + `tests/issue26-scheduler-residue.test.ts` 共 11 用例通过；`npx tsc --noEmit` 通过。
 - 终验：`npm run verify` 6/6 全绿（381 文件 3,181 通过 / 23 跳过，40.2s）；`node scripts/check-scope.mjs` 8 路径通过；`docs:check` 171 个 Markdown 通过。
+- 合入：main `f81ac03`（`--no-ff`，无冲突，未推送）；合并树 `npm run verify` 6/6 全绿（381 文件 3,181 通过 / 23 跳过，39.9s）、`check-scope` 11 路径通过、`docs:check` 171 个 Markdown 通过。
