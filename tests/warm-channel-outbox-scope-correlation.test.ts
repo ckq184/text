@@ -153,9 +153,10 @@ describe('warm channel outbox scope correlation', () => {
 
 describe('warm channel outbox scope wiring contract', () => {
   test('bindChannelOutboxScope takes an explicit correlation id, defaulting to the runtime', () => {
-    const host = read('src/index.ts');
+    // THESIS-30：作用域绑定自 src/index.ts 迁至 src/im-delivery/outbox.ts。
+    const outbox = read('src/im-delivery/outbox.ts');
     const signature = section(
-      host,
+      outbox,
       'function bindChannelOutboxScope(',
       'return activeChannelOutboxScopes.bind(',
     );
@@ -163,7 +164,7 @@ describe('warm channel outbox scope wiring contract', () => {
       /inputTurnId:\s*string\s*\|\s*undefined\s*=\s*runtime\.inputTurnId/,
     );
     const body = section(
-      host,
+      outbox,
       'return activeChannelOutboxScopes.bind(',
       'function channelOutboxRefForInput(',
     );
@@ -224,23 +225,25 @@ describe('warm channel outbox scope wiring contract', () => {
   });
 
   test('an unresolvable scope logs the correlation id it failed to match', () => {
-    const host = read('src/index.ts');
+    // THESIS-30：deliverScopedChannelOutput 与 channelOutboxRefForInput 已迁至
+    // src/im-delivery/outbox.ts。
+    const outbox = read('src/im-delivery/outbox.ts');
     const suppression = section(
-      host,
+      outbox,
       'async function deliverScopedChannelOutput(',
       'Suppressed channel side effect because its exact outbox scope is unavailable',
     );
     expect(suppression).toMatch(/scopeToken:\s*ref\.scopeToken,/);
     // `missing:<inputTurnId>` is the token shape that makes a correlation-key
     // mismatch distinguishable from a genuinely expired scope.
-    expect(host).toMatch(/scopeToken:\s*scope\?\.token \?\? `missing:\$\{/);
+    expect(outbox).toMatch(/scopeToken:\s*scope\?\.token \?\? `missing:\$\{/);
   });
 
   test('text and image IPC projection both recover the frozen logical base', () => {
     // ISSUE-12 波 4 单元 4.3/4.4：text 与 image 两投影分支分别迁入
     // src/ipc/message-delivery.ts 与 src/ipc/image-delivery.ts，双投影断言
-    // 改为两新模块合计仍为 2；第二断言的 bindChannelOutboxScope 与
-    // resolveIpcOutputRuntimeChatJid 仍留守 index.ts，读入不变。
+    // 改为两新模块合计仍为 2；THESIS-30 后 bindChannelOutboxScope 已迁
+    // src/im-delivery/outbox.ts，resolveIpcOutputRuntimeChatJid 仍留守 index.ts。
     const host = read('src/index.ts');
     const textBranch = read('src/ipc/message-delivery.ts');
     const imageBranch = read('src/ipc/image-delivery.ts');

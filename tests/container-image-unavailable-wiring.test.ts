@@ -8,6 +8,8 @@ import { isContainerImageUnavailableExit } from '../src/container-image-failure'
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 const main = read('src/index.ts');
+// THESIS-30：系统通知 helper 自 src/index.ts 迁至 src/im-delivery/notices.ts。
+const notices = read('src/im-delivery/notices.ts');
 
 const IMAGE_BRANCH_ANCHOR =
   'errorDetail.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)';
@@ -44,11 +46,11 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
     expect(branch).toContain('channelOutboxScopesByInput.get(');
     expect(branch).toContain('replySourceImJid');
 
-    const start = main.indexOf(
+    const start = notices.indexOf(
       'async function deliverContainerImageUnavailableNotice(',
     );
     expect(start).toBeGreaterThan(-1);
-    const helper = main.slice(start, main.indexOf('\n}\n', start));
+    const helper = notices.slice(start, notices.indexOf('\n}\n', start));
     expect(helper).toContain('resolveSystemNoticeRoute(');
     expect(helper).toContain('deliverIndependentChannelSystemNotice(');
     expect(helper).toContain("noticeKey: 'container-image-unavailable'");
@@ -59,10 +61,10 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
   });
 
   test('主动尾部中断通知复用同一路由解析（行为不变）', () => {
-    const start = main.indexOf(
+    const start = notices.indexOf(
       'async function deliverProactiveTailInterruptionNotice(',
     );
-    const body = main.slice(start, main.indexOf('\n}\n', start));
+    const body = notices.slice(start, notices.indexOf('\n}\n', start));
     expect(body).toContain(
       'resolveSystemNoticeRoute(input.scope, input.targetJid)',
     );

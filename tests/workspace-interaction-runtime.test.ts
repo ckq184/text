@@ -309,14 +309,20 @@ describe('workspace interaction runtime policy', () => {
       path.join(process.cwd(), 'src/index.ts'),
       'utf8',
     );
-    const helper = source.slice(
-      source.indexOf('async function deliverProactiveTailInterruptionNotice'),
-      source.indexOf('function resolveDurableChannelRoute'),
+    // THESIS-30：通知 helper 自 src/index.ts 迁至 src/im-delivery/notices.ts。
+    const notices = fs.readFileSync(
+      path.join(process.cwd(), 'src/im-delivery/notices.ts'),
+      'utf8',
+    );
+    const helper = notices.slice(
+      notices.indexOf('async function deliverProactiveTailInterruptionNotice'),
+      notices.indexOf('async function deliverContainerImageUnavailableNotice'),
     );
     expect(helper).toContain('deliverIndependentChannelSystemNotice({');
     expect(helper).toContain("presentation: 'native'");
     expect(helper).toContain("sender: '__system__'");
     expect(helper).toContain('sendSystemMessage(');
+    expect(helper).toContain("noticeKey: 'proactive-tail-interruption'");
     expect(source).toContain(
       'await notifyProactiveTailInterruption(ipcReplyTurnTracker.inputTurnId)',
     );

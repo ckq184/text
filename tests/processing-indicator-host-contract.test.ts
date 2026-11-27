@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
 const main = fs.readFileSync('src/index.ts', 'utf8');
+// THESIS-30：typing/processing 指示器实现自 index.ts 迁至
+// src/im-delivery/indicators.ts（原文搬运）；本契约的 setTyping/clear 切片
+// 改读新模块，index 仍保留 ledger 接线断言。
+const indicators = fs.readFileSync('src/im-delivery/indicators.ts', 'utf8');
 // ISSUE-12 波 6 单元 6.1：M6 typing/processing 四表+clear 闭包自 index.ts
 // 两侧镜像收敛至 src/conversation-indicator-ledger.ts（原文搬运；logicalJid
 // 键、冷/暖 jid 回退、日志文案经构造参数注入，A=chatJid/B=virtualChatJid
@@ -75,7 +79,7 @@ describe('exact processing indicator host contract', () => {
     expect(
       ledger.match(/clearTrackedTypingIndicator\(\s*logicalJid/g),
     ).toHaveLength(1);
-    for (const source of [main, ledger]) {
+    for (const source of [main, indicators, ledger]) {
       expect(source).not.toMatch(
         /setTyping\(\s*(?:chatJid|virtualChatJid|logicalJid),\s*false,\s*exactInputId/,
       );
@@ -85,7 +89,7 @@ describe('exact processing indicator host contract', () => {
         /if \(ackCleared\) \{[\s\S]{0,220}untrackProcessingIndicator/g,
       ),
     ).toHaveLength(1);
-    expect(main).toMatch(
+    expect(indicators).toMatch(
       /if \(ackCleared\) untrackProcessingIndicator\(logicalJid, inputTurnId\)/,
     );
   });

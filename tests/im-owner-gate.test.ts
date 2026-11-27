@@ -166,18 +166,34 @@ describe('credential-transfer owner boundary', () => {
     expect(pairing).toContain('ownerImIdFromDirectConversationJid(jid)');
     expect(pairing).toContain("'trusted_direct'");
 
-    const commandStart = source.indexOf('async function handleCommand(');
-    const commandEnd = source.indexOf(
-      'function handleOwnerMentionCommand(',
-      commandStart,
+    // THESIS-29：handleCommand 与 owner 命令分别搬到 src/im-commands/。
+    const commandSource = fs.readFileSync(
+      new URL('../src/im-commands/index.ts', import.meta.url),
+      'utf8',
     );
-    const commands = source.slice(commandStart, commandEnd);
+    const commandStart = commandSource.indexOf(
+      'export async function handleCommand(',
+    );
+    const commandEnd = commandSource.indexOf('\n}\n', commandStart);
+    expect(commandStart).toBeGreaterThan(-1);
+    expect(commandEnd).toBeGreaterThan(commandStart);
+    const commands = commandSource.slice(commandStart, commandEnd);
     expect(commands).toContain("group.owner_claim_source !== 'transfer_reset'");
-    const mentionEnd = source.indexOf(
-      'function handleReleaseOwnerCommand(',
-      commandEnd,
+
+    const ownerSource = fs.readFileSync(
+      new URL('../src/im-commands/owner.ts', import.meta.url),
+      'utf8',
     );
-    const ownerMention = source.slice(commandEnd, mentionEnd);
+    const ownerMentionStart = ownerSource.indexOf(
+      'function handleOwnerMentionCommand(',
+    );
+    const mentionEnd = ownerSource.indexOf(
+      'function handleReleaseOwnerCommand(',
+      ownerMentionStart,
+    );
+    expect(ownerMentionStart).toBeGreaterThan(-1);
+    expect(mentionEnd).toBeGreaterThan(ownerMentionStart);
+    const ownerMention = ownerSource.slice(ownerMentionStart, mentionEnd);
     expect(ownerMention).toContain(
       "if (group.owner_claim_source === 'transfer_reset')",
     );

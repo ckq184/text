@@ -1,15 +1,18 @@
 {
-  "task": "THESIS-32 db.ts 拆分（一）：任务域 - 把定时任务定义 / 运行 / 通知 / 日志访问器与通知载荷类型搬到 src/db/tasks.ts，共享文本 helper 移到 src/db/shared.ts，db.ts 唯一入口再导出；绑定连接与 messages 依赖改用 bind 注入，不改 SQL/事务/签名",
-  "base": "e3aa7dc",
+  "task": "THESIS-30 合入 main（含 THESIS-29 基座） - THESIS-29 的 IM 斜杠命令（src/im-commands/**）与 THESIS-30 的 IM 投递/指示器/流式缓冲（src/im-delivery/**）合并树声明；base 为合并前 main，allow 覆盖两条交付线全部路径与簿记文件",
+  "base": "8beee34",
   "allow": [
     ".gatescope.json",
     "CLAUDE.md",
-    "docs/thesis-32-db-split-tasks-plan.md",
-    "docs/issues4/THESIS-32-db-split-tasks.md",
     "docs/issues4/README.md",
+    "docs/issues4/THESIS-29-index-split-im-commands.md",
+    "docs/issues4/THESIS-30-index-split-im-delivery.md",
+    "docs/thesis-29-index-split-im-commands-plan.md",
+    "docs/thesis-30-index-split-im-delivery-plan.md",
     "docs/审查记录.md",
-    "src/db.ts",
-    "src/db/**",
+    "src/index.ts",
+    "src/im-commands/**",
+    "src/im-delivery/**",
     "tests/**"
   ]
 }
