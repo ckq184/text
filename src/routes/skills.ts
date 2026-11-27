@@ -115,6 +115,29 @@ function getProjectSkillsDir(): string {
   return path.resolve(process.cwd(), 'container', 'skills');
 }
 
+/**
+ * List entries in the fixed managed directory that are actual Skill
+ * directories. Legacy per-account directories and hidden transaction/backup
+ * entries must never be treated as Skills or swept by bulk deletion.
+ */
+function listManagedSkillIds(): string[] {
+  const root = getUserSkillsDir();
+  if (!fs.existsSync(root)) return [];
+  return fs
+    .readdirSync(root, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        !entry.name.startsWith('.') &&
+        (entry.isDirectory() || entry.isSymbolicLink()),
+    )
+    .map((entry) => entry.name)
+    .filter((id) =>
+      ['SKILL.md', 'SKILL.md.disabled'].some((definition) =>
+        fs.existsSync(path.join(root, id, definition)),
+      ),
+    );
+}
+
 function getSkillsManifestPath(): string {
   return path.join(DATA_DIR, 'skills', '.skills-manifest.json');
 }
@@ -1085,12 +1108,10 @@ async function deleteSkillForUser(skillId: string): Promise<{
 skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
   return withSkillMutationLock(async () => {
     const userDir = getUserSkillsDir();
-    const installedIds = fs.existsSync(userDir)
-      ? fs
-          .readdirSync(userDir, { withFileTypes: true })
-          .filter((entry) => !entry.name.startsWith('.'))
-          .map((entry) => entry.name)
-      : [];
+    // The fixed directory may also contain legacy per-account directories
+    // from before THESIS-36. Only entries that are actual Skill directories
+    // are deleted; unrelated directories are left for the user to clean up.
+    const installedIds = listManagedSkillIds();
     const referencedByProfiles = referencedByCustomSkillProfiles(installedIds);
     if (referencedByProfiles.length > 0) {
       return c.json(
@@ -1122,12 +1143,10 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
           const moved: Array<{ source: string; backup: string }> = [];
           try {
             fs.mkdirSync(transactionDir, { recursive: true });
-            for (const entry of fs.readdirSync(userDir, {
-              withFileTypes: true,
-            })) {
-              if (entry.name.startsWith('.')) continue;
-              const source = path.join(userDir, entry.name);
-              const backup = path.join(transactionDir, entry.name);
+            for (const id of installedIds) {
+              const source = path.join(userDir, id);
+              if (!fs.existsSync(source)) continue;
+              const backup = path.join(transactionDir, id);
               fs.renameSync(source, backup);
               moved.push({ source, backup });
             }

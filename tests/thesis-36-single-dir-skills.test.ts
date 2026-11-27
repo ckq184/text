@@ -35,6 +35,8 @@ vi.mock('../src/middleware/auth.js', () => ({
 
 const db = await import('../src/db.js');
 const routes = (await import('../src/routes/skills.js')).default;
+const { processIpcUninstallSkill } =
+  await import('../src/ipc/skill-registry-ops.js');
 const { buildClaudeContextPlan } =
   await import('../src/claude-context-resolver.js');
 const { buildVolumeMounts } = await import('../src/container-runner.js');
@@ -193,5 +195,57 @@ describe('THESIS-36 managed Skills single directory', () => {
     expect(
       fs.existsSync(path.join(dataDir, 'agent-profile-runtime', userId)),
     ).toBe(false);
+  });
+
+  test('bulk delete removes managed Skills but leaves legacy account dirs', async () => {
+    writeSkill('sweep-me');
+    const legacySkill = path.join(
+      dataDir,
+      'skills',
+      'legacy-account',
+      'nested',
+      'SKILL.md',
+    );
+    fs.mkdirSync(path.dirname(legacySkill), { recursive: true });
+    fs.writeFileSync(legacySkill, '---\nname: Nested\n---\n');
+
+    const response = await routes.request('/user-all', { method: 'DELETE' });
+    expect(response.status).toBe(200);
+    expect(fs.existsSync(path.join(dataDir, 'skills', 'sweep-me'))).toBe(false);
+    expect(fs.existsSync(legacySkill)).toBe(true);
+  });
+
+  test('IPC uninstall no longer requires a group owner', async () => {
+    writeSkill('ipc-skill');
+    const resultFile = path.join(
+      dataDir,
+      'ipc',
+      'ipc-group',
+      'tasks',
+      'uninstall_skill_result_req1.json',
+    );
+
+    await processIpcUninstallSkill({
+      data: { skillId: 'ipc-skill', requestId: 'req1' },
+      sourceGroup: 'ipc-group',
+      isHome: false,
+      getRegisteredGroups: () => ({
+        'web:ipc': {
+          name: 'ipc',
+          folder: 'ipc-group',
+          added_at: '2026-11-27T00:00:00.000Z',
+        } as any,
+      }),
+      isAdminHostOnlyPolicyActive: () => false,
+      registerGroup: () => undefined,
+      SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]+$/,
+    });
+
+    expect(fs.existsSync(path.join(dataDir, 'skills', 'ipc-skill'))).toBe(
+      false,
+    );
+    expect(JSON.parse(fs.readFileSync(resultFile, 'utf8'))).toMatchObject({
+      success: true,
+    });
   });
 });

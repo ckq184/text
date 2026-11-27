@@ -4,7 +4,7 @@
 > 依赖：THESIS-19、20 已完成并合入 main。
 > 基线：`234ad7f`（main tip，开工前 HEAD，回滚点）。基线实测：`npm run verify` 结果见 §1 末尾。
 > 分支 / 工作树：`claude/thesis-36-single-dir-skills` / `.claude/worktrees/thesis-36`。
-> 版本：v1.0（2026-11-27）。
+> 版本：v1.1（2026-11-27）。v1.1 在实现中对 D2 做必要更正：账户锁键必须在 `agent-profiles`/`mcp-servers`/`agent-builder` 同步使用，否则 Skills 变更与 Agent 策略写入不再互斥；该改动与已完成 THESIS-35 的同名改动一致。
 
 ## 1. 目标与完成条件
 
@@ -16,7 +16,7 @@
 2. Skills 派生缓存改为 `data/agent-profile-runtime/{profileId}/v{N}/skills`，不再带 owner 段；旧缓存不被新代码读取。
 3. `src/routes/skills.ts` 的 install/list/detail/toggle/delete/import/reinstall 全程不再需要 userId；导出的 `installSkillForUser`、`deleteSkillForUser` 去掉 userId 参数，IPC 不再为安装 Skill 查找工作区 owner。
 4. `agent-profile-policy`、`agent-builder`、`agent-capability-preview`、`claude-context-resolver`、`container-runner` 的 Skills 路径与 `container-runner` 的 feishu-cli 挂载源都指向固定目录。
-5. `npm run verify` 六步全绿；`node scripts/check-scope.mjs` 通过；`CLAUDE.md` §7 目录树同步。
+5. `npm run verify` 六步全绿；`node scripts/check-scope.mjs` 通过；`CLAUDE.md` §7 与 `docs/ACL-MATRIX.md` 的存储口径同步。
 6. 人工冒烟（用户）：能力页安装 Skill，挂到 Agent，在容器模式与宿主机模式各调用一次。
 
 基线实测：`npm run verify` 6/6 全绿（377 文件，3138 通过 / 23 跳过，45.2s）。
@@ -67,7 +67,7 @@ function getSkillsManifestPath(): string {
 **D2 Skills 模块内锁去用户维度。**
 
 - `skillMutationLocks: Map<string, State>` 收成单个模块级 `State`（单账号下同一把进程内串行锁）。
-- `withUserSkillMutationLock(userId)` → `withSkillMutationLock()`；能力作用域锁键用 `ACCOUNT_CAPABILITY_LOCK_KEY`（`capability-lock.ts` 新增 `export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account'`，与并行 THESIS-35 的同一设计一致；本包只新增常量，不改其他锁调用方）。
+- `withUserSkillMutationLock(userId)` → `withSkillMutationLock()`；能力作用域锁键用 `ACCOUNT_CAPABILITY_LOCK_KEY`。为保持"能力变更与 Agent 策略写入互斥"不变（`capability-lock.ts` 的约定），`agent-profiles`、`mcp-servers`、`agent-builder` 的同一作用域锁同步改用账户键；与并行 THESIS-35 的同一设计一致，合并时取同值。`userCapabilityLockKey` 暂留（仅测试可达），由 THESIS-35 删除。
 
 **D3 派生缓存去 owner 段。**
 
@@ -95,11 +95,14 @@ function getSkillsManifestPath(): string {
 | `src/capability-lock.ts`          | 新增 `ACCOUNT_CAPABILITY_LOCK_KEY`                                                |
 | `src/ipc/skill-registry-ops.ts`   | 删除 owner 查找与 userId 透传                                                     |
 | `src/agent-profile-policy.ts`     | Skills 校验根改固定目录（MCP 部分不动）                                           |
-| `src/agent-builder.ts`            | 能力目录 Skills 根改固定目录                                                      |
+| `src/agent-builder.ts`            | 能力目录 Skills 根改固定目录；能力锁改账户键                                      |
 | `src/agent-capability-preview.ts` | managed Skill 层根改固定目录（MCP 部分不动）                                      |
 | `src/claude-context-resolver.ts`  | `userSkillsDir` 改固定目录并去掉 ownerId 门槛                                     |
 | `src/container-runner.ts`         | 自定义策略源改固定目录；派生缓存去 owner 段；feishu-cli 固定目录                  |
+| `src/routes/agent-profiles.ts`    | 能力锁改账户键（保持与 Skills 变更互斥）                                          |
+| `src/routes/mcp-servers.ts`       | 能力锁改账户键（保持与 Skills 变更互斥）                                          |
 | `CLAUDE.md`                       | §7 `skills/{userId}/` → `skills/`；补 `config/user-cli/` 说明                     |
+| `docs/ACL-MATRIX.md`              | `/api/skills/*` 的存储口径改为固定托管目录                                        |
 | `tests/**`                        | 上列路径夹具改为固定目录；新增 THESIS-36 契约测试                                 |
 | `docs/**`                         | 本 plan、issue 状态与交付记录、README 索引、审查记录                              |
 
@@ -118,6 +121,8 @@ function getSkillsManifestPath(): string {
 1. **Red（路由）**：mock 登录用户 id 为 `single-dir-user`，ZIP 导入 Skill 后目录落在 `data/skills/review`、manifest 落在 `data/skills/.skills-manifest.json`，且 `data/skills/single-dir-user` 不存在；列表、禁用、删除都在固定目录生效。
 2. **Red（Agent 选择与挂载）**：`buildVolumeMounts` 使用 custom Skills 策略时，`/workspace/effective-skills/{id}` 的宿主源指向 `data/skills/{id}`（经派生缓存符号链接 realpath），派生缓存路径不含 owner 段；`/home/node/.feishu-cli` 的宿主源为 `data/config/user-cli/feishu-cli`。
 3. **Red（resolver）**：`buildClaudeContextPlan` 在无 `created_by` 的工作区也返回固定 `userSkillsDir`，且该目录等于 `dataDir/skills`。
+4. **批量删除边界**：`DELETE /api/skills/user-all` 只删除真正的 Skill 目录；旧 `data/skills/{userId}/` 这类无根级 `SKILL.md` 的目录保留（与"不删旧目录"一致）。
+5. **IPC 无 owner**：`processIpcUninstallSkill` 在来源工作区没有 `created_by` 时仍能卸载固定目录中的 Skill 并写结果文件，验证 owner 查找已移除。
 
 既有测试同步改路径夹具；断言强度不降：`container-session-permissions` 对入口脚本的断言不变，`routes-skills-*` 的安全与运行时失效断言保留。
 

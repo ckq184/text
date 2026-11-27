@@ -70,13 +70,13 @@ Origin 校验独立于 HTTP CORS：同源放行；存在 Origin 但不在白名�
 
 #### 1.5.1 账号资源
 
-| 路由族                                              | 要求                                                  |
-| --------------------------------------------------- | ----------------------------------------------------- |
-| `/api/auth/me`、profile、password、sessions、avatar | 登录，仅当前账号                                      |
-| `/api/agent-profiles/*`                             | 登录；不按 `owner_user_id` 过滤                       |
-| `/api/channel-accounts/*`                           | 登录；不按 `owner_user_id` 过滤，渠道多账号仍各自独立 |
-| `/api/skills/*`                                     | 登录；按账号存储目录读写                              |
-| 用户级 `/api/mcp-servers/*`                         | 登录；按账号存储目录读写                              |
+| 路由族                                              | 要求                                                     |
+| --------------------------------------------------- | -------------------------------------------------------- |
+| `/api/auth/me`、profile、password、sessions、avatar | 登录，仅当前账号                                         |
+| `/api/agent-profiles/*`                             | 登录；不按 `owner_user_id` 过滤                          |
+| `/api/channel-accounts/*`                           | 登录；不按 `owner_user_id` 过滤，渠道多账号仍各自独立    |
+| `/api/skills/*`                                     | 登录；固定托管目录 `data/skills/` 读写（不按账号分目录） |
+| 用户级 `/api/mcp-servers/*`                         | 登录；按账号存储目录读写                                 |
 
 渠道账号的“多账号”指同一 Provider 下的多个机器人身份，不是多个 Web 用户：每个渠道 JID 与挂载仍携带 `channel_account_id`，凭据只在对应账号的加密 secret 里，互不串用。
 
