@@ -20,8 +20,7 @@ vi.mock(import('../src/config.js'), async (importOriginal) => {
   };
 });
 
-const { initDatabase, createTask, getTaskById, updateTaskAfterRun } =
-  await import('../src/db.js');
+const { initDatabase } = await import('../src/db.js');
 
 const { shouldSkipBackfill, validateCronMinimumInterval } =
   await import('../src/task-scheduler.js');
@@ -38,30 +37,6 @@ afterAll(() => {
   }
 });
 
-function makeTask(overrides: Partial<Parameters<typeof createTask>[0]> = {}) {
-  const id = `t-${Math.random().toString(36).slice(2, 10)}`;
-  createTask({
-    id,
-    group_folder: 'home-test',
-    chat_jid: 'web:home-test',
-    prompt: 'noop',
-    schedule_type: 'cron',
-    schedule_value: '0 9 * * *',
-    context_mode: 'isolated',
-    execution_type: 'agent',
-    script_command: null,
-    execution_mode: 'container',
-    next_run: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(), // 24h overdue
-    status: 'active',
-    created_at: new Date().toISOString(),
-    notify_channels: null,
-    workspace_jid: null,
-    workspace_folder: null,
-    ...overrides,
-  });
-  return id;
-}
-
 describe('task restart recovery — db helpers', () => {
   test('cron minimum interval is deterministic from the complete seconds field', () => {
     for (const value of ['* * * * * *', '0,30 0 * * * *', '@secondly']) {
@@ -72,18 +47,6 @@ describe('task restart recovery — db helpers', () => {
     for (const value of ['* * * * *', '0 * * * * *', '*/60 * * * * *']) {
       expect(() => validateCronMinimumInterval(value)).not.toThrow();
     }
-  });
-
-  test('updateTaskAfterRun sets last_run and last_result', () => {
-    const id = makeTask();
-    updateTaskAfterRun(
-      id,
-      new Date(Date.now() + 60_000).toISOString(),
-      'ran ok',
-    );
-    const after = getTaskById(id)!;
-    expect(after.last_run).toBeTruthy();
-    expect(after.last_result).toBe('ran ok');
   });
 });
 

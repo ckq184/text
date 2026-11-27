@@ -2,8 +2,8 @@
 
 | 字段          | 值                                                                                                                       |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 状态          | 待领取                                                                                                                   |
-| 领取人 / 分支 | —                                                                                                                        |
+| 状态          | 已完成                                                                                                                   |
+| 领取人 / 分支 | ZCode / `claude/issue-26-scheduler-residue`                                                                              |
 | 优先级        | P3                                                                                                                       |
 | 类型          | 死代码（可能涉及 `src/db.ts` 访问器）                                                                                    |
 | 依赖          | ISSUE-25（`durableRun` 已改必填）                                                                                        |
@@ -29,4 +29,11 @@
 
 ## 交付记录
 
-（领取后填写）
+- 状态：已完成（2026-11-27）。分支 `claude/issue-26-scheduler-residue`；提交 `2cadee2`（立项）、`4ba8f78`（实现）、`dee7e28`（审查处置）、`49e0a1c`（复核处置）与本节交付提交；未合入 main、未推送（由用户发起）。
+- 范围：全删 `finalizeRecurringRun` / `safeComputeNextRun` / `preserveDefinitionCursor` / `activeDurableTaskIds`（恒早退链）、`pendingManualTaskIds` / `isTaskReserved`（无写入方/无调用方）、`updateTaskAfterRun` / `pauseTaskAfterRun`（删调用方后生产零引用）；改写 `task-restart-recovery`、`task-continuation-scheduler` 夹具；新增 `tests/issue26-scheduler-residue.test.ts` 契约与 V2 行为锚点。
+- 设计意图核实：`materializeDueOccurrences()` 对损坏 schedule 物化 `missed` 记录并置 `paused`、`next_run = null`；`completeTaskRun()` 写 `last_run`/`last_result` 并完成 `once + next_run IS NULL → completed` 翻转。原 `finalizeRecurringRun` 分支在生产中不可达，删除不改变 V2 行为；无需先修掉线逻辑。
+- 数据/接口：无 schema、迁移、SQL、事务边界、路由或对外函数签名变更；删除的仅为内部参数（`runScriptTask` 的 `durableRun`、`runGroupModeTask` 的 `manualRun`）。
+- 门禁：`npm run verify` 6/6 全绿（379 文件，3169 通过 / 23 跳过）；`node scripts/check-scope.mjs` 7 路径通过；定向 65 用例（issue26 4 + restart 6 + continuation 15 + issue25 1 + scheduler-contract 39）通过。
+- 审查：规格符合性“有条件通过”（Critical 0 / Major 1 / Minor 3，Major 为文档同步，随本提交闭合）；代码质量“通过”（Critical 0 / Major 0 / Minor 4）；复核“有条件通过”（Critical 0 / Major 1 / Minor 2，已在 `49e0a1c` 处置）。详见 `docs/审查记录.md`。
+- 剩余风险/边界：`runningTaskIds` 释放点由 `runTaskInner` 内层后移到 `runTask` 外层 finally，处置后先释放再 `cleanupIsolatedTaskRun`；结果投影期间任务仍被 API/UI 视为 running，`PATCH /api/tasks/:id` 的不安全字段守卫可能更早返回 409，V2 调度准入走 `task_runs` 租约不受影响。两条防御性早退（workspace 缺失、`script_command` 为空）无直接用例，释放由外层 finally 结构性保证。
+- 人工冒烟（用户）：新建、手动运行、暂停、恢复一个定时任务；查看运行记录与日志；重启服务后错过的周期任务记为 missed。

@@ -1767,37 +1767,6 @@ export function getDueTaskDefinitionsV2(limit = 100): ScheduledTask[] {
     .map(mapTaskRow);
 }
 
-export function updateTaskAfterRun(
-  id: string,
-  nextRun: string | null,
-  lastResult: string,
-): void {
-  const now = new Date().toISOString();
-  db.prepare(
-    `
-    UPDATE scheduled_tasks
-	    SET next_run = ?, last_run = ?, last_result = ?, status = CASE WHEN ? IS NULL THEN 'completed' ELSE status END
-    WHERE id = ?
-  `,
-  ).run(nextRun, now, lastResult, nextRun, id);
-}
-
-// Pause a recurring task that just ran but whose schedule produces no next_run
-// (corrupted schedule_value, cron parse failure). Unlike updateTaskAfterRun(null)
-// it does NOT flip status to 'completed' (which would silently disable it);
-// it records THIS run's last_run/last_result so the task detail view is accurate
-// and clears next_run so the owner can fix the schedule and re-activate.
-export function pauseTaskAfterRun(id: string, lastResult: string): void {
-  const now = new Date().toISOString();
-  db.prepare(
-    `
-    UPDATE scheduled_tasks
-	    SET next_run = NULL, last_run = ?, last_result = ?, status = 'paused'
-    WHERE id = ?
-  `,
-  ).run(now, lastResult, id);
-}
-
 interface TaskRunRow {
   id: string;
   task_id: string;
@@ -2223,7 +2192,7 @@ export function createContinuationTaskRun(
            continuation_child_run_id = ?, updated_at = ?
        WHERE id = ? AND continuation_state = 'requested'`,
     ).run(runId, now, input.parentRun.id);
-    // A once task is 'completed' by the time this runs (updateTaskAfterRun
+    // A once task is 'completed' by the time this runs (completeTaskRun
     // flips it when the parent finishes), but markTaskRunExecutionStarted's
     // fence only admits active/paused tasks — revive it for the child run.
     // The chain end re-completes it through the same flip.

@@ -63,11 +63,9 @@ import {
   TaskRunAtomicNotificationPayload,
   TaskRunNotificationReceipt,
   updateTaskRunLog,
-  pauseTaskAfterRun,
   setSession,
   deleteSession,
   deleteMessagesForChatJid,
-  updateTaskAfterRun,
   updateTask,
 } from './db.js';
 import { GroupQueue } from './group-queue.js';
@@ -589,7 +587,7 @@ export function formatScheduledTaskWorkspaceResult(input: {
 interface RunTaskOptions {
   /** Unique ID for isolated task IPC namespace (tasks-run/{taskRunId}/) */
   taskRunId?: string;
-  /** Manual trigger — don't update next_run */
+  /** Manual trigger — skip legacy once-task workspace cleanup. */
   manualRun?: boolean;
   /** Workspace pinned when this run entered GroupQueue. */
   sourceWorkspaceJid?: string;
@@ -611,12 +609,6 @@ type PreparedTaskRunOptions = Omit<
 >;
 
 const runningTaskIds = new Set<string>();
-const pendingManualTaskIds = new Set<string>();
-const activeDurableTaskIds = new Set<string>();
-
-function isTaskReserved(taskId: string): boolean {
-  return runningTaskIds.has(taskId) || pendingManualTaskIds.has(taskId);
-}
 
 export function getRunningTaskIds(): string[] {
   let durableTaskIds: string[] = [];
@@ -629,9 +621,7 @@ export function getRunningTaskIds(): string[] {
   } catch {
     // Database may not be initialized in small unit tests/import-time callers.
   }
-  return [
-    ...new Set([...runningTaskIds, ...pendingManualTaskIds, ...durableTaskIds]),
-  ];
+  return [...new Set([...runningTaskIds, ...durableTaskIds])];
 }
 
 /**
@@ -745,70 +735,10 @@ export function computeNextRunForTaskResume(
   return nextRun;
 }
 
-function safeComputeNextRun(
-  task: ScheduledTask,
-  manualRun?: boolean,
-): string | null {
-  if (manualRun) {
-    if (
-      task.schedule_type === 'once' &&
-      task.next_run &&
-      new Date(task.next_run).getTime() <= Date.now()
-    ) {
-      return null;
-    }
-    return task.next_run ?? null;
-  }
-  try {
-    return computeNextRun(task);
-  } catch (err) {
-    logger.error(
-      { taskId: task.id, err },
-      'computeNextRun failed; leaving next_run unchanged',
-    );
-    return null;
-  }
-}
-
-/**
- * Persist a finished task run. The single rule for every run path (normal,
- * error early-exit, manual, script, group-mode): a RECURRING task that can't
- * compute a next run is PAUSED, never silently 'completed'. updateTaskAfterRun
- * flips status to 'completed' when nextRun is null — correct for once-tasks, but
- * for a recurring task (corrupted schedule_value, transient cron parse failure)
- * it permanently disables it. Pausing records this run's last_run/last_result
- * and lets PATCH /api/tasks/:id recompute next_run on resume. Routing ALL finalize
- * sites through here keeps error/manual/script/group paths from re-introducing
- * the silent-disable this batch set out to remove.
- */
-function finalizeRecurringRun(
-  task: ScheduledTask,
-  nextRun: string | null,
-  resultSummary: string,
-  preserveDefinitionCursor = false,
-): void {
-  // V2 advances the definition cursor when it materializes an occurrence.
-  // Letting the legacy executor advance again would skip or resurrect runs.
-  if (preserveDefinitionCursor || activeDurableTaskIds.has(task.id)) return;
-  if (nextRun === null && task.schedule_type !== 'once') {
-    logger.error(
-      {
-        taskId: task.id,
-        scheduleType: task.schedule_type,
-        scheduleValue: task.schedule_value,
-      },
-      'Recurring task has null next_run; pausing instead of completing (fix schedule to resume)',
-    );
-    pauseTaskAfterRun(task.id, resultSummary);
-  } else {
-    updateTaskAfterRun(task.id, nextRun, resultSummary);
-  }
-}
-
 /**
  * 包装 updateTaskRunLog 让 SQLite 临时抛错（WAL busy / 磁盘满 / migration
- * 期间 schema 锁）不会冒泡出函数体，否则会跳过下面 runningTaskIds.delete
- * 让任务永久卡在 running set。
+ * 期间 schema 锁）不会中断 finalizeRunLog 的剩余收尾，或把已成功的运行误判
+ * 为失败；runningTaskIds 由 runTask / runScriptTask 的外层 finally 释放。
  */
 function safeUpdateTaskRunLog(
   taskId: string,
@@ -820,7 +750,7 @@ function safeUpdateTaskRunLog(
   } catch (err) {
     logger.error(
       { taskId, runLogId, err },
-      'updateTaskRunLog failed (continuing to free runningTaskIds)',
+      'updateTaskRunLog failed (continuing run finalization)',
     );
   }
 }
@@ -838,16 +768,15 @@ async function runTask(
   if (!task) return;
 
   runningTaskIds.add(task.id);
-  // 顶层兜底 finally：runningTaskIds.add 之后到 inner runTask 真正进入 try
-  // 之间还有 logTaskRunStart / ensureTaskWorkspace / mkdirSync / getUserById /
-  // checkBilling / writeTasksSnapshot 等多次 DB/FS 调用，任意一处抛错都会
-  // 让 task.id 永久挂在 runningTaskIds（scheduler 跳过该任务直到进程重启）。
-  // 内层 try/finally 仍照常处理 next_run / 计费等逻辑；这层只兜底删 set。
+  // 顶层兜底 finally：从 runningTaskIds.add 到 runTaskInner 返回之间任意一处
+  // DB/FS 抛错都必须释放 task.id，否则 getRunningTaskIds() 的 API/UI 会一直
+  // 视其为运行中并拒绝编辑/删除/取消。先释放再清理：
+  // cleanupIsolatedTaskRun 的路径解析不在其自身 try/catch 内。
   try {
     await runTaskInner(task, deps, options);
   } finally {
-    cleanupIsolatedTaskRun(task, deps, options);
     runningTaskIds.delete(task.id);
+    cleanupIsolatedTaskRun(task, deps, options);
   }
 }
 
@@ -857,7 +786,6 @@ async function runTaskInner(
   options?: RunTaskOptions,
 ): Promise<void> {
   const startTime = Date.now();
-  const preserveDefinitionCursor = !!options?.durableRun;
   const runLogId = logTaskRunStart(task.id);
 
   // Agent tasks run in the source workspace directory, but use a task-scoped
@@ -880,22 +808,6 @@ async function runTaskInner(
       result: null,
       error: `Workspace group not found: ${task.chat_jid}`,
     });
-    try {
-      const nextRun = safeComputeNextRun(task, options?.manualRun);
-      finalizeRecurringRun(
-        task,
-        nextRun,
-        `Error: Workspace group not found: ${task.chat_jid}`,
-        preserveDefinitionCursor,
-      );
-    } catch (err) {
-      logger.error(
-        { taskId: task.id, err },
-        'updateTaskAfterRun failed in early-exit',
-      );
-    } finally {
-      runningTaskIds.delete(task.id);
-    }
     return;
   }
 
@@ -1028,8 +940,8 @@ async function runTaskInner(
   const finalizeRunLog = () => {
     if (runLogFinalized) return;
     runLogFinalized = true;
-    // 注意：runningTaskIds.delete() 不在此处调用，
-    // 必须等到 updateTaskAfterRun() ��新 next_run 后才能释放防重复屏障（#363）
+    // 注意：runningTaskIds.delete() 不在此处调用。V2 在物化 occurrence 时已
+    // 推进定义 next_run；屏障由 runTask 的 finally 在整次运行结束后释放（#363）。
     const durationMs = lastOutputTime - startTime;
     safeUpdateTaskRunLog(task.id, runLogId, {
       duration_ms: durationMs,
@@ -1289,33 +1201,6 @@ async function runTaskInner(
     }
   }
 
-  // 必须在 top-level try/finally 里清理 runningTaskIds：computeNextRun 抛错
-  // （损坏 cron / 损坏 next_run 等）+ updateTaskAfterRun 抛错都不能让任务永久
-  // 卡在 runningTaskIds 里被 scheduler 跳过。
-  try {
-    let nextRun: string | null = null;
-    let resultSummary = error
-      ? `Error: ${error}`
-      : result
-        ? result.slice(0, 200)
-        : 'Completed';
-    nextRun = safeComputeNextRun(task, options?.manualRun);
-    try {
-      // Routes through finalizeRecurringRun so an error/manual run that yields a
-      // null next_run for a recurring task is paused, not silently completed.
-      finalizeRecurringRun(
-        task,
-        nextRun,
-        resultSummary,
-        preserveDefinitionCursor,
-      );
-    } catch (err) {
-      logger.error({ taskId: task.id, err }, 'Failed to finalize task run');
-    }
-  } finally {
-    runningTaskIds.delete(task.id);
-  }
-
   const cleanedResult = result ? stripAgentInternalTags(result) : null;
   if (deps.storeResultAndNotify) {
     const taskSessionText = error
@@ -1413,8 +1298,6 @@ async function runScriptTask(
   staleTask: ScheduledTask,
   deps: SchedulerDependencies,
   groupJid: string,
-  manualRun: boolean,
-  durableRun: ClaimedTaskRun,
   abortSignal?: AbortSignal,
 ): Promise<void> {
   // Refresh task from DB to avoid stale closure data
@@ -1424,14 +1307,7 @@ async function runScriptTask(
   runningTaskIds.add(task.id);
   // 顶层兜底 finally（同 runTask）。
   try {
-    await runScriptTaskInner(
-      task,
-      deps,
-      groupJid,
-      manualRun,
-      !!durableRun,
-      abortSignal,
-    );
+    await runScriptTaskInner(task, deps, groupJid, abortSignal);
   } finally {
     runningTaskIds.delete(task.id);
   }
@@ -1441,8 +1317,6 @@ async function runScriptTaskInner(
   task: ScheduledTask,
   deps: SchedulerDependencies,
   groupJid: string,
-  manualRun = false,
-  preserveDefinitionCursor = false,
   abortSignal?: AbortSignal,
 ): Promise<void> {
   const startTime = Date.now();
@@ -1483,22 +1357,6 @@ async function runScriptTaskInner(
       result: null,
       error: 'script_command is empty',
     });
-    try {
-      const nextRun = safeComputeNextRun(task, manualRun);
-      finalizeRecurringRun(
-        task,
-        nextRun,
-        'Error: script_command is empty',
-        preserveDefinitionCursor,
-      );
-    } catch (err) {
-      logger.error(
-        { taskId: task.id, err },
-        'updateTaskAfterRun failed in script no-command',
-      );
-    } finally {
-      runningTaskIds.delete(task.id);
-    }
     return;
   }
 
@@ -1574,8 +1432,8 @@ async function runScriptTaskInner(
 
   const durationMs = Date.now() - startTime;
 
-  // 顶层 try/finally 兜底：updateTaskRunLog/safeComputeNextRun/updateTaskAfterRun
-  // 任一抛错都不能让任务永久卡在 runningTaskIds（scheduler 主循环会一直跳过）。
+  // 顶层 try/finally：无论 updateTaskRunLog 是否抛错都必须释放 runningTaskIds，
+  // 否则 API/UI 会一直视任务为运行中并拒绝编辑/删除/取消。
   try {
     try {
       safeUpdateTaskRunLog(task.id, runLogId, {
@@ -1588,26 +1446,6 @@ async function runScriptTaskInner(
       logger.error(
         { taskId: task.id, err },
         'updateTaskRunLog failed in script main path',
-      );
-    }
-    // manualRun: preserve original next_run schedule
-    const nextRun = safeComputeNextRun(task, manualRun);
-    const resultSummary = error
-      ? `Error: ${error}`
-      : result
-        ? result.slice(0, 200)
-        : 'Completed';
-    try {
-      finalizeRecurringRun(
-        task,
-        nextRun,
-        resultSummary,
-        preserveDefinitionCursor,
-      );
-    } catch (err) {
-      logger.error(
-        { taskId: task.id, err },
-        'updateTaskAfterRun failed in script main path',
       );
     }
   } finally {
@@ -1778,7 +1616,6 @@ async function runGroupModeTask(
   task: ScheduledTask,
   deps: SchedulerDependencies,
   targetGroupJid: string,
-  manualRun: boolean,
   durableRun: ClaimedTaskRun,
 ): Promise<void> {
   const startTime = Date.now();
@@ -1853,17 +1690,7 @@ async function runGroupModeTask(
       error: resultSummary,
     });
   } finally {
-    try {
-      const nextRun = safeComputeNextRun(task, manualRun);
-      finalizeRecurringRun(task, nextRun, resultSummary, !!durableRun);
-    } catch (err) {
-      logger.error(
-        { taskId: task.id, err },
-        'updateTaskAfterRun failed in group-mode',
-      );
-    } finally {
-      runningTaskIds.delete(task.id);
-    }
+    runningTaskIds.delete(task.id);
   }
 }
 
@@ -2423,7 +2250,6 @@ function executeClaimedTaskRun(
     mode: 'isolated' | 'group' | 'script',
   ) => {
     clearInterval(heartbeat);
-    activeDurableTaskIds.delete(task.id);
     clearActiveDurableExecution(claim.id, claim.attempt);
     let atomicHandoffAttempted = false;
     if (
@@ -2488,16 +2314,8 @@ function executeClaimedTaskRun(
       return;
     }
     executionStartedAtMs = Date.now();
-    activeDurableTaskIds.add(task.id);
     trackDetachedSchedulerWork(
-      runScriptTask(
-        task,
-        executionDeps,
-        targetGroupJid,
-        claim.trigger_type === 'manual',
-        claim,
-        abortController.signal,
-      )
+      runScriptTask(task, executionDeps, targetGroupJid, abortController.signal)
         .catch((err) =>
           logger.error(
             { runId: claim.id, taskId: task.id, err },
@@ -2507,7 +2325,6 @@ function executeClaimedTaskRun(
         .finally(() => {
           if (!leaseLost) finish(heartbeat, 'script');
           else {
-            activeDurableTaskIds.delete(task.id);
             clearActiveDurableExecution(claim.id, claim.attempt);
           }
         }),
@@ -2537,14 +2354,7 @@ function executeClaimedTaskRun(
       return;
     }
     executionStartedAtMs = Date.now();
-    activeDurableTaskIds.add(task.id);
-    void runGroupModeTask(
-      task,
-      executionDeps,
-      targetGroupJid,
-      claim.trigger_type === 'manual',
-      claim,
-    )
+    void runGroupModeTask(task, executionDeps, targetGroupJid, claim)
       .catch((err) =>
         logger.error(
           { runId: claim.id, taskId: task.id, err },
@@ -2554,7 +2364,6 @@ function executeClaimedTaskRun(
       .finally(() => {
         if (!leaseLost) finish(heartbeat, 'group');
         else {
-          activeDurableTaskIds.delete(task.id);
           clearActiveDurableExecution(claim.id, claim.attempt);
         }
       });
@@ -2643,7 +2452,6 @@ function executeClaimedTaskRun(
           return;
         }
         executionStartedAtMs = Date.now();
-        activeDurableTaskIds.add(task.id);
         try {
           await runTask(task, executionDeps, {
             ...prepared.options,
@@ -2998,7 +2806,7 @@ export function sweepTaskRunContinuations(deps: SchedulerDependencies): void {
   for (const run of getTaskRunsPendingContinuation()) {
     const task = getTaskById(run.task_id);
     // A once task is flipped to 'completed' mechanically when its run ends
-    // (updateTaskAfterRun with a null next_run) — strictly before this sweep
+    // (completeTaskRun with next_run IS NULL) — strictly before this sweep
     // settles the run's continuation request. That artifact must not veto the
     // request: a completed once task may still bear continuation children
     // (createContinuationTaskRun revives it for the child's execution fence).
@@ -3151,7 +2959,6 @@ export function startSchedulerLoop(deps: SchedulerDependencies): void {
   // Process-local reservations are never authoritative after restart. Durable
   // task-run leases expire/recover naturally; do NOT clear all DB leases.
   runningTaskIds.clear();
-  pendingManualTaskIds.clear();
 
   // Durable V2 leases recover by expiry and must remain untouched. Legacy
   // running logs have no lease/owner, so after startup they are necessarily
