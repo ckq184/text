@@ -587,7 +587,7 @@ export function formatScheduledTaskWorkspaceResult(input: {
 interface RunTaskOptions {
   /** Unique ID for isolated task IPC namespace (tasks-run/{taskRunId}/) */
   taskRunId?: string;
-  /** Manual trigger — don't update next_run */
+  /** Manual trigger — skip legacy once-task workspace cleanup. */
   manualRun?: boolean;
   /** Workspace pinned when this run entered GroupQueue. */
   sourceWorkspaceJid?: string;
@@ -735,6 +735,11 @@ export function computeNextRunForTaskResume(
   return nextRun;
 }
 
+/**
+ * 包装 updateTaskRunLog 让 SQLite 临时抛错（WAL busy / 磁盘满 / migration
+ * 期间 schema 锁）不会冒泡出函数体，否则调用方 finally 里的
+ * runningTaskIds.delete 会被跳过，任务永久卡在 running set。
+ */
 function safeUpdateTaskRunLog(
   taskId: string,
   runLogId: number,
@@ -763,16 +768,14 @@ async function runTask(
   if (!task) return;
 
   runningTaskIds.add(task.id);
-  // 顶层兜底 finally：runningTaskIds.add 之后到 inner runTask 真正进入 try
-  // 之间还有 logTaskRunStart / ensureTaskWorkspace / mkdirSync / getUserById /
-  // checkBilling / writeTasksSnapshot 等多次 DB/FS 调用，任意一处抛错都会
-  // 让 task.id 永久挂在 runningTaskIds（scheduler 跳过该任务直到进程重启）。
-  // 内层 try/finally 仍照常处理 next_run / 计费等逻辑；这层只兜底删 set。
+  // 顶层兜底 finally：从 runningTaskIds.add 到 runTaskInner 返回之间任意一处
+  // DB/FS 抛错都必须释放 task.id，否则 scheduler 会一直跳过该任务直到进程重启。
+  // 先释放再清理：cleanupIsolatedTaskRun 的路径解析不在其自身 try/catch 内。
   try {
     await runTaskInner(task, deps, options);
   } finally {
-    cleanupIsolatedTaskRun(task, deps, options);
     runningTaskIds.delete(task.id);
+    cleanupIsolatedTaskRun(task, deps, options);
   }
 }
 
