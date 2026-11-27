@@ -7,7 +7,6 @@ import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { Variables } from '../web-context.js';
-import type { AuthUser } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { DATA_DIR } from '../config.js';
 import { listAgentProfiles } from '../db.js';
@@ -50,7 +49,7 @@ interface SkillMutationLockState {
   references: number;
 }
 
-const skillMutationLocks = new Map<string, SkillMutationLockState>();
+let skillMutationLock: SkillMutationLockState | undefined;
 
 const skillsRoutes = new Hono<{ Variables: Variables }>();
 
@@ -108,29 +107,60 @@ interface SearchResult {
 
 // --- Utility Functions ---
 
-function getUserSkillsDir(userId: string): string {
-  return path.join(DATA_DIR, 'skills', userId);
+function getUserSkillsDir(): string {
+  return path.join(DATA_DIR, 'skills');
 }
 
 function getProjectSkillsDir(): string {
   return path.resolve(process.cwd(), 'container', 'skills');
 }
 
-function getSkillsManifestPath(userId: string): string {
-  return path.join(DATA_DIR, 'skills', userId, '.skills-manifest.json');
+/**
+ * A managed Skill entry must expose a root-level definition. This excludes
+ * legacy per-account directories (which only contain nested Skills) and
+ * unrelated directories from delete/toggle operations.
+ */
+function isManagedSkillDir(skillId: string): boolean {
+  const skillDir = path.join(getUserSkillsDir(), skillId);
+  return ['SKILL.md', 'SKILL.md.disabled'].some((definition) =>
+    fs.existsSync(path.join(skillDir, definition)),
+  );
 }
 
-function readSkillsManifest(userId: string): SkillsManifest {
+/**
+ * List entries in the fixed managed directory that are actual Skill
+ * directories. Legacy per-account directories and hidden transaction/backup
+ * entries must never be treated as Skills or swept by bulk deletion.
+ */
+function listManagedSkillIds(): string[] {
+  const root = getUserSkillsDir();
+  if (!fs.existsSync(root)) return [];
+  return fs
+    .readdirSync(root, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        !entry.name.startsWith('.') &&
+        (entry.isDirectory() || entry.isSymbolicLink()),
+    )
+    .map((entry) => entry.name)
+    .filter((id) => isManagedSkillDir(id));
+}
+
+function getSkillsManifestPath(): string {
+  return path.join(DATA_DIR, 'skills', '.skills-manifest.json');
+}
+
+function readSkillsManifest(): SkillsManifest {
   try {
-    const data = fs.readFileSync(getSkillsManifestPath(userId), 'utf-8');
+    const data = fs.readFileSync(getSkillsManifestPath(), 'utf-8');
     return JSON.parse(data);
   } catch {
     return { skills: {} };
   }
 }
 
-function writeSkillsManifest(userId: string, manifest: SkillsManifest): void {
-  const manifestPath = getSkillsManifestPath(userId);
+function writeSkillsManifest(manifest: SkillsManifest): void {
+  const manifestPath = getSkillsManifestPath();
   fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
   const temporaryPath = `${manifestPath}.${process.pid}.${Date.now()}.tmp`;
   try {
@@ -146,11 +176,10 @@ function writeSkillsManifest(userId: string, manifest: SkillsManifest): void {
  * Records packageName, installedAt, and source for each installed skill.
  */
 function updateSkillsManifest(
-  userId: string,
   packageName: string,
   installedSkillIds: string[],
 ): void {
-  const manifest = readSkillsManifest(userId);
+  const manifest = readSkillsManifest();
   const now = new Date().toISOString();
   for (const id of installedSkillIds) {
     manifest.skills[id] = {
@@ -159,20 +188,19 @@ function updateSkillsManifest(
       source: 'skills.sh',
     };
   }
-  writeSkillsManifest(userId, manifest);
+  writeSkillsManifest(manifest);
 }
 
 function recordImportedSkills(
-  userId: string,
   installedSkillIds: string[],
   metadata: Omit<SkillsManifest['skills'][string], 'installedAt'>,
 ): void {
-  const manifest = readSkillsManifest(userId);
+  const manifest = readSkillsManifest();
   const installedAt = new Date().toISOString();
   for (const id of installedSkillIds) {
     manifest.skills[id] = { ...metadata, installedAt };
   }
-  writeSkillsManifest(userId, manifest);
+  writeSkillsManifest(manifest);
 }
 
 function applyManifestMetadata(
@@ -189,11 +217,11 @@ function applyManifestMetadata(
 /**
  * Remove a skill from the manifest when it is deleted.
  */
-function removeFromSkillsManifest(userId: string, skillId: string): void {
-  const manifest = readSkillsManifest(userId);
+function removeFromSkillsManifest(skillId: string): void {
+  const manifest = readSkillsManifest();
   if (skillId in manifest.skills) {
     delete manifest.skills[skillId];
-    writeSkillsManifest(userId, manifest);
+    writeSkillsManifest(manifest);
   }
 }
 
@@ -220,8 +248,8 @@ function scanDirectory(rootDir: string, source: 'user' | 'project'): Skill[] {
   }));
 }
 
-function discoverSkills(userId: string): Skill[] {
-  const userSkills = scanDirectory(getUserSkillsDir(userId), 'user');
+function discoverSkills(): Skill[] {
+  const userSkills = scanDirectory(getUserSkillsDir(), 'user');
   const projectSkills = scanDirectory(getProjectSkillsDir(), 'project');
 
   // 宿主机 ~/.claude/skills
@@ -238,7 +266,7 @@ function discoverSkills(userId: string): Skill[] {
   }
 
   // 读取 skills manifest 补充安装元数据
-  const skillsManifest = readSkillsManifest(userId);
+  const skillsManifest = readSkillsManifest();
 
   for (const skill of userSkills) {
     const meta = skillsManifest.skills[skill.id];
@@ -258,7 +286,7 @@ function discoverSkills(userId: string): Skill[] {
         root: path.join(getEffectiveExternalDir(), 'skills'),
       },
       { source: 'project', root: getProjectSkillsDir() },
-      { source: 'managed', root: getUserSkillsDir(userId) },
+      { source: 'managed', root: getUserSkillsDir() },
     ],
     managedPolicy: { mode: 'inherit' },
   });
@@ -291,7 +319,6 @@ function discoverSkills(userId: string): Skill[] {
 
 function getSkillDetail(
   skillId: string,
-  userId: string,
   requestedSource?: string,
 ): SkillDetail | null {
   if (!validateSkillId(skillId)) return null;
@@ -300,7 +327,7 @@ function getSkillDetail(
     rootDir: string;
     source: 'user' | 'project' | 'external';
   }> = [
-    { rootDir: getUserSkillsDir(userId), source: 'user' },
+    { rootDir: getUserSkillsDir(), source: 'user' },
     { rootDir: getProjectSkillsDir(), source: 'project' },
   ];
   const extSkillsDir = path.join(getEffectiveExternalDir(), 'skills');
@@ -312,7 +339,7 @@ function getSkillDetail(
     searchDirs = searchDirs.filter(({ source }) => source === requestedSource);
   }
 
-  const skillsManifest = readSkillsManifest(userId);
+  const skillsManifest = readSkillsManifest();
 
   for (const { rootDir, source } of searchDirs) {
     const skillDir = path.join(rootDir, skillId);
@@ -341,7 +368,7 @@ function getSkillDetail(
       const frontmatter = parseFrontmatter(content);
       const stats = fs.statSync(skillDir);
 
-      const discovered = discoverSkills(userId).find(
+      const discovered = discoverSkills().find(
         (candidate) => candidate.id === skillId && candidate.source === source,
       );
       const detail: SkillDetail = {
@@ -559,14 +586,13 @@ async function fetchSkillMdFromGitHub(
   return null;
 }
 
-async function withPrivateUserSkillMutationLock<T>(
-  userId: string,
+async function withPrivateSkillMutationLock<T>(
   fn: () => Promise<T> | T,
 ): Promise<T> {
-  let state = skillMutationLocks.get(userId);
+  let state = skillMutationLock;
   if (!state) {
     state = { tail: Promise.resolve(), references: 0 };
-    skillMutationLocks.set(userId, state);
+    skillMutationLock = state;
   }
   state.references += 1;
   const previous = state.tail.catch(() => undefined);
@@ -581,28 +607,24 @@ async function withPrivateUserSkillMutationLock<T>(
   } finally {
     release();
     state.references -= 1;
-    if (state.references === 0 && skillMutationLocks.get(userId) === state) {
-      skillMutationLocks.delete(userId);
+    if (state.references === 0 && skillMutationLock === state) {
+      skillMutationLock = undefined;
     }
   }
 }
 
-async function withUserSkillMutationLock<T>(
-  userId: string,
-  fn: () => Promise<T> | T,
-): Promise<T> {
+async function withSkillMutationLock<T>(fn: () => Promise<T> | T): Promise<T> {
   return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
-    withPrivateUserSkillMutationLock(userId, fn),
+    withPrivateSkillMutationLock(fn),
   );
 }
 
-async function withUserSkillRuntimeMutation<T>(
-  userId: string,
+async function withSkillRuntimeMutation<T>(
   ids: string[] | undefined,
   reason: string,
   mutation: () => Promise<T> | T,
 ): Promise<{ value: T; invalidatedRuntimeJids: number }> {
-  return withUserSkillMutationLock(userId, async () => {
+  return withSkillMutationLock(async () => {
     const impact = { kind: 'skills' as const, ids };
     await repairCapabilityRuntimeSafetyBlock(impact, reason);
     return mutateCapabilityAroundRuntimeQuiesce(impact, reason, mutation);
@@ -632,8 +654,7 @@ function skillRuntimeMutationFailure(error: unknown, action: string) {
 // --- Routes ---
 
 skillsRoutes.get('/', authMiddleware, (c) => {
-  const authUser = c.get('user') as AuthUser;
-  const skills = discoverSkills(authUser.id);
+  const skills = discoverSkills();
   return c.json({ skills });
 });
 
@@ -713,7 +734,6 @@ skillsRoutes.get('/search/detail', authMiddleware, async (c) => {
 });
 
 skillsRoutes.post('/import/git', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const body = (await c.req.json().catch(() => ({}))) as Record<
     string,
     unknown
@@ -727,8 +747,7 @@ skillsRoutes.post('/import/git', authMiddleware, async (c) => {
   if (!url) return c.json({ error: 'Git URL is required' }, 400);
 
   try {
-    const runtimeResult = await withUserSkillRuntimeMutation(
-      authUser.id,
+    const runtimeResult = await withSkillRuntimeMutation(
       undefined,
       'Git Skill import changed managed capabilities',
       async () => {
@@ -738,10 +757,10 @@ skillsRoutes.post('/import/git', authMiddleware, async (c) => {
               url,
               ref: ref || undefined,
               subdirectory: subdirectory || undefined,
-              targetRoot: getUserSkillsDir(authUser.id),
+              targetRoot: getUserSkillsDir(),
               replace: body.replace === true,
               commit: (imported) =>
-                recordImportedSkills(authUser.id, imported.installed, {
+                recordImportedSkills(imported.installed, {
                   source: 'git',
                   sourceUrl: imported.sourceUrl,
                   version: imported.version,
@@ -781,7 +800,6 @@ skillsRoutes.post(
   authMiddleware,
   skillArchiveUploadBodyLimit,
   async (c) => {
-    const authUser = c.get('user') as AuthUser;
     let formData: FormData;
     try {
       formData = await c.req.formData();
@@ -799,8 +817,7 @@ skillsRoutes.post(
       return c.json({ error: 'ZIP archive is too large (max 10MB)' }, 413);
     }
     try {
-      const runtimeResult = await withUserSkillRuntimeMutation(
-        authUser.id,
+      const runtimeResult = await withSkillRuntimeMutation(
         undefined,
         'ZIP Skill import changed managed capabilities',
         async () => {
@@ -809,10 +826,10 @@ skillsRoutes.post(
               result: await importSkillsFromZip({
                 archive: Buffer.from(await archive.arrayBuffer()),
                 archiveName: archive.name,
-                targetRoot: getUserSkillsDir(authUser.id),
+                targetRoot: getUserSkillsDir(),
                 replace: formData.get('replace') === 'true',
                 commit: (imported) =>
-                  recordImportedSkills(authUser.id, imported.installed, {
+                  recordImportedSkills(imported.installed, {
                     source: 'zip',
                     sourceUrl: imported.sourceUrl,
                   }),
@@ -847,8 +864,7 @@ skillsRoutes.post(
 
 skillsRoutes.get('/:id', authMiddleware, (c) => {
   const id = c.req.param('id');
-  const authUser = c.get('user') as AuthUser;
-  const skill = getSkillDetail(id, authUser.id, c.req.query('source'));
+  const skill = getSkillDetail(id, c.req.query('source'));
 
   if (!skill) {
     return c.json({ error: 'Skill not found' }, 404);
@@ -877,7 +893,6 @@ function referencedByCustomSkillProfiles(
 // Project-level skills are read-only.
 skillsRoutes.patch('/:id', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  const authUser = c.get('user') as AuthUser;
   // 防 invalid JSON 把 hono 默认错误处理器返回 500 + 暴露栈。Catch 后单独
   // 校验 enabled 是 boolean。
   const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown };
@@ -888,8 +903,8 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
 
   if (!validateSkillId(id)) return c.json({ error: 'Invalid skill ID' }, 400);
 
-  return withUserSkillMutationLock(authUser.id, async () => {
-    const userDir = getUserSkillsDir(authUser.id);
+  return withSkillMutationLock(async () => {
+    const userDir = getUserSkillsDir();
     const skillDir = path.join(userDir, id);
 
     if (!fs.existsSync(skillDir)) {
@@ -960,12 +975,18 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
  * Delete a user-level skill by ID.
  * Reusable by both the HTTP route and IPC handler.
  */
-function deleteSkillForUserUnlocked(
-  userId: string,
-  skillId: string,
-): { success: boolean; error?: string } {
+function deleteSkillForUserUnlocked(skillId: string): {
+  success: boolean;
+  error?: string;
+} {
   if (!validateSkillId(skillId)) {
     return { success: false, error: 'Invalid skill ID' };
+  }
+  if (!isManagedSkillDir(skillId)) {
+    return {
+      success: false,
+      error: 'Skill not found or is a project-level skill',
+    };
   }
 
   const referencedByProfiles = referencedByCustomSkillProfiles([skillId]);
@@ -978,7 +999,7 @@ function deleteSkillForUserUnlocked(
     };
   }
 
-  const userDir = getUserSkillsDir(userId);
+  const userDir = getUserSkillsDir();
   const skillDir = path.join(userDir, skillId);
 
   if (!fs.existsSync(skillDir)) {
@@ -996,12 +1017,12 @@ function deleteSkillForUserUnlocked(
     userDir,
     `.delete-${skillId}-${process.pid}-${Date.now()}`,
   );
-  const previousManifest = readSkillsManifest(userId);
+  const previousManifest = readSkillsManifest();
   try {
     fs.renameSync(skillDir, backupDir);
     const nextManifest = structuredClone(previousManifest);
     delete nextManifest.skills[skillId];
-    writeSkillsManifest(userId, nextManifest);
+    writeSkillsManifest(nextManifest);
     fs.rmSync(backupDir, { recursive: true, force: true });
     return { success: true };
   } catch (error) {
@@ -1009,7 +1030,7 @@ function deleteSkillForUserUnlocked(
       if (fs.existsSync(backupDir) && !fs.existsSync(skillDir)) {
         fs.renameSync(backupDir, skillDir);
       }
-      writeSkillsManifest(userId, previousManifest);
+      writeSkillsManifest(previousManifest);
     } catch {
       // Preserve the original error; a leftover hidden backup remains recoverable.
     }
@@ -1020,10 +1041,7 @@ function deleteSkillForUserUnlocked(
   }
 }
 
-async function deleteSkillForUser(
-  userId: string,
-  skillId: string,
-): Promise<{
+async function deleteSkillForUser(skillId: string): Promise<{
   success: boolean;
   error?: string;
   retryable?: boolean;
@@ -1032,7 +1050,7 @@ async function deleteSkillForUser(
   if (!validateSkillId(skillId)) {
     return { success: false, error: 'Invalid skill ID' };
   }
-  return withUserSkillMutationLock(userId, async () => {
+  return withSkillMutationLock(async () => {
     const impact = {
       kind: 'skills' as const,
       ids: [skillId],
@@ -1052,7 +1070,7 @@ async function deleteSkillForUser(
       };
     }
 
-    const userDir = getUserSkillsDir(userId);
+    const userDir = getUserSkillsDir();
     const skillDir = path.join(userDir, skillId);
     if (!fs.existsSync(skillDir)) {
       if (repairedRuntimeJids > 0) {
@@ -1061,6 +1079,12 @@ async function deleteSkillForUser(
           invalidatedRuntimeJids: repairedRuntimeJids,
         };
       }
+      return {
+        success: false,
+        error: 'Skill not found or is a project-level skill',
+      };
+    }
+    if (!isManagedSkillDir(skillId)) {
       return {
         success: false,
         error: 'Skill not found or is a project-level skill',
@@ -1083,7 +1107,7 @@ async function deleteSkillForUser(
       const result = await mutateCapabilityAroundRuntimeQuiesce(
         impact,
         `Skill ${skillId} deleted`,
-        () => deleteSkillForUserUnlocked(userId, skillId),
+        () => deleteSkillForUserUnlocked(skillId),
       );
       return {
         ...result.value,
@@ -1102,15 +1126,12 @@ async function deleteSkillForUser(
 
 // 批量删除所有用户级技能（清理旧的同步副本）
 skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
-  return withUserSkillMutationLock(authUser.id, async () => {
-    const userDir = getUserSkillsDir(authUser.id);
-    const installedIds = fs.existsSync(userDir)
-      ? fs
-          .readdirSync(userDir, { withFileTypes: true })
-          .filter((entry) => !entry.name.startsWith('.'))
-          .map((entry) => entry.name)
-      : [];
+  return withSkillMutationLock(async () => {
+    const userDir = getUserSkillsDir();
+    // The fixed directory may also contain legacy per-account directories
+    // from before THESIS-36. Only entries that are actual Skill directories
+    // are deleted; unrelated directories are left for the user to clean up.
+    const installedIds = listManagedSkillIds();
     const referencedByProfiles = referencedByCustomSkillProfiles(installedIds);
     if (referencedByProfiles.length > 0) {
       return c.json(
@@ -1134,7 +1155,7 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
         impact,
         'All managed user Skills deleted',
         () => {
-          const previousManifest = readSkillsManifest(authUser.id);
+          const previousManifest = readSkillsManifest();
           const transactionDir = path.join(
             userDir,
             `.delete-all-${process.pid}-${Date.now()}`,
@@ -1142,16 +1163,14 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
           const moved: Array<{ source: string; backup: string }> = [];
           try {
             fs.mkdirSync(transactionDir, { recursive: true });
-            for (const entry of fs.readdirSync(userDir, {
-              withFileTypes: true,
-            })) {
-              if (entry.name.startsWith('.')) continue;
-              const source = path.join(userDir, entry.name);
-              const backup = path.join(transactionDir, entry.name);
+            for (const id of installedIds) {
+              const source = path.join(userDir, id);
+              if (!fs.existsSync(source)) continue;
+              const backup = path.join(transactionDir, id);
               fs.renameSync(source, backup);
               moved.push({ source, backup });
             }
-            writeSkillsManifest(authUser.id, { skills: {} });
+            writeSkillsManifest({ skills: {} });
             fs.rmSync(transactionDir, { recursive: true, force: true });
             return { success: true as const, deleted: moved.length };
           } catch {
@@ -1160,7 +1179,7 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
                 fs.renameSync(backup, source);
               }
             }
-            writeSkillsManifest(authUser.id, previousManifest);
+            writeSkillsManifest(previousManifest);
             fs.rmSync(transactionDir, { recursive: true, force: true });
             return { success: false as const };
           }
@@ -1184,8 +1203,7 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
 
 skillsRoutes.delete('/:id', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  const authUser = c.get('user') as AuthUser;
-  const result = await deleteSkillForUser(authUser.id, id);
+  const result = await deleteSkillForUser(id);
 
   if (!result.success) {
     const status = result.retryable
@@ -1208,13 +1226,12 @@ skillsRoutes.delete('/:id', authMiddleware, async (c) => {
 });
 
 /**
- * Install a skill package for a specific user.
+ * Install a skill package into the fixed managed Skills directory.
  * Uses a temporary HOME directory to isolate `npx skills add --global` from
  * the real ~/.claude/skills, eliminating race conditions across concurrent installs.
  * Reusable by both the HTTP route and IPC handler.
  */
 async function installSkillForUserUnlocked(
-  userId: string,
   pkg: string,
 ): Promise<{ success: boolean; installed?: string[]; error?: string }> {
   const isNpmName = /^[\w\-]+\/[\w\-.]+(?:[@#][\w\-.\/]+)?$/.test(pkg);
@@ -1278,7 +1295,7 @@ async function installSkillForUserUnlocked(
     }
 
     // Install all directories and their manifest metadata as one transaction.
-    const userDir = getUserSkillsDir(userId);
+    const userDir = getUserSkillsDir();
     installSkillDirectoriesTransactionally(
       installedEntries.map((id) => ({
         id,
@@ -1286,7 +1303,7 @@ async function installSkillForUserUnlocked(
       })),
       userDir,
       true,
-      (installedIds) => updateSkillsManifest(userId, pkg, installedIds),
+      (installedIds) => updateSkillsManifest(pkg, installedIds),
     );
 
     return { success: true, installed: installedEntries };
@@ -1305,10 +1322,7 @@ async function installSkillForUserUnlocked(
   }
 }
 
-async function installSkillForUser(
-  userId: string,
-  pkg: string,
-): Promise<{
+async function installSkillForUser(pkg: string): Promise<{
   success: boolean;
   installed?: string[];
   error?: string;
@@ -1316,11 +1330,10 @@ async function installSkillForUser(
   invalidatedRuntimeJids?: number;
 }> {
   try {
-    const result = await withUserSkillRuntimeMutation(
-      userId,
+    const result = await withSkillRuntimeMutation(
       undefined,
       'Skill package installation changed managed capabilities',
-      () => installSkillForUserUnlocked(userId, pkg),
+      () => installSkillForUserUnlocked(pkg),
     );
     return {
       ...result.value,
@@ -1337,11 +1350,9 @@ async function installSkillForUser(
 }
 
 /**
- * Sync host-level skills (~/.claude/skills/) to a user's directory.
- * Standalone function usable from both the API route and the auto-sync timer.
+ * Install a skill package into the managed Skills directory.
  */
 skillsRoutes.post('/install', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
   const body = await c.req.json().catch(() => ({}));
 
   if (typeof body.package !== 'string') {
@@ -1349,7 +1360,7 @@ skillsRoutes.post('/install', authMiddleware, async (c) => {
   }
 
   const pkg = body.package.trim();
-  const result = await installSkillForUser(authUser.id, pkg);
+  const result = await installSkillForUser(pkg);
 
   if (!result.success) {
     return c.json(
@@ -1372,13 +1383,12 @@ skillsRoutes.post('/install', authMiddleware, async (c) => {
 // Reinstall a skill by its ID — requires the skill to have a packageName in the manifest.
 skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  const authUser = c.get('user') as AuthUser;
 
   if (!validateSkillId(id)) {
     return c.json({ error: 'Invalid skill ID' }, 400);
   }
 
-  return withUserSkillMutationLock(authUser.id, async () => {
+  return withSkillMutationLock(async () => {
     const impact = {
       kind: 'skills' as const,
       // A package reinstall can add/remove sibling Skills across versions, so
@@ -1396,7 +1406,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
       throw error;
     }
 
-    const manifest = readSkillsManifest(authUser.id);
+    const manifest = readSkillsManifest();
     const meta = manifest.skills[id];
     if (!meta?.packageName) {
       return c.json(
@@ -1411,7 +1421,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
     // copying). Backing up only `id` would let a failed reinstall permanently
     // destroy the live siblings it deleted. So back up every skill that shares
     // this packageName (including `id`) and restore them all on failure.
-    const userDir = getUserSkillsDir(authUser.id);
+    const userDir = getUserSkillsDir();
     const siblingIds = Object.keys(manifest.skills).filter(
       (sid) => manifest.skills[sid]?.packageName === packageName,
     );
@@ -1442,9 +1452,9 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
             fs.rmSync(b.dir, { recursive: true, force: true }); // clear partial install
             fs.renameSync(b.backupDir, b.dir);
           }
-          const m = readSkillsManifest(authUser.id);
+          const m = readSkillsManifest();
           m.skills[b.sid] = b.meta;
-          writeSkillsManifest(authUser.id, m);
+          writeSkillsManifest(m);
         } catch {
           restored = false;
         }
@@ -1463,7 +1473,12 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
             for (const sid of siblingIds) {
               const entry = manifest.skills[sid];
               const dir = path.join(userDir, sid);
-              const backupDir = `${dir}.reinstall-bak`;
+              // Hidden and unique so a leftover backup can never be scanned
+              // as a Skill or collide with a concurrent reinstall.
+              const backupDir = path.join(
+                userDir,
+                `.reinstall-bak-${sid}-${process.pid}-${Date.now()}`,
+              );
               let savedBackupDir: string | null = null;
               if (fs.existsSync(dir)) {
                 fs.rmSync(backupDir, { recursive: true, force: true });
@@ -1478,7 +1493,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
                   meta: entry,
                 });
               }
-              removeFromSkillsManifest(authUser.id, sid);
+              removeFromSkillsManifest(sid);
             }
           } catch (error) {
             if (!restoreBackups()) {
@@ -1491,10 +1506,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
             };
           }
 
-          const installResult = await installSkillForUserUnlocked(
-            authUser.id,
-            packageName,
-          );
+          const installResult = await installSkillForUserUnlocked(packageName);
           if (!installResult.success) {
             if (!restoreBackups()) {
               throw new Error(

@@ -40,7 +40,7 @@ function writeSkill(
 }
 
 beforeAll(() => {
-  writeSkill(path.join(dataDir, 'skills', 'skills-owner'), 'shared', 'Managed');
+  writeSkill(path.join(dataDir, 'skills'), 'shared', 'Managed');
   writeSkill(
     path.resolve(process.cwd(), 'container', 'skills'),
     '__governance_test_shared__',
@@ -52,7 +52,7 @@ beforeAll(() => {
     'Host',
   );
   writeSkill(
-    path.join(dataDir, 'skills', 'skills-owner'),
+    path.join(dataDir, 'skills'),
     '__governance_test_shared__',
     'Managed',
   );
@@ -62,7 +62,7 @@ beforeAll(() => {
     'Project enabled',
   );
   writeSkill(
-    path.join(dataDir, 'skills', 'skills-owner'),
+    path.join(dataDir, 'skills'),
     '__governance_test_disabled_user__',
     'Managed disabled',
     false,
@@ -144,9 +144,7 @@ describe('Skills source and deletion governance', () => {
       method: 'DELETE',
     });
     expect(remove.status).toBe(409);
-    expect(
-      fs.existsSync(path.join(dataDir, 'skills', 'skills-owner', 'shared')),
-    ).toBe(true);
+    expect(fs.existsSync(path.join(dataDir, 'skills', 'shared'))).toBe(true);
   });
 
   test('a disabled managed collision cannot shadow an enabled project Skill', async () => {

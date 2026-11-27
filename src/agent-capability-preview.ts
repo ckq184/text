@@ -157,7 +157,7 @@ export function buildAgentCapabilityPreview(options: {
       },
       {
         source: 'managed',
-        root: path.join(DATA_DIR, 'skills', profile.owner_user_id),
+        root: path.join(DATA_DIR, 'skills'),
       },
       ...(workspaceDir
         ? [

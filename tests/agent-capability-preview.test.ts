@@ -35,12 +35,9 @@ function writeDisabledSkill(dir: string, id: string): void {
 beforeAll(() => {
   writeSkill(path.join(externalDir, 'skills'), 'shared');
   writeSkill(path.join(externalDir, 'skills'), 'disabled-collision');
-  writeSkill(path.join(dataDir, 'skills', 'owner'), 'shared');
-  writeSkill(path.join(dataDir, 'skills', 'owner'), 'managed-only');
-  writeDisabledSkill(
-    path.join(dataDir, 'skills', 'owner'),
-    'disabled-collision',
-  );
+  writeSkill(path.join(dataDir, 'skills'), 'shared');
+  writeSkill(path.join(dataDir, 'skills'), 'managed-only');
+  writeDisabledSkill(path.join(dataDir, 'skills'), 'disabled-collision');
   writeSkill(path.join(groupsDir, 'workspace', '.claude', 'skills'), 'shared');
   fs.mkdirSync(path.join(externalDir, 'rules'), { recursive: true });
   fs.writeFileSync(path.join(externalDir, 'CLAUDE.md'), '# host');

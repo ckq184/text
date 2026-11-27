@@ -139,12 +139,9 @@ describe('EffectiveSkillResolver', () => {
       path.relative(root, path.join(projectRoot, 'container', 'skills')),
       'project',
     );
+    skill(path.relative(root, path.join(dataDir, 'skills')), 'managed');
     skill(
-      path.relative(root, path.join(dataDir, 'skills', 'owner')),
-      'managed',
-    );
-    skill(
-      path.relative(root, path.join(dataDir, 'skills', 'owner')),
+      path.relative(root, path.join(dataDir, 'skills')),
       'managed-filtered',
     );
     skill(

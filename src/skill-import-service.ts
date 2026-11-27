@@ -291,12 +291,27 @@ export function installSkillDirectoriesTransactionally(
   commit?: (installed: string[]) => void,
 ): string[] {
   fs.mkdirSync(targetRoot, { recursive: true });
-  const conflicts = candidates.filter(({ id }) =>
+  // `replace` may only overwrite an existing Skill. A fixed target root can
+  // also contain legacy account directories; those must never be swept by a
+  // package/ZIP import whose top-level directory happens to share the name.
+  const conflicts = candidates.filter(({ id }) => {
+    const destination = path.join(targetRoot, id);
+    if (!fs.existsSync(destination)) return false;
+    return !['SKILL.md', 'SKILL.md.disabled'].some((definition) =>
+      fs.existsSync(path.join(destination, definition)),
+    );
+  });
+  const existingSkills = candidates.filter(({ id }) =>
     fs.existsSync(path.join(targetRoot, id)),
   );
-  if (conflicts.length > 0 && !replace) {
+  if (conflicts.length > 0) {
     throw new Error(
       `Skill already exists: ${conflicts.map(({ id }) => id).join(', ')}`,
+    );
+  }
+  if (existingSkills.length > 0 && !replace) {
+    throw new Error(
+      `Skill already exists: ${existingSkills.map(({ id }) => id).join(', ')}`,
     );
   }
 

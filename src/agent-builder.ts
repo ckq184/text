@@ -195,10 +195,7 @@ export function getAgentCapabilityCatalogForBuilder(actor: AgentBuilderActor): {
   host_skills: Array<{ id: string; name: string; description: string }>;
   mcp: Array<{ reference: string; scope: 'system' | 'user' }>;
 } {
-  const skills = scanSkillDirectory(
-    path.join(DATA_DIR, 'skills', actor.user.id),
-    'user',
-  )
+  const skills = scanSkillDirectory(path.join(DATA_DIR, 'skills'), 'user')
     .filter((skill) => skill.enabled)
     .map((skill) => ({
       id: skill.id,

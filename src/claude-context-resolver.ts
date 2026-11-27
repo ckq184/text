@@ -209,7 +209,6 @@ function linkEntries(
 export function buildClaudeContextPlan(
   args: ClaudeContextPlanArgs,
 ): ClaudeContextPlan {
-  const ownerId = args.group.created_by;
   // `host_claude` is authorized when the Agent policy is written: only an
   // admin can persist it, and workspaces can only bind an Agent owned by the
   // same user. Do not infer the role from folder === "main" here: additional
@@ -262,9 +261,8 @@ export function buildClaudeContextPlan(
   const builtinSkillsDir = path.join(args.dataDir, 'builtin-skills');
   const projectSkillsDir = path.join(args.projectRoot, 'container', 'skills');
   const userSkillsDir =
-    args.mountUserSkills !== false && ownerId
-      ? (args.userSkillsDirOverride ??
-        path.join(args.dataDir, 'skills', ownerId))
+    args.mountUserSkills !== false
+      ? (args.userSkillsDirOverride ?? path.join(args.dataDir, 'skills'))
       : undefined;
   const workspaceSkillsDir =
     args.workspaceSkillsDirOverride ??
