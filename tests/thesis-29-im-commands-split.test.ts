@@ -201,12 +201,20 @@ describe('THESIS-29 IM 命令拆分结构', () => {
     }
   });
 
-  test('src/index.ts 从新模块接线 runtime、分发、标题与 owner helper', () => {
+  test('src/index.ts 接线 runtime 与分发；连接回调模块接线 onCommand 与 owner helper', () => {
     const source = read('src/index.ts');
     expect(source).toMatch(/from '\.\/im-commands\/index\.js'/);
     expect(source).toMatch(/from '\.\/im-commands\/title\.js'/);
-    expect(source).toMatch(/from '\.\/im-commands\/owner\.js'/);
     expect(source).toContain('const imCommandRuntime: ImCommandRuntime = {');
-    expect(source).toMatch(/onCommand:\s*\([^)]*\)\s*=>\s*handleCommand\(/);
+    expect(source).toMatch(
+      /dispatchImCommand:\s*\([^)]*\)\s*=>\s*handleCommand\(imCommandRuntime,/,
+    );
+    // THESIS-31：onCommand 随 channel 连接搬出 index。
+    const accountRuntime = read('src/im-callbacks/channel-accounts.ts');
+    expect(accountRuntime).toMatch(
+      /onCommand:\s*\([^)]*\)\s*=>\s*\n?\s*dispatchImCommand\(/,
+    );
+    const gates = read('src/im-callbacks/gates.ts');
+    expect(gates).toMatch(/from '\.\.\/im-commands\/owner\.js'/);
   });
 });

@@ -14,7 +14,8 @@
  * - 群消息主流程（processGroupMessages）与任务 IPC（processTaskIpc）
  * - Agent 运行核心（runAgent）与会话处理（processAgentConversation）
  * - 消息主循环（startMessageLoop）与启动恢复（recoverPendingMessages 等）
- * - 渠道事件处理器构建（buildOnNewChat / buildOnAgentMessage / 配对 / 授权 / 热重载）
+ * - IM 连接回调、渠道重载与绑定健康检查已迁至 src/im-callbacks/**
+ *   （buildOnNewChat / buildOnAgentMessage / 配对 / 授权 / 重载 / 健康检查）
  *
  * 启动顺序见文件末尾的 main()：数据迁移建库 → 状态恢复 → Web 服务器 →
  * 三渠道（飞书/QQ/微信）连接池 → 调度器 → 渠道可靠性恢复 → IPC 消费 →
@@ -68,7 +69,6 @@ import { resolveTurnOutcome } from './turn-outcome.js';
 import { finalizeChannelCardAfterDelivery } from './channel-card-finalization.js';
 import { resolveContainerOutputInputTurnId } from './channel-output-correlation.js';
 import { SteeringTransitionRegistry } from './steering-transition.js';
-import { resolveFeishuFollowUpMode } from './follow-up-policy.js';
 import { discardStartupTypedIpcDeliveries } from './ipc-delivery-recovery.js';
 import {
   DeferredOutOfBandCursorLedger,
@@ -149,7 +149,6 @@ import {
   storeScheduledGroupPromptAndCompleteRun,
   storeScheduledGroupWorkspaceResultAndFinalize,
   updateLatestMessageTokenUsage,
-  updateChatName,
   createAgent,
   getAgent,
   updateAgentStatus,
@@ -168,17 +167,11 @@ import {
   getAgentProfileForWorkspace,
   getWorkspaceInteractionMode,
   listAgentsByJid,
-  getImContextBinding,
-  getImContextBindingByRootMessageId,
-  upsertImContextBinding,
-  touchImContextBindingActivity,
   updateAgentContextInfo,
-  backfillEmptyAllowlistsForChannelAccount,
   getChannelMount,
   migrateAgentProfileAutoCompactWindow,
   getChannelAccount,
   listEnabledChannelAccounts,
-  updateChannelAccountAuthStatus,
   updateChannelAccountStatus,
   cancelQueuedFollowUp,
   claimNextQueuedFollowUp,
@@ -189,7 +182,6 @@ import {
   prioritizeQueuedFollowUp,
   releaseQueuedFollowUp,
   restorePromotingFollowUp,
-  setMessageFollowUp,
   updateQueuedFollowUpContent,
 } from './db.js';
 import { isCkqclawOwnerProfileRuntimeStructurallyEligible } from './ckqclaw-bootstrap.js';
@@ -200,10 +192,7 @@ import {
   buildWorkspaceMountUpdate,
   hasRemainingThreadMapMount,
   isNativeContextContainer,
-  resolveChannelMountTarget,
-  resolveWorkspaceJid,
   restoreDefaultChannelMount,
-  upgradeNativeContextChannelMount,
 } from './channel-mount-service.js';
 // feishu.js deprecated exports are no longer needed; imManager handles all connections
 import { imManager } from './im-manager.js';
@@ -251,16 +240,10 @@ import {
   parseChannelAddress,
 } from './channel-address.js';
 import {
-  matchesChannelAccountAuthorization,
-  matchesChannelPairTarget,
-  matchesPairingAccount,
-} from './channel-admission.js';
-import {
   registerStreamingSession,
   unregisterStreamingSession,
   abortAllStreamingSessions,
   registerMessageIdMapping,
-  getStreamingSession,
 } from './feishu-streaming-card.js';
 import { isDirectMessageJid } from './im-command-utils.js';
 import {
@@ -271,8 +254,6 @@ import {
   settleTaskNotificationDeliveries,
   type TaskNotificationDeliveryAttempt,
 } from './task-notification.js';
-import { resolveImGroupDefaults } from './im-group-defaults.js';
-import { decideImChatTransfer } from './im-chat-transfer.js';
 import { canSendCrossGroupMessage as canSendCrossGroupMessagePure } from './cross-group-acl.js';
 import {
   resolveIpcDeliveryTargetGroup,
@@ -282,7 +263,6 @@ import { invalidateSessionCache, getWebDeps } from './web-context.js';
 import { resolveEffectiveAgentProfile } from './agent-profile-runtime.js';
 import {
   agentBuilderTurnScope,
-  ownerImIdFromDirectConversationJid,
   resolveTrustedDirectOwnerUpgrade,
 } from './agent-builder-turn-auth.js';
 import { channelTurnScope } from './channel-turn-registry.js';
@@ -303,8 +283,7 @@ import {
   setSessions,
 } from './host-state.js';
 import { handleCommand } from './im-commands/index.js';
-import type { ImCommandRuntime, ImMention } from './im-commands/types.js';
-import { readChannelAccountOwnerOpenId } from './im-commands/owner.js';
+import type { ImCommandRuntime } from './im-commands/types.js';
 import { generateAndApplyLLMTitle } from './im-commands/title.js';
 import {
   bindChannelOutboxScope,
@@ -343,6 +322,14 @@ import {
   stopStreamingBuffer,
 } from './im-delivery/streaming-buffer.js';
 import { setImDeliveryHost } from './im-delivery/host.js';
+import { createAutoImConversationAgent } from './im-callbacks/new-chat.js';
+import { resolveRegisteredWorkspaceJid } from './im-callbacks/authorization.js';
+import { reloadChannelAccountById } from './im-callbacks/channel-accounts.js';
+import {
+  checkImBindingsHealth,
+  clearImHealthCheckFailureCount,
+} from './im-callbacks/health.js';
+import { setImCallbacksHost } from './im-callbacks/host.js';
 import {
   closeIpcWatchers,
   runIpcWatcher,
@@ -353,18 +340,6 @@ import {
   processTaskIpcImpl,
   type IpcTaskRequest,
 } from './ipc/task-dispatch.js';
-import {
-  parseWeChatContextTokens,
-  serializeWeChatContextTokens,
-} from './wechat-context-tokens.js';
-import {
-  loadChannelAccountSecret,
-  saveChannelAccountSecret,
-} from './channel-account-secrets.js';
-import {
-  applyChannelAccountRegistrationFallback,
-  resolveChannelAccountFallbackWorkspace,
-} from './channel-account-routing.js';
 import { testChannelAccountCredentials } from './channel-account-connectivity.js';
 import {
   buildAgentProfilePrompt,
@@ -397,15 +372,11 @@ import {
 import { createUsageAccumulator } from './usage-accumulator.js';
 import {
   AgentProfile,
-  ChannelMessageMeta,
   ChannelTurnContext,
   InteractionMode,
   MessageCursor,
   NewMessage,
   RegisteredGroup,
-  SubAgent,
-  ChannelAccount,
-  FollowUpMode,
   QueuedFollowUp,
   FollowUpActionResult,
   MessageSourceKind,
@@ -413,22 +384,6 @@ import {
   TaskRun,
   TaskRunStatus,
 } from './types.js';
-import {
-  buildNativeThreadRouteJid,
-  resolveNativeThreadContext,
-  type NativeThreadContext,
-} from './channel-native-context.js';
-import {
-  resolveFeishuConversationPlan,
-  requiresMention as feishuRequiresMention,
-  type ActiveFeishuContext,
-  type FeishuConversationPlan,
-} from './feishu-conversation-policy.js';
-import {
-  effectiveAudienceMode,
-  isSenderAllowedByAudience,
-  isUnknownFeishuSenderAllowed,
-} from './im-audience-policy.js';
 import { logger } from './logger.js';
 // ISSUE-03: feedStreamEventToCard moved to ./stream-card-feeder.js so the
 // card event contract is machine-testable (index.ts boots main() on import).
@@ -443,7 +398,6 @@ import {
   validateAdditionalMountsStrict,
 } from './mount-security.js';
 import {
-  ensureAgentDirectories,
   isRealpathInside,
   stripAgentInternalTags,
   stripVirtualJidSuffix,
@@ -454,7 +408,6 @@ import {
   broadcastNewMessage,
   broadcastStreamEvent,
   broadcastAgentStatus,
-  broadcastChannelAccountStatus,
   broadcastGroupCreated,
   shutdownTerminals,
   shutdownWebServer,
@@ -462,8 +415,7 @@ import {
   clearStreamingSnapshot,
   broadcastFollowUpUpdate,
 } from './web.js';
-import { verifyPairingCode } from './channel-pairing.js';
-import { claimOwner, releaseOwner, persistGroupUpdate } from './group-owner.js';
+import { claimOwner, persistGroupUpdate } from './group-owner.js';
 import { buildRecentConversationHistoryContext } from './conversation-history.js';
 import {
   collectKnownReferenceAttachmentIndexes,
@@ -1229,9 +1181,6 @@ function recordSuccessfulIpcSend(
 // so the fresh session has context despite the session being cleared.
 const recoveryGroups = new Set<string>();
 
-// Track consecutive IM health check failures per JID for safe auto-unbind
-const imHealthCheckFailCounts = new Map<string, number>();
-
 /** THESIS-29：IM 命令模块的宿主动作注入面（实例构造早于命令调用）。 */
 const imCommandRuntime: ImCommandRuntime = {
   queue,
@@ -1244,13 +1193,39 @@ const imCommandRuntime: ImCommandRuntime = {
   registerGroup,
   resetImFailureCounters: (jid) => {
     clearImSendFailureCount(jid);
-    imHealthCheckFailCounts.delete(jid);
+    clearImHealthCheckFailureCount(jid);
   },
   createAutoImConversationAgent,
   resolveEffectiveGroup,
   processAgentConversation,
 };
-const IM_HEALTH_CHECK_FAIL_THRESHOLD = 3;
+
+/** THESIS-31：IM 连接回调、渠道重载与健康检查模块的宿主动作注入面。 */
+setImCallbacksHost({
+  isAdminHostOnlyPolicyActive,
+  registerGroup,
+  removeImGroupRecord,
+  markThreadMapWorkspace,
+  shuttingDown: () => shuttingDown,
+  queue,
+  processAgentConversation,
+  invokeActiveRouteAdmission,
+  advanceNextPullCursorOnly,
+  createIpcDeliveryTarget,
+  collectPersistedReferencedMessageIds,
+  collectMessageImages,
+  activeAgentAdmissionHooks,
+  emptyCursor: EMPTY_CURSOR,
+  promoteFollowUp,
+  cancelFollowUp,
+  interruptAndRunFollowUp,
+  resolveEffectiveFolder,
+  dispatchImCommand: (chatJid, command, senderImId, mentions) =>
+    handleCommand(imCommandRuntime, chatJid, command, senderImId, mentions),
+  ensureFeishuSyncScheduler,
+  unbindImGroup,
+});
+
 const RELATIVE_IMAGE_EXTENSIONS = new Set([
   '.png',
   '.jpg',
@@ -1375,7 +1350,7 @@ function unbindImGroup(jid: string, reason: string): boolean {
     detachThreadMapWorkspace(targetMainJid, jid);
   }
   clearImSendFailureCount(jid);
-  imHealthCheckFailCounts.delete(jid);
+  clearImHealthCheckFailureCount(jid);
   logger.info(
     { jid, agentId, targetMainJid, restoredWorkspace: restored.workspaceJid },
     reason,
@@ -1402,7 +1377,7 @@ export function removeImGroupRecord(jid: string, reason: string): void {
     detachThreadMapWorkspace(detachedThreadTarget, jid);
   }
   clearImSendFailureCount(jid);
-  imHealthCheckFailCounts.delete(jid);
+  clearImHealthCheckFailureCount(jid);
   logger.info(
     {
       jid,
@@ -9306,1444 +9281,11 @@ async function ensureDockerRunning(): Promise<void> {
   }
 }
 
-/**
- * Build the onNewChat callback for IM connections.
- * Feishu chats auto-register to the channel account's default workspace folder.
- *
- * When the same IM app is transferred between channel accounts (the previous
- * account disables its channel and another enables the same credentials),
- * existing chats are re-routed to the new account's workspace on first message
- * receipt. In multi-bot setups the chat stays with the account that first
- * bound it as long as that account still has a live connection.
- */
-function buildOnNewChat(
-  homeFolder: string,
-  accountId?: string,
-  getOwnerOpenId?: () => string | undefined,
-): (chatJid: string, chatName: string) => void {
-  return (chatJid, chatName) => {
-    const existing = getRegisteredGroups()[chatJid];
-    if (existing) {
-      // IM channel may now have the real group name.
-      const trimmed = chatName.trim();
-      if (trimmed && existing.name !== trimmed) {
-        existing.name = trimmed;
-        setRegisteredGroup(chatJid, existing);
-        getRegisteredGroups()[chatJid] = existing;
-        logger.debug(
-          { chatJid, chatName: trimmed },
-          'Updated IM group name (buildOnNewChat)',
-        );
-        if (existing.target_agent_id) {
-          const agent = getAgent(existing.target_agent_id);
-          if (agent?.source_kind === 'auto_im') {
-            updateAgentContextInfo(existing.target_agent_id, {
-              name: trimmed,
-            });
-            updateChatName(
-              `${agent.chat_jid}#agent:${existing.target_agent_id}`,
-              trimmed,
-            );
-          }
-        }
-      }
-
-      // Don't override groups with explicit IM routing configured.
-      if (existing.target_agent_id || existing.target_main_jid) return;
-
-      // Backfill missing created_by without changing folder binding.
-      // Legacy IM groups may have NULL created_by after migration.
-      if (!existing.created_by) {
-        const activeAccount = getActiveAccount();
-        if (activeAccount) {
-          existing.created_by = activeAccount.id;
-          if (isAdminHostOnlyPolicyActive()) {
-            existing.executionMode = 'host';
-          }
-          setRegisteredGroup(chatJid, existing);
-          getRegisteredGroups()[chatJid] = existing;
-          logger.info(
-            { chatJid, chatName, folder: existing.folder },
-            'Backfilled created_by for IM chat (preserved existing folder)',
-          );
-          return;
-        }
-      }
-
-      const channelType = getChannelType(chatJid);
-      const previousAccountId = existing.channel_account_id;
-      // A row without an account id predates account scoping; keep its folder
-      // while any connector of the same type is live (the legacy single
-      // connector owns those chats).
-      const previousAccountStillConnected = previousAccountId
-        ? channelType
-          ? imManager.isChannelAccountConnected(channelType, previousAccountId)
-          : false
-        : channelType
-          ? imManager.getConnectedChannelTypes().includes(channelType)
-          : false;
-      const decision = decideImChatTransfer({
-        isHome: existing.is_home === true,
-        hasExplicitBinding: !!(
-          existing.target_agent_id || existing.target_main_jid
-        ),
-        previousAccountId,
-        currentAccountId: accountId,
-        previousAccountStillConnected,
-      });
-
-      if (decision === 'skip-connected') {
-        logger.debug(
-          {
-            chatJid,
-            chatName,
-            channelType,
-            previousAccountId,
-            existingFolder: existing.folder,
-          },
-          'Skipped IM chat re-route (previous channel account still connected)',
-        );
-      } else if (decision === 'transfer') {
-        const activeAccount = getActiveAccount();
-        if (activeAccount) {
-          const previousFolder = existing.folder;
-          Object.assign(existing, releaseOwner(existing), {
-            folder: homeFolder,
-            created_by: activeAccount.id,
-            executionMode: isAdminHostOnlyPolicyActive() ? 'host' : 'container',
-            // Trust belongs to the previous channel account's binding, not
-            // merely to the provider chat id. Never carry that trust into the
-            // new account's Agent Builder authorization boundary.
-            owner_claim_source: 'transfer_reset' as const,
-            sender_allowlist: getOwnerOpenId ? [] : undefined,
-            audience_mode: getOwnerOpenId ? 'owner_only' : 'everyone',
-          });
-          setRegisteredGroup(chatJid, existing);
-          getRegisteredGroups()[chatJid] = existing;
-          logger.info(
-            {
-              chatJid,
-              chatName,
-              homeFolder,
-              previousFolder,
-              previousAccountId,
-              channelType,
-            },
-            'Re-routed IM chat to the new channel account (credentials transferred)',
-          );
-        }
-      }
-      return;
-    }
-    const ownerOpenId = getOwnerOpenId?.();
-    const activeAccount = getActiveAccount();
-    const groupDefaults = resolveImGroupDefaults({
-      ownerDefaultRequireMention: activeAccount?.default_require_mention,
-    });
-    registerGroup(chatJid, {
-      name: chatName,
-      folder: homeFolder,
-      added_at: new Date().toISOString(),
-      created_by: activeAccount?.id,
-      owner_im_id: ownerOpenId,
-      owner_claim_source: ownerOpenId ? 'auto_feishu' : undefined,
-      // Only Feishu path (getOwnerOpenId provided) opts into the default
-      // allowlist lock. Other channels leave allowlist unrestricted.
-      sender_allowlist: getOwnerOpenId
-        ? ownerOpenId
-          ? [ownerOpenId]
-          : []
-        : undefined,
-      audience_mode: getOwnerOpenId ? 'owner_only' : 'everyone',
-      require_mention: groupDefaults.requireMention,
-    });
-    logger.info(
-      {
-        chatJid,
-        chatName,
-        homeFolder,
-        requireMention: groupDefaults.requireMention,
-      },
-      'Auto-registered IM chat',
-    );
-  };
-}
-
-function resolveAutoImWorkspace(
-  folder: string,
-): { jid: string; folder: string } | null {
-  const jids = getJidsByFolder(folder);
-  for (const jid of jids) {
-    if (!jid.startsWith('web:')) continue;
-    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-    if (group) return { jid, folder: group.folder };
-  }
-  return null;
-}
-
-function createAutoImConversationAgent(input: {
-  userId: string;
-  sourceJid: string;
-  groupFolder: string;
-  name: string;
-}): { agentId: string; workspaceJid: string; workspaceFolder: string } | null {
-  const workspace = resolveAutoImWorkspace(input.groupFolder);
-  if (!workspace) {
-    logger.warn(
-      {
-        userId: input.userId,
-        sourceJid: input.sourceJid,
-        groupFolder: input.groupFolder,
-      },
-      'Cannot create auto IM conversation agent: workspace not found',
-    );
-    return null;
-  }
-
-  const agentId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const agentName = input.name || input.sourceJid;
-  createAgent({
-    id: agentId,
-    group_folder: workspace.folder,
-    chat_jid: workspace.jid,
-    name: agentName,
-    prompt: '',
-    status: 'idle',
-    kind: 'conversation',
-    created_by: input.userId,
-    created_at: now,
-    completed_at: null,
-    result_summary: null,
-    last_im_jid: input.sourceJid,
-    spawned_from_jid: null,
-    source_kind: 'auto_im',
-    last_active_at: now,
-  });
-  ensureAgentDirectories(workspace.folder, agentId);
-  const virtualChatJid = `${workspace.jid}#agent:${agentId}`;
-  ensureChatExists(virtualChatJid);
-  updateChatName(virtualChatJid, agentName);
-  updateAgentLastImJid(agentId, input.sourceJid);
-  broadcastAgentStatus(
-    workspace.jid,
-    agentId,
-    'idle',
-    agentName,
-    '',
-    undefined,
-    'conversation',
-  );
-
-  logger.info(
-    {
-      sourceJid: input.sourceJid,
-      channel: getChannelType(input.sourceJid),
-      agentId,
-      userId: input.userId,
-    },
-    'Auto-created isolated conversation agent for IM chat',
-  );
-  return {
-    agentId,
-    workspaceJid: workspace.jid,
-    workspaceFolder: workspace.folder,
-  };
-}
-
-/**
- * Build the onBotRemovedFromGroup callback.
- * When bot is removed from a Feishu group or the group is disbanded,
- * clear any IM binding (agent or main conversation).
- */
-function buildOnBotRemovedFromGroup(): (chatJid: string) => void {
-  return (chatJid: string) => {
-    removeImGroupRecord(
-      chatJid,
-      'Auto-removed IM group: bot removed or group disbanded',
-    );
-  };
-}
-
-function buildIsChatAuthorized(
-  expectedAccountId?: string,
-  allowLegacyUnscoped = false,
-): (jid: string) => boolean {
-  return (jid) => {
-    const parsed = parseChannelAddress(jid);
-    const scopedAccountId = parsed?.channelAccountId;
-    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-    if (!group) return false;
-
-    if (expectedAccountId) {
-      const account = getChannelAccount(expectedAccountId);
-      return matchesChannelAccountAuthorization({
-        scopedAccountId,
-        groupAccountId: group.channel_account_id,
-        expectedAccountId,
-        expectedAccountIsLegacyDefault: account?.is_legacy_default,
-        allowLegacyUnscoped,
-      });
-    }
-
-    // Compatibility-only direct connectors never accept an account-scoped JID.
-    // If a historical row already names an account, it must be the projected
-    // legacy default rather than an arbitrary first-class bot.
-    const account = group.channel_account_id
-      ? getChannelAccount(group.channel_account_id)
-      : undefined;
-    return matchesChannelAccountAuthorization({
-      scopedAccountId,
-      groupAccountId: group.channel_account_id,
-      expectedAccountIsLegacyDefault: account?.is_legacy_default,
-    });
-  };
-}
-
-/**
- * Route the shared legacy-fold resolver (channel-mount-service) through this
- * module's read-through router cache. Convergence note (ISSUE-11 B2): the
- * former private copy stopped at the first `web:{folder}` candidate and
- * returned null when that candidate was unregistered; the shared resolver
- * skips unregistered candidates and keeps searching, so a stale duplicate no
- * longer masks the registered workspace.
- */
-function resolveRegisteredWorkspaceJid(targetMainJid: string): string | null {
-  return resolveWorkspaceJid(targetMainJid, {
-    getRegisteredGroup: (jid) =>
-      getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
-    getJidsByFolder,
-  });
-}
-
-function buildOnPairAttempt(
-  accountId?: string,
-  defaultWorkspaceJid?: string,
-  allowLegacyUnscopedCode = false,
-): (jid: string, chatName: string, code: string) => Promise<boolean> {
-  return async (jid, chatName, code) => {
-    const result = verifyPairingCode(code);
-    if (!result) return false;
-    if (
-      !matchesPairingAccount({
-        codeAccountId: result.accountId,
-        currentAccountId: accountId,
-        allowLegacyUnscoped: allowLegacyUnscopedCode,
-      })
-    ) {
-      return false;
-    }
-    const parsed = parseChannelAddress(jid);
-    const existingGroup = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-    if (
-      !matchesChannelPairTarget({
-        scopedAccountId: parsed?.channelAccountId,
-        existingGroupAccountId: existingGroup?.channel_account_id,
-        expectedAccountId: accountId,
-        allowLegacyUnscoped: allowLegacyUnscopedCode,
-      })
-    ) {
-      return false;
-    }
-    const pairingUserHome = getHomeGroup();
-    if (!pairingUserHome) return false;
-    buildOnNewChat(pairingUserHome.folder, accountId)(jid, chatName);
-    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-    if (group) {
-      const fallbackWorkspaceJid = defaultWorkspaceJid ?? pairingUserHome.jid;
-      const updated = accountId
-        ? applyChannelAccountRegistrationFallback(
-            group,
-            accountId,
-            fallbackWorkspaceJid,
-          )
-        : {
-            ...group,
-            ...(group.target_main_jid || group.target_agent_id
-              ? {}
-              : { target_main_jid: fallbackWorkspaceJid }),
-          };
-      const pairedOwnerImId = ownerImIdFromDirectConversationJid(jid);
-      const paired = pairedOwnerImId
-        ? claimOwner(
-            updated,
-            pairedOwnerImId,
-            updated.owner_claim_source === 'configured'
-              ? 'configured'
-              : 'trusted_direct',
-          )
-        : updated;
-      setRegisteredGroup(jid, paired);
-      getRegisteredGroups()[jid] = paired;
-    }
-    return true;
-  };
-}
-
-/**
- * Resolve or create a conversation session for a provider-native thread.
- * Creates the agent + binding on first message; updates activity on subsequent messages.
- * Side effects: DB writes, WS broadcasts, directory creation.
- */
-function resolveOrCreateNativeThreadAgent(
-  chatJid: string,
-  workspaceJid: string,
-  workspace: RegisteredGroup,
-  group: RegisteredGroup,
-  nativeContext: NativeThreadContext,
-): { effectiveJid: string; agentId: string; sourceJid: string } {
-  const now = new Date().toISOString();
-  const threadId = nativeContext.contextId;
-  const rootMessageId = nativeContext.rootMessageId;
-  const routeJid = buildNativeThreadRouteJid(chatJid, threadId, rootMessageId);
-  const nextTitle = nativeContext.title;
-  let binding = getImContextBinding(chatJid, 'thread', threadId);
-  let agent =
-    binding?.agent_id != null ? getAgent(binding.agent_id) : undefined;
-
-  if (!binding || !agent || agent.chat_jid !== workspaceJid) {
-    const agentId = crypto.randomUUID();
-    const agentName = binding?.title || nextTitle;
-    const newAgent: SubAgent = {
-      id: agentId,
-      group_folder: workspace.folder,
-      chat_jid: workspaceJid,
-      name: agentName,
-      prompt: '',
-      status: 'idle',
-      kind: 'conversation',
-      created_by: workspace.created_by || group.created_by || null,
-      created_at: now,
-      completed_at: null,
-      result_summary: null,
-      last_im_jid: routeJid,
-      spawned_from_jid: null,
-      source_kind: 'native_thread',
-      thread_id: threadId,
-      root_message_id: rootMessageId,
-      title_source: 'native_root',
-      last_active_at: now,
-    };
-    createAgent(newAgent);
-    ensureAgentDirectories(workspace.folder, agentId);
-    const virtualChatJid = `${workspaceJid}#agent:${agentId}`;
-    ensureChatExists(virtualChatJid);
-    updateChatName(virtualChatJid, agentName);
-    updateAgentLastImJid(agentId, routeJid);
-    broadcastAgentStatus(
-      workspaceJid,
-      agentId,
-      'idle',
-      agentName,
-      '',
-      undefined,
-      'conversation',
-    );
-    binding = {
-      source_jid: chatJid,
-      context_type: 'thread',
-      context_id: threadId,
-      workspace_jid: workspaceJid,
-      agent_id: agentId,
-      root_message_id: rootMessageId,
-      title: agentName,
-      last_active_at: now,
-      created_at: now,
-      updated_at: now,
-    };
-    upsertImContextBinding(binding);
-    agent = newAgent;
-  }
-
-  const resolvedTitle = binding.title || nextTitle;
-  // Skip redundant writes for steady-state messages (only update timestamps)
-  const titleChanged = resolvedTitle !== binding.title;
-  const rootChanged = rootMessageId !== binding.root_message_id;
-  if (titleChanged || rootChanged) {
-    upsertImContextBinding({
-      ...binding,
-      root_message_id: rootMessageId,
-      title: resolvedTitle,
-      last_active_at: now,
-      updated_at: now,
-    });
-    updateAgentContextInfo(binding.agent_id, {
-      name: resolvedTitle,
-      last_active_at: now,
-      ...(rootChanged ? { root_message_id: rootMessageId } : {}),
-    });
-    updateChatName(`${workspaceJid}#agent:${binding.agent_id}`, resolvedTitle);
-  } else {
-    // Lightweight: only touch activity timestamps
-    touchImContextBindingActivity(chatJid, 'thread', threadId, now);
-    updateAgentContextInfo(binding.agent_id, { last_active_at: now });
-  }
-  updateAgentLastImJid(binding.agent_id, routeJid);
-  return {
-    effectiveJid: `${workspaceJid}#agent:${binding.agent_id}`,
-    agentId: binding.agent_id,
-    sourceJid: routeJid,
-  };
-}
-
-function isUsableFeishuContextBinding(
-  binding: ReturnType<typeof getImContextBinding>,
-  expectedWorkspaceJid: string | null,
-): binding is NonNullable<typeof binding> {
-  if (!binding || !expectedWorkspaceJid) return false;
-  const agent = getAgent(binding.agent_id);
-  return (
-    binding.workspace_jid === expectedWorkspaceJid &&
-    agent?.chat_jid === expectedWorkspaceJid
-  );
-}
-
-function findActiveFeishuContext(
-  chatJid: string,
-  group: RegisteredGroup,
-  messageMeta: ChannelMessageMeta,
-): ActiveFeishuContext | undefined {
-  const expectedWorkspaceJid = group.target_main_jid
-    ? resolveRegisteredWorkspaceJid(group.target_main_jid)
-    : null;
-  if (!expectedWorkspaceJid) return undefined;
-
-  const candidateIds = Array.from(
-    new Set(
-      [messageMeta.contextId, messageMeta.threadId, messageMeta.rootId].filter(
-        (value): value is string => !!value,
-      ),
-    ),
-  );
-  for (const contextId of candidateIds) {
-    const binding = getImContextBinding(chatJid, 'thread', contextId);
-    if (isUsableFeishuContextBinding(binding, expectedWorkspaceJid)) {
-      return {
-        contextId: binding.context_id,
-        rootMessageId:
-          binding.root_message_id || messageMeta.rootId || contextId,
-      };
-    }
-  }
-
-  if (messageMeta.rootId) {
-    const binding = getImContextBindingByRootMessageId(
-      chatJid,
-      'thread',
-      messageMeta.rootId,
-    );
-    if (isUsableFeishuContextBinding(binding, expectedWorkspaceJid)) {
-      return {
-        contextId: binding.context_id,
-        rootMessageId: binding.root_message_id || messageMeta.rootId,
-      };
-    }
-  }
-  return undefined;
-}
-
-/**
- * Context-aware Feishu activation plan used before mention gating. Reading an
- * existing binding is side-effect free; a new conversation agent is only
- * created later, after the gate has accepted the message.
- */
-function resolveFeishuConversationPlanForMessage(
-  chatJid: string,
-  messageMeta: ChannelMessageMeta,
-): FeishuConversationPlan {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  const chatMode =
-    group?.feishu_chat_mode === 'topic' ||
-    group?.feishu_group_message_type === 'thread'
-      ? 'topic'
-      : (group?.feishu_chat_mode ??
-        (messageMeta.chatType === 'p2p' ? 'p2p' : 'group'));
-  const activationMode = group?.activation_mode ?? 'auto';
-  const mentionRequired = feishuRequiresMention(
-    activationMode,
-    group?.require_mention,
-  );
-  const activeContext =
-    group && (chatMode === 'topic' || mentionRequired)
-      ? findActiveFeishuContext(chatJid, group, messageMeta)
-      : undefined;
-
-  return resolveFeishuConversationPlan({
-    chatType: messageMeta.chatType,
-    chatMode,
-    activationMode,
-    requireMention: group?.require_mention,
-    mentionedBot: messageMeta.mentionedBot === true,
-    messageId: messageMeta.messageId || '',
-    threadId: messageMeta.threadId,
-    rootId: messageMeta.rootId,
-    activeContext,
-  });
-}
-
-function ensureNativeContextChannelMount(
-  chatJid: string,
-  group: RegisteredGroup,
-): RegisteredGroup | null {
-  // A Feishu ordinary group in mention mode uses thread_map for isolated
-  // sessions, but it is not itself a native topic container. Do not persist a
-  // false capability marker merely because one message opened a topic.
-  const persistNativeCapability =
-    getChannelType(chatJid) !== 'feishu' ||
-    group.feishu_chat_mode === 'topic' ||
-    group.feishu_group_message_type === 'thread';
-  let routableGroup = group;
-  if (
-    !persistNativeCapability &&
-    group.target_agent_id &&
-    getChannelType(chatJid) === 'feishu'
-  ) {
-    // Compatibility migration for configurations created before mention mode
-    // meant "one session per activated topic". A fixed session cannot hold
-    // multiple topic sessions, so promote it to that session's workspace on
-    // the first accepted mention instead of silently dropping the message.
-    const previousSession = getAgent(group.target_agent_id);
-    const workspaceJid = previousSession?.chat_jid;
-    if (workspaceJid && getRegisteredGroup(workspaceJid)) {
-      routableGroup = buildWorkspaceMountUpdate(
-        group,
-        workspaceJid,
-        'thread_map',
-        {
-          activationMode: group.activation_mode,
-          ownerImId: group.owner_im_id ?? null,
-        },
-      );
-      setRegisteredGroup(chatJid, routableGroup);
-      getRegisteredGroups()[chatJid] = routableGroup;
-      logger.info(
-        { chatJid, previousSessionId: group.target_agent_id, workspaceJid },
-        'Promoted legacy fixed-session Feishu mention binding to workspace thread map',
-      );
-    }
-  }
-  const detectedGroup: RegisteredGroup = persistNativeCapability
-    ? { ...routableGroup, native_context_type: 'thread' }
-    : routableGroup;
-  const upgrade = upgradeNativeContextChannelMount(chatJid, detectedGroup);
-  if (upgrade.status === 'conflict') {
-    // Persist capability detection for diagnostics/UI while retaining the
-    // prior binding. Returning null is the fail-closed routing signal.
-    setRegisteredGroup(chatJid, detectedGroup);
-    getRegisteredGroups()[chatJid] = detectedGroup;
-    logger.error(
-      {
-        chatJid,
-        reason: upgrade.reason,
-        conflictingJid:
-          'conflictingJid' in upgrade ? upgrade.conflictingJid : undefined,
-      },
-      'Native-context channel mount upgrade rejected; dropping message',
-    );
-    return null;
-  }
-
-  let updated = upgrade.updated;
-  if (
-    persistNativeCapability &&
-    ((upgrade.status === 'unchanged' &&
-      group.native_context_type !== 'thread') ||
-      updated.native_context_type !== 'thread')
-  ) {
-    updated = { ...updated, native_context_type: 'thread' };
-    setRegisteredGroup(chatJid, updated);
-  }
-  getRegisteredGroups()[chatJid] = updated;
-  markThreadMapWorkspace(updated.target_main_jid);
-  return updated;
-}
-
-function buildOnNativeContextDetected(): (
-  chatJid: string,
-  contextType: 'thread',
-) => boolean {
-  return (chatJid, contextType) => {
-    if (contextType !== 'thread') return false;
-    const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-    if (!group) return false;
-    return ensureNativeContextChannelMount(chatJid, group) !== null;
-  };
-}
-
-/**
- * Build callback that resolves an IM chatJid to a bound target JID.
- * Supports both conversation agent binding (target_agent_id) and
- * workspace main conversation binding (target_main_jid).
- * Returns null if the chatJid has no binding configured.
- */
-function buildResolveEffectiveChatJid(): (
-  chatJid: string,
-  messageMeta?: ChannelMessageMeta,
-) => {
-  effectiveJid: string;
-  agentId: string | null;
-  sourceJid?: string;
-} | null {
-  return (chatJid: string, messageMeta) => {
-    let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-    if (!group) {
-      logger.debug({ chatJid }, 'resolveEffectiveChatJid: group not found');
-      return null;
-    }
-
-    const channelType = getChannelType(chatJid);
-    const nativeThread =
-      channelType === 'feishu' && messageMeta?.nativeContextType !== 'thread'
-        ? null
-        : resolveNativeThreadContext(messageMeta);
-    const nativeThreadDetected =
-      !!nativeThread && messageMeta?.nativeContextType === 'thread';
-    if (nativeThreadDetected) {
-      const upgraded = ensureNativeContextChannelMount(chatJid, group);
-      if (!upgraded) return null;
-      group = upgraded;
-    }
-
-    const mount = getChannelMount(chatJid);
-    if (mount) {
-      const mountedTarget = resolveChannelMountTarget(mount, {
-        getAgent,
-        getRegisteredGroup: (jid) =>
-          getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
-      });
-      if (mountedTarget.status === 'stale') {
-        logger.warn(
-          {
-            chatJid,
-            reason: mountedTarget.reason,
-            sessionId: mountedTarget.sessionId,
-            workspaceJid: mountedTarget.workspaceJid,
-          },
-          'resolveEffectiveChatJid: stale channel_mounts row, message will not route',
-        );
-        return null;
-      }
-      if (mountedTarget.workspaceMismatch) {
-        logger.warn(
-          { chatJid, ...mountedTarget.workspaceMismatch },
-          'resolveEffectiveChatJid: channel_mounts workspace differs from session owner, using session owner workspace',
-        );
-      }
-      if (mountedTarget.agentId) {
-        return {
-          effectiveJid: mountedTarget.effectiveJid,
-          agentId: mountedTarget.agentId,
-        };
-      }
-
-      if (mount.routing_mode === 'thread_map' && nativeThread) {
-        return resolveOrCreateNativeThreadAgent(
-          chatJid,
-          mountedTarget.workspaceJid,
-          mountedTarget.workspace,
-          group,
-          nativeThread,
-        );
-      }
-
-      return { effectiveJid: mountedTarget.effectiveJid, agentId: null };
-    }
-
-    // Agent binding takes priority
-    if (group.target_agent_id) {
-      const agent = getAgent(group.target_agent_id);
-      if (!agent) {
-        logger.warn(
-          { chatJid, targetAgentId: group.target_agent_id },
-          'resolveEffectiveChatJid: agent not found for target_agent_id',
-        );
-        return null;
-      }
-      // Use the agent's actual chat_jid (the workspace's registered JID) as the
-      // base for the virtual JID.  Previously we constructed web:${folder} which
-      // doesn't match any registered group for non-main workspaces (folder ≠ JID).
-      const effectiveJid = `${agent.chat_jid}#agent:${group.target_agent_id}`;
-      return { effectiveJid, agentId: group.target_agent_id };
-    }
-
-    if (
-      group.binding_mode === 'thread_map' &&
-      group.target_main_jid &&
-      nativeThread
-    ) {
-      const workspaceJid = resolveRegisteredWorkspaceJid(group.target_main_jid);
-      if (!workspaceJid) {
-        logger.warn(
-          { chatJid, targetMainJid: group.target_main_jid },
-          'thread_map resolveWorkspaceJid returned null — stale target_main_jid',
-        );
-        return null;
-      }
-      const workspace =
-        getRegisteredGroups()[workspaceJid] ?? getRegisteredGroup(workspaceJid);
-      if (!workspace) return null;
-
-      return resolveOrCreateNativeThreadAgent(
-        chatJid,
-        workspaceJid,
-        workspace,
-        group,
-        nativeThread,
-      );
-    }
-
-    // Main conversation binding
-    if (group.target_main_jid) {
-      const effectiveJid = resolveRegisteredWorkspaceJid(group.target_main_jid);
-      if (!effectiveJid) {
-        logger.warn(
-          { chatJid, targetMainJid: group.target_main_jid },
-          'resolveWorkspaceJid returned null — target_main_jid is stale or missing, message will not route to workspace',
-        );
-        return null;
-      }
-      return { effectiveJid, agentId: null };
-    }
-
-    logger.debug(
-      {
-        chatJid,
-        targetAgentId: group.target_agent_id,
-        targetMainJid: group.target_main_jid,
-      },
-      'resolveEffectiveChatJid: no binding found',
-    );
-    return null;
-  };
-}
-
-/**
- * Build callback that triggers processAgentConversation when an IM message is routed to an agent.
- */
-function buildOnAgentMessage(): (baseChatJid: string, agentId: string) => void {
-  return (baseChatJid: string, agentId: string) => {
-    // The IM sockets deliberately remain connected while graceful shutdown
-    // drains/stops Agent loops and finalizes their cards. Reject new intake at
-    // this boundary so the live connection cannot enqueue a fresh run during
-    // that drain window.
-    if (shuttingDown) return;
-    const group =
-      getRegisteredGroups()[baseChatJid] ?? getRegisteredGroup(baseChatJid);
-    if (!group) {
-      logger.warn({ baseChatJid, agentId });
-      return;
-    }
-
-    // Use the agent's actual chat_jid (the workspace's registered JID) as the
-    // base.  Previously we used web:${folder} which doesn't match any registered
-    // group for non-main workspaces (their JID is web:{uuid}, not web:{folder}).
-    const agent = getAgent(agentId);
-    const homeChatJid = agent?.chat_jid || `web:${group.folder}`;
-    const virtualChatJid = `${homeChatJid}#agent:${agentId}`;
-
-    // Fetch pending messages
-    const sinceCursor = getLastAgentTimestamp()[virtualChatJid] || EMPTY_CURSOR;
-    const missedMessages = getMessagesSince(virtualChatJid, sinceCursor);
-
-    // IM messages must force-restart the agent process so reply routing
-    // (replySourceImJid) is recalculated from the latest batch.  This mirrors
-    // the home-folder force-restart for the main conversation.
-    const lastSourceJid = missedMessages[missedMessages.length - 1]?.source_jid;
-    const isImSource =
-      !!lastSourceJid && getChannelType(lastSourceJid) !== null;
-
-    if (isImSource) {
-      // Force close running process then enqueue fresh start.
-      // Use a stable taskId so rapid-fire IM messages deduplicate into a
-      // single queued restart instead of N separate restarts.
-      logger.info({ virtualChatJid, taskId: `agent-im-restart:${agentId}` });
-      queue.closeStdin(virtualChatJid);
-      const taskId = `agent-im-restart:${agentId}`;
-      logger.debug(
-        { virtualChatJid, taskId },
-        'Agent IM restart: closing stdin and enqueuing task',
-      );
-      queue.enqueueTask(virtualChatJid, taskId, async () => {
-        logger.debug(
-          { homeChatJid, agentId },
-          'Agent IM restart: starting processAgentConversation',
-        );
-        logger.info(
-          { homeChatJid, agentId, taskId },
-          'sub-agent task IPC received',
-        );
-        try {
-          return await processAgentConversation(homeChatJid, agentId);
-        } catch (err) {
-          logger.error(
-            { err, homeChatJid, agentId },
-            'Agent IM restart: processAgentConversation failed',
-          );
-        }
-      });
-    } else {
-      // Web-origin: try to pipe into running agent process
-      logger.debug(
-        {
-          virtualChatJid,
-          missedMessages: missedMessages.length,
-          isImSource,
-        },
-        'Web-origin missed messages: attempting to pipe into running agent',
-      );
-      const knownReferencedMessageIds = collectPersistedReferencedMessageIds(
-        virtualChatJid,
-        missedMessages,
-      );
-      const formatted =
-        missedMessages.length > 0
-          ? formatMessages(missedMessages, {
-              knownMessageIds: knownReferencedMessageIds,
-            })
-          : '';
-      const images = collectMessageImages(virtualChatJid, missedMessages, {
-        knownMessageIds: knownReferencedMessageIds,
-      });
-      const imagesForAgent = images.length > 0 ? images : undefined;
-
-      const lastAgentSourceJid =
-        missedMessages[missedMessages.length - 1]?.source_jid || virtualChatJid;
-      const deliveryTarget = createIpcDeliveryTarget(
-        virtualChatJid,
-        missedMessages,
-      );
-      const sendResult = formatted
-        ? queue.sendMessage(
-            virtualChatJid,
-            formatted,
-            imagesForAgent,
-            (receipt) => {
-              // 用户消息注入成功 → 挂起中的 agent 卡先定稿轮换
-              activeAgentAdmissionHooks.get(virtualChatJid)?.(
-                lastAgentSourceJid,
-                receipt?.deliveryId,
-              );
-              if (receipt) {
-                activeAgentBuilderTurns.enqueueBatch(
-                  agentBuilderTurnScope(
-                    agent?.group_folder ?? group.folder,
-                    agentId,
-                  ),
-                  (receipt.coveredCursors ?? [receipt.cursor]).map(
-                    (cursor) => ({
-                      chatJid: receipt.chatJid,
-                      messageId: cursor.id,
-                      runtimeTurnId: receipt.deliveryId,
-                      scheduledTaskId: null,
-                    }),
-                  ),
-                );
-                grantWorkspaceMemoryTurnToCurrentRunner(
-                  {
-                    groupFolder: agent?.group_folder ?? group.folder,
-                    agentId,
-                    taskRunId: null,
-                  },
-                  receipt.deliveryId,
-                );
-              }
-            },
-            lastAgentSourceJid,
-            undefined,
-            deliveryTarget,
-            undefined,
-            (receipt) =>
-              invokeActiveRouteAdmission(
-                agent?.group_folder ?? group.folder,
-                lastAgentSourceJid,
-                receipt,
-                agentId,
-              ),
-          )
-        : 'no_active';
-      if (sendResult === 'sent' && deliveryTarget) {
-        advanceNextPullCursorOnly(virtualChatJid, deliveryTarget.cursor);
-      }
-      if (sendResult === 'no_active') {
-        const taskId = `agent-conv:${agentId}:${Date.now()}`;
-        queue.enqueueTask(virtualChatJid, taskId, async () => {
-          return processAgentConversation(homeChatJid, agentId);
-        });
-      }
-    }
-    logger.info(
-      {
-        baseChatJid,
-        homeChatJid,
-        agentId,
-        messageCount: missedMessages.length,
-      },
-      'IM message triggered agent conversation processing',
-    );
-  };
-}
-
-/**
- * Mention gating callback: when bot is NOT @mentioned in a group chat,
- * return true to process the message anyway, false to drop it.
- *
- * @param senderImId - 发送者的 IM 标识符（如飞书 open_id），用于 owner_mentioned 模式
- */
-function shouldProcessGroupMessage(
-  chatJid: string,
-  senderImId?: string,
-): boolean {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return false;
-
-  // activation_mode 直接存在 IM 群组自身的 registered_groups 记录上（绑定时设置），
-  // 无需追溯 target_main_jid
-  const mode = group.activation_mode ?? 'auto';
-
-  switch (mode) {
-    case 'always':
-      return true; // 群聊不需要 @bot
-    case 'when_mentioned':
-      return false; // 必须 @bot
-    case 'owner_mentioned':
-      return false; // 需要 @bot，且后续还需检查 sender 是否为 owner
-    case 'disabled':
-      return false; // 忽略所有消息（在调用方处理 disabled 的 DM 忽略）
-    case 'auto':
-    default:
-      // 兼容旧行为：require_mention defaults to false; if true → only process @mentions
-      return group.require_mention !== true;
-  }
-}
-
-/**
- * 检查发送者是否为群组 owner（用于 owner_mentioned 模式）。
- * 当 activation_mode 为 'owner_mentioned' 且 bot 被 @mention 时调用。
- * owner_im_id 通过 /owner_mention 命令设置，确保身份准确。
- */
-function isGroupOwnerMessage(chatJid: string, senderImId?: string): boolean {
-  if (!senderImId) return false;
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return false;
-  if (group.activation_mode !== 'owner_mentioned') return true; // 非 owner_mentioned 模式不检查
-  if (!group.owner_im_id) return false; // 未设置 owner，拒绝所有（需要先执行 /owner_mention）
-  return group.owner_im_id === senderImId;
-}
-
-/**
- * 群聊发言者白名单检查。
- * sender_allowlist 为 null/undefined 时不限制（默认），为空数组时无人可触发，
- * 为字符串数组时仅列表中的 open_id 可触发。
- */
-function isSenderAllowedInGroup(chatJid: string, senderImId?: string): boolean {
-  const conversationJid = channelConversationJid(
-    stripVirtualJidSuffix(chatJid),
-  );
-  const group =
-    getRegisteredGroups()[conversationJid] ??
-    getRegisteredGroup(conversationJid);
-  // The first Feishu DM is also the trusted owner-discovery event. Let an
-  // unknown chat reach admission only if there is no known account owner yet,
-  // or this sender already matches that owner.
-  if (!group) {
-    if (getChannelType(conversationJid) !== 'feishu') return false;
-    const accountId = parseChannelAddress(conversationJid)?.channelAccountId;
-    const knownOwner = readChannelAccountOwnerOpenId(accountId);
-    return isUnknownFeishuSenderAllowed(knownOwner, senderImId);
-  }
-
-  // The explicit response audience is evaluated for p2p, ordinary groups and
-  // every topic message. It is deliberately independent from mention policy.
-  if (effectiveAudienceMode(group) === 'owner_only') {
-    return isSenderAllowedByAudience(group, senderImId);
-  }
-
-  // v58 Feishu uses the explicit two-state audience policy as the source of
-  // truth. Legacy allowlists are retained only for migration/audit and for
-  // other connectors that still expose multi-member allowlists.
-  if (getChannelType(conversationJid) === 'feishu') return true;
-
-  // Keep the legacy multi-member allowlist as an additional restriction for
-  // existing installations. New UI only exposes everyone/owner-only.
-  const allowlist = group.sender_allowlist;
-  if (allowlist === undefined || allowlist === null) return true;
-  if (!senderImId) return false;
-  return allowlist.includes(senderImId);
-}
-
-function handleIncomingFollowUp(input: {
-  targetJid: string;
-  sourceJid: string;
-  messageId: string;
-  senderImId: string;
-  requestedMode?: FollowUpMode;
-  repliedToActiveCard: boolean;
-}): import('./types.js').FollowUpDisposition {
-  const activeRunId = queue.getActiveQueryId(input.targetJid);
-  if (!activeRunId) return { disposition: 'started' };
-  const mode = resolveFeishuFollowUpMode(
-    input.requestedMode,
-    input.repliedToActiveCard,
-  );
-  setMessageFollowUp(input.targetJid, input.messageId, {
-    mode,
-    status: 'queued',
-    runId: activeRunId,
-  });
-  if (mode === 'steer') {
-    const result = promoteFollowUp(
-      input.targetJid,
-      input.messageId,
-      activeRunId,
-    );
-    if (result.ok) {
-      return { disposition: 'steered', runId: activeRunId };
-    }
-  }
-  const position =
-    listQueuedFollowUps(input.targetJid).findIndex(
-      (item) => item.id === input.messageId,
-    ) + 1;
-  return {
-    disposition: 'queued',
-    runId: activeRunId,
-    position: Math.max(position, 1),
-  };
-}
-
-async function handleFollowUpCardAction(input: {
-  sourceJid: string;
-  targetJid: string;
-  messageId: string;
-  action: import('./types.js').FollowUpAction;
-  expectedRunId: string;
-  operatorImId: string;
-}): Promise<FollowUpActionResult> {
-  const item = getQueuedFollowUp(input.targetJid, input.messageId);
-  if (!item) return { ok: false, message: '这条排队消息已被处理或取消。' };
-  if (
-    !input.operatorImId ||
-    item.sender !== input.operatorImId ||
-    !isSenderAllowedInGroup(input.sourceJid, input.operatorImId)
-  ) {
-    return { ok: false, message: '只有这条消息的发送者可以操作它。' };
-  }
-  if (input.action === 'cancel') {
-    return cancelFollowUp(input.targetJid, input.messageId);
-  }
-  if (input.action === 'steer') {
-    return promoteFollowUp(
-      input.targetJid,
-      input.messageId,
-      input.expectedRunId,
-    );
-  }
-  return interruptAndRunFollowUp(
-    input.targetJid,
-    input.messageId,
-    input.expectedRunId,
-  );
-}
-
-/**
- * 飞书流式卡片按钮中断回调。
- * 仅由飞书卡片按钮触发，不涉及自动关键词检测。
- */
-function handleCardInterrupt(
-  chatJid: string,
-  operatorImId: string,
-): FollowUpActionResult {
-  if (!operatorImId) {
-    return { ok: false, message: '无法验证操作者身份，未执行中断。' };
-  }
-  const sourceChatJid = channelConversationJid(stripVirtualJidSuffix(chatJid));
-  if (
-    getChannelType(sourceChatJid) === 'feishu' &&
-    !isSenderAllowedInGroup(sourceChatJid, operatorImId)
-  ) {
-    return { ok: false, message: '你没有中断这个会话的权限。' };
-  }
-  const interrupted = queue.interruptQuery(chatJid);
-  if (!interrupted) {
-    return { ok: false, message: '当前回复已经结束，无需中断。' };
-  }
-  logger.info({ chatJid, operatorImId }, 'Card interrupt: query interrupted');
-
-  const session = getStreamingSession(chatJid);
-  if (session?.isActive()) {
-    session.abort('已停止').catch((err) => {
-      logger.debug({ err, chatJid }, 'Failed to abort streaming card');
-    });
-  }
-  return { ok: true, state: 'interrupting', message: '已停止当前回复。' };
-}
-
-function resolveChannelAccountWorkspace(account: ChannelAccount): {
-  jid: string;
-  folder: string;
-} | null {
-  return resolveChannelAccountFallbackWorkspace(account, {
-    getGroup: getRegisteredGroup,
-    getHome: getHomeGroup,
-  });
-}
-
 async function disconnectChannelAccountById(accountId: string): Promise<void> {
   const account = getChannelAccount(accountId);
   if (!account) return;
   await imManager.disconnectChannelAccount(account.provider, account.id);
   updateChannelAccountStatus(account.id, 'disconnected');
-}
-
-async function reloadChannelAccountById(accountId: string): Promise<boolean> {
-  const account = getChannelAccount(accountId);
-  if (!account) return false;
-  await imManager.disconnectChannelAccount(account.provider, account.id);
-  if (!account.enabled) {
-    updateChannelAccountStatus(account.id, 'disconnected');
-    return false;
-  }
-  const secret = loadChannelAccountSecret(account.secret_ref);
-  const workspace = resolveChannelAccountWorkspace(account);
-  if (!secret || !workspace) {
-    updateChannelAccountStatus(
-      account.id,
-      'error',
-      !secret ? 'Credentials are missing' : 'Default workspace is missing',
-    );
-    return false;
-  }
-
-  updateChannelAccountStatus(account.id, 'connecting');
-  const baseOnNewChat = buildOnNewChat(
-    workspace.folder,
-    account.id,
-    account.provider === 'feishu'
-      ? () => secret.ownerOpenId || undefined
-      : undefined,
-  );
-  const onNewChat = (jid: string, name: string) => {
-    baseOnNewChat(jid, name);
-    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-    if (!group) return;
-    const updated = applyChannelAccountRegistrationFallback(
-      group,
-      account.id,
-      workspace.jid,
-    );
-    // Steady-state inbound messages resolve to an already-attached group;
-    // rewriting an identical row on every message was pure write amplification.
-    if (updated === group) return;
-    setRegisteredGroup(jid, updated);
-    getRegisteredGroups()[jid] = updated;
-  };
-  const common = {
-    accountId: account.id,
-    scopeIncomingJids: !account.is_legacy_default,
-    onCommand: (
-      chatJid: string,
-      command: string,
-      senderImId?: string,
-      mentions?: ImMention[],
-    ) =>
-      handleCommand(imCommandRuntime, chatJid, command, senderImId, mentions),
-    resolveGroupFolder: (jid: string) => resolveEffectiveFolder(jid),
-    resolveEffectiveChatJid: buildResolveEffectiveChatJid(),
-    onAgentMessage: buildOnAgentMessage(),
-    onNativeContextDetected: buildOnNativeContextDetected(),
-    onBotRemovedFromGroup: buildOnBotRemovedFromGroup(),
-  };
-
-  try {
-    let connected = false;
-    if (account.provider === 'feishu') {
-      connected = await imManager.connectFeishu(
-        {
-          appId: secret.appId || '',
-          appSecret: secret.appSecret || '',
-          enabled: true,
-        },
-        onNewChat,
-        {
-          ...common,
-          onBotAddedToGroup: onNewChat,
-          shouldProcessGroupMessage,
-          resolveFeishuConversationPlan:
-            resolveFeishuConversationPlanForMessage,
-          isGroupOwnerMessage,
-          isSenderAllowedInGroup,
-          onFollowUpMessage: handleIncomingFollowUp,
-          onFollowUpCardAction: handleFollowUpCardAction,
-          onCardInterrupt: handleCardInterrupt,
-          onP2pSender: (senderOpenId: string) => {
-            // First valid DM claims this bot. Never let a later arbitrary DM
-            // replace the account owner.
-            if (!senderOpenId) return;
-            const ownerOpenId = secret.ownerOpenId ?? senderOpenId;
-            if (!secret.ownerOpenId) {
-              secret.ownerOpenId = senderOpenId;
-              saveChannelAccountSecret(account.secret_ref, secret);
-            }
-            for (const jid of backfillEmptyAllowlistsForChannelAccount(
-              account.id,
-              ownerOpenId,
-            )) {
-              const fresh = getRegisteredGroup(jid);
-              if (fresh) getRegisteredGroups()[jid] = fresh;
-            }
-          },
-        },
-      );
-    } else if (account.provider === 'qq') {
-      connected = await imManager.connectQQ(
-        { appId: secret.appId || '', appSecret: secret.appSecret || '' },
-        onNewChat,
-        buildIsChatAuthorized(account.id, account.is_legacy_default),
-        buildOnPairAttempt(
-          account.id,
-          workspace.jid,
-          account.is_legacy_default,
-        ),
-        common,
-      );
-    } else if (account.provider === 'wechat') {
-      const bypassProxy = secret.bypassProxy !== 'false';
-      connected = await imManager.connectWeChat(
-        {
-          botToken: secret.botToken || '',
-          ilinkBotId: secret.ilinkBotId || '',
-          baseUrl: secret.baseUrl,
-          cdnBaseUrl: secret.cdnBaseUrl,
-          getUpdatesBuf: secret.getUpdatesBuf,
-          contextTokens: parseWeChatContextTokens(
-            secret.contextTokens,
-            secret.ilinkBotId,
-          ),
-          bypassProxy,
-        },
-        onNewChat,
-        {
-          ...common,
-          // A durable cursor is a replay boundary. Do not discard replayed
-          // messages after a crash merely because they predate this process.
-          ignoreMessagesBefore: secret.getUpdatesBuf ? undefined : Date.now(),
-          isChatAuthorized: buildIsChatAuthorized(
-            account.id,
-            account.is_legacy_default,
-          ),
-          onPairAttempt: buildOnPairAttempt(
-            account.id,
-            workspace.jid,
-            account.is_legacy_default,
-          ),
-          onConnectionStateChange: (state) => {
-            if (state.status === 'connected') {
-              updateChannelAccountAuthStatus(account.id, 'authorized');
-              updateChannelAccountStatus(account.id, 'connected');
-            } else if (state.status === 'connecting') {
-              updateChannelAccountStatus(account.id, 'connecting');
-            } else if (state.status === 'reconnecting') {
-              updateChannelAccountStatus(
-                account.id,
-                'reconnecting',
-                state.error,
-              );
-            } else if (state.status === 'expired') {
-              updateChannelAccountAuthStatus(
-                account.id,
-                'revoked',
-                state.error,
-              );
-              updateChannelAccountStatus(
-                account.id,
-                'disconnected',
-                state.error,
-              );
-            } else {
-              // A normal transport stop preserves reusable authorization.
-              updateChannelAccountStatus(
-                account.id,
-                'disconnected',
-                state.error,
-              );
-            }
-            const latest = getChannelAccount(account.id);
-            if (latest) {
-              broadcastChannelAccountStatus(account.id, {
-                transportStatus: latest.transport_status,
-                lastError: latest.last_error,
-                connectedAt: latest.connected_at,
-                errorCode: state.errorCode,
-                consecutiveFailures: state.consecutiveFailures,
-                nextRetryMs: state.nextRetryMs,
-              });
-            }
-          },
-          // ISSUE-19: keep the latest reply token per user in the encrypted
-          // account secret so proactive sends survive a restart. Read the
-          // latest secret first, the same way onUpdatesBuf does, so neither
-          // writer clobbers the other. Token values are never logged.
-          onContextToken: (userId, token) => {
-            const latestSecret =
-              loadChannelAccountSecret(account.secret_ref) ?? secret;
-            const botId = latestSecret.ilinkBotId || secret.ilinkBotId || '';
-            if (!botId) return;
-            const next = serializeWeChatContextTokens(
-              botId,
-              latestSecret.contextTokens,
-              { userId, token },
-            );
-            secret.contextTokens = next;
-            if (next === latestSecret.contextTokens) return;
-            saveChannelAccountSecret(account.secret_ref, {
-              ...latestSecret,
-              contextTokens: next,
-            });
-          },
-          onUpdatesBuf: (cursor: string) => {
-            if (!cursor || secret.getUpdatesBuf === cursor) return;
-            const latestSecret =
-              loadChannelAccountSecret(account.secret_ref) ?? secret;
-            if (latestSecret.getUpdatesBuf === cursor) {
-              secret.getUpdatesBuf = cursor;
-              return;
-            }
-            secret.getUpdatesBuf = cursor;
-            saveChannelAccountSecret(account.secret_ref, {
-              ...latestSecret,
-              getUpdatesBuf: cursor,
-            });
-          },
-        },
-      );
-    }
-    if (account.provider === 'wechat') {
-      // connectWeChat returns once the local poller is retained. Its
-      // connection-state callback is the sole authority for connecting,
-      // connected and reconnecting transport states.
-      if (!connected) {
-        updateChannelAccountStatus(account.id, 'error', '微信轮询启动失败');
-      }
-    } else {
-      updateChannelAccountStatus(
-        account.id,
-        connected ? 'connected' : 'error',
-        connected ? null : 'Connection failed',
-      );
-      if (connected && account.provider === 'feishu') {
-        ensureFeishuSyncScheduler();
-      }
-    }
-    return connected;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    updateChannelAccountStatus(account.id, 'error', message.slice(0, 1000));
-    logger.warn(
-      { error, accountId: account.id, provider: account.provider },
-      'Channel account connection failed',
-    );
-    return false;
-  }
 }
 
 async function main(): Promise<void> {
@@ -10945,7 +9487,7 @@ async function main(): Promise<void> {
       feishuAccounts: await imManager.syncAllFeishuGroups(),
     }),
     clearImFailCounts: (jid: string) => {
-      imHealthCheckFailCounts.delete(jid);
+      clearImHealthCheckFailureCount(jid);
     },
     removeImGroupRecord,
     preAdmitReplyRoute: (
@@ -11621,95 +10163,6 @@ async function main(): Promise<void> {
   setInterval(() => {
     void checkImBindingsHealth();
   }, IM_BINDING_HEALTH_CHECK_INTERVAL);
-}
-
-async function checkImBindingsHealth(): Promise<void> {
-  const boundEntries: Array<{ jid: string; group: RegisteredGroup }> = [];
-  for (const [jid, group] of Object.entries(getRegisteredGroups())) {
-    if (group.target_agent_id || group.target_main_jid) {
-      boundEntries.push({ jid, group });
-    }
-  }
-
-  if (boundEntries.length === 0) return;
-  logger.debug(
-    { count: boundEntries.length },
-    'Running IM binding health check',
-  );
-
-  for (const { jid, group } of boundEntries) {
-    // Check for orphaned target_main_jid — target workspace no longer exists
-    if (group.target_main_jid) {
-      const targetGroup =
-        getRegisteredGroups()[group.target_main_jid] ??
-        getRegisteredGroup(group.target_main_jid);
-      if (!targetGroup) {
-        const restored = unbindImGroup(
-          jid,
-          `Orphaned main conversation binding: target ${group.target_main_jid} no longer exists`,
-        );
-        if (!restored) {
-          logger.warn(
-            { jid, targetMainJid: group.target_main_jid },
-            'Health check kept orphaned main binding because default restore was unavailable',
-          );
-        }
-        continue;
-      }
-    }
-
-    // Check for orphaned target_agent_id — agent no longer exists
-    if (group.target_agent_id) {
-      const agent = getAgent(group.target_agent_id);
-      if (!agent) {
-        const restored = unbindImGroup(
-          jid,
-          `Orphaned agent binding: agent ${group.target_agent_id} no longer exists`,
-        );
-        if (!restored) {
-          logger.warn(
-            { jid, agentId: group.target_agent_id },
-            'Health check kept orphaned session binding because default restore was unavailable',
-          );
-        }
-        continue;
-      }
-    }
-
-    try {
-      const info = await imManager.getChatInfo(jid);
-      if (info === undefined) {
-        // Channel doesn't support getChatInfo (e.g. QQ) — skip reachability check
-        continue;
-      }
-      if (info === null) {
-        // Chat not reachable — could be temporary (connection down, API permission issue)
-        const count = (imHealthCheckFailCounts.get(jid) ?? 0) + 1;
-        imHealthCheckFailCounts.set(jid, count);
-        if (count >= IM_HEALTH_CHECK_FAIL_THRESHOLD) {
-          removeImGroupRecord(
-            jid,
-            'IM group not reachable after multiple checks, auto-removing',
-          );
-        } else {
-          logger.debug(
-            {
-              jid,
-              failCount: count,
-              threshold: IM_HEALTH_CHECK_FAIL_THRESHOLD,
-            },
-            'IM health check failed, will retry before unbinding',
-          );
-        }
-      } else {
-        // Chat is reachable — reset failure counter
-        imHealthCheckFailCounts.delete(jid);
-      }
-    } catch (err) {
-      // API error — could be temporary, don't unbind on single failure
-      logger.debug({ jid, err }, 'IM binding health check failed for group');
-    }
-  }
 }
 
 main().catch((err) => {

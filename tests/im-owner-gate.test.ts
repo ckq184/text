@@ -132,7 +132,7 @@ describe('isDirectMessageJid', () => {
 describe('credential-transfer owner boundary', () => {
   test('resets previous IM trust before moving a chat to another channel account', () => {
     const source = fs.readFileSync(
-      new URL('../src/index.ts', import.meta.url),
+      new URL('../src/im-callbacks/new-chat.ts', import.meta.url),
       'utf8',
     );
     const start = source.indexOf("} else if (decision === 'transfer') {");
@@ -151,14 +151,11 @@ describe('credential-transfer owner boundary', () => {
 
   test('only a successful pairing can replace transfer quarantine with trusted direct', () => {
     const source = fs.readFileSync(
-      new URL('../src/index.ts', import.meta.url),
+      new URL('../src/im-callbacks/authorization.ts', import.meta.url),
       'utf8',
     );
     const start = source.indexOf('function buildOnPairAttempt(');
-    const end = source.indexOf(
-      'function resolveOrCreateNativeThreadAgent(',
-      start,
-    );
+    const end = source.length;
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const pairing = source.slice(start, end);

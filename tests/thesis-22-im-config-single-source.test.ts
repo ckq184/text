@@ -114,7 +114,8 @@ describe('THESIS-22 IM config single source', () => {
   });
 
   test('unknown Feishu admission reads ownerOpenId from the channel account secret', () => {
-    const admission = indexSlice(
+    const admission = fileSlice(
+      'src/im-callbacks/gates.ts',
       'function isSenderAllowedInGroup(',
       'function handleIncomingFollowUp(',
     );

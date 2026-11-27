@@ -6,6 +6,10 @@ const indexSource = fs.readFileSync(
   path.resolve(process.cwd(), 'src/index.ts'),
   'utf8',
 );
+const accountRuntimeSource = fs.readFileSync(
+  path.resolve(process.cwd(), 'src/im-callbacks/channel-accounts.ts'),
+  'utf8',
+);
 
 describe('channel account startup contract', () => {
   test('startup connects only first-class accounts without legacy config projection', () => {
@@ -23,10 +27,10 @@ describe('channel account startup contract', () => {
   });
 
   test('first successful Feishu account connection starts the shared sync scheduler', () => {
-    expect(indexSource).toContain(
+    expect(accountRuntimeSource).toContain(
       "if (connected && account.provider === 'feishu')",
     );
-    expect(indexSource).toContain('ensureFeishuSyncScheduler();');
+    expect(accountRuntimeSource).toContain('ensureFeishuSyncScheduler();');
     expect(indexSource).toContain('imManager.syncAllFeishuGroups()');
     expect(indexSource).toContain('Feishu group sync failed; continuing');
   });

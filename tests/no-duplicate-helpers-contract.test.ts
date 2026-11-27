@@ -277,10 +277,12 @@ describe('resolveWorkspaceJid convergence edge behavior (ISSUE-11 B2)', () => {
   });
 
   test('index.ts drops its private copy and routes through the shared resolver', () => {
-    const source = read('src/index.ts');
-    expect(source).not.toMatch(/function\s+resolveWorkspaceJid\s*\(/);
-    expect(source).toMatch(/resolveWorkspaceJid/);
-    expect(source).toMatch(/'\.\/channel-mount-service\.js'/);
+    const index = read('src/index.ts');
+    expect(index).not.toMatch(/function\s+resolveWorkspaceJid\s*\(/);
+    // THESIS-31：调用点随 IM 连接回调搬到 src/im-callbacks/authorization.ts。
+    const authorization = read('src/im-callbacks/authorization.ts');
+    expect(authorization).toMatch(/resolveWorkspaceJid/);
+    expect(authorization).toMatch(/'\.\.\/channel-mount-service\.js'/);
   });
 
   test('workspace-attribution delegates the legacy fold to the shared resolver', () => {

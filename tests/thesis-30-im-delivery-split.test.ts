@@ -232,7 +232,10 @@ describe('THESIS-30 IM 投递拆分边界', () => {
     const resetSites = [
       index.slice(
         index.indexOf('resetImFailureCounters: (jid) => {'),
-        index.indexOf('createAutoImConversationAgent,'),
+        index.indexOf(
+          'createAutoImConversationAgent,',
+          index.indexOf('resetImFailureCounters: (jid) => {'),
+        ),
       ),
       index.slice(
         index.indexOf('function unbindImGroup('),

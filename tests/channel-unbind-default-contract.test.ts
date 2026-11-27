@@ -11,6 +11,10 @@ const commandSource = fs.readFileSync(
   path.join(process.cwd(), 'src/im-commands/change.ts'),
   'utf8',
 );
+const healthSource = fs.readFileSync(
+  path.join(process.cwd(), 'src/im-callbacks/health.ts'),
+  'utf8',
+);
 
 describe('authorized chat unbind lifecycle', () => {
   test('/unbind restores the account default instead of clearing the route', () => {
@@ -24,8 +28,10 @@ describe('authorized chat unbind lifecycle', () => {
   });
 
   test('health repair reuses default restoration and keeps the old route on failure', () => {
-    const start = source.indexOf('async function checkImBindingsHealth()');
-    const body = source.slice(start);
+    const start = healthSource.indexOf(
+      'async function checkImBindingsHealth()',
+    );
+    const body = healthSource.slice(start);
     expect(body).toContain('const restored = unbindImGroup(');
     expect(body).toContain('kept orphaned main binding');
     expect(body).toContain('kept orphaned session binding');
