@@ -87,16 +87,12 @@ import {
   bindWorkspaceMemoryDatabase,
   createWorkspaceMemorySchema,
   deleteWorkspaceMemoryData,
-  enforceCkqclawOwnerAddressCanonicalInvariant,
   resetWorkspaceMemoryData,
 } from './memory-store.js';
 import {
   bindOwnerProfileDatabase,
-  createOwnerProfileSchema,
   CKQCLAW_OWNER_INTRODUCTION_FLOW_KEY,
-  reconcileLegacyOwnerProfileMemory,
 } from './owner-profile-store.js';
-import { splitLegacyEmbeddedReferenceContent } from './message-prompt.js';
 import { ensureCoreTables } from './db-schema/core-tables.js';
 import { ensureAuthTables } from './db-schema/auth-tables.js';
 import {

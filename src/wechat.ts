@@ -14,7 +14,6 @@
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { logger } from './logger.js';
 import { createDedupCache } from './im-utils.js';
-import { weChatIlinkHeaders } from './wechat-onboarding.js';
 import { createWeChatApiClient, DEFAULT_BASE_URL } from './wechat-api.js';
 import { createWeChatSender } from './wechat-outbound.js';
 import { createWeChatMedia } from './wechat-media.js';

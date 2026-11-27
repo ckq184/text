@@ -55,7 +55,6 @@ import {
 import {
   createFeishuInboxController,
   FEISHU_INBOX_GATE_RETRY_DELAY_MS,
-  FEISHU_INBOX_LEASE_MS,
   type IncomingMessagePayload,
   type FeishuMentionLike,
 } from './feishu-inbox.js';

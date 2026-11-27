@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import * as fsp from 'fs/promises';
 import { logger } from '../logger.js';
 import { DATA_DIR } from '../config.js';
 import type { RegisteredGroup } from '../types.js';

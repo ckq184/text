@@ -45,7 +45,6 @@ import { detectImageMimeType } from './image-detector.js';
 import { interruptibleSleep } from './message-notifier.js';
 import { createIpcSendDeduplicator } from './ipc-send-dedup.js';
 import { reapOrphanedHostRunners } from './host-runner-registry.js';
-import { resolveSendFilePath, resolveSendFileRoots } from './send-file-path.js';
 import {
   acknowledgeIpcReplyTurn,
   decideAssistantPrimaryProjection,
@@ -62,19 +61,12 @@ import {
   type TurnMessageDeliveryRole,
 } from './turn-output-coordinator.js';
 import {
-  preserveUnacknowledgedProactiveFinal,
   recoverProactiveFinalCandidate,
   type ProactiveFinalFallbackDelivery,
 } from './proactive-final-recovery.js';
-import {
-  resolveHostIpcLogicalChatJid,
-  routeHostIpcOutput,
-} from './host-ipc-output-router.js';
 import { resolveBoundWorkspaceJid } from './workspace-attribution.js';
 import {
   buildInterruptedReply,
-  buildSteeredReply,
-  buildStoppedReply,
   stripRedundantCompletionPreamble,
 } from './reply-finalization.js';
 export { buildInterruptedReply } from './reply-finalization.js';
@@ -94,7 +86,6 @@ import {
   AvailableGroup,
   ContainerInput,
   ContainerOutput,
-  cleanupContainerTaskRuntimeEnvDirs,
   runContainerAgent,
   runHostAgent,
   runAgentWithModelFallback,
@@ -121,7 +112,6 @@ import {
 } from './container-image-failure.js';
 import {
   closeDatabase,
-  createTask,
   deleteExpiredSessions,
   getExpiredSessionIds,
   ensureChatExists,
@@ -132,7 +122,6 @@ import {
   getAllSessions,
   hasContainerModeGroups,
   getAllTasks,
-  getDeletedTasks,
   getJidsByFolder,
   getLastGroupSync,
   getRegisteredGroup,
@@ -148,11 +137,9 @@ import {
   deleteRouterState,
   getTaskById,
   getTaskRunById,
-  getActiveTaskRunForTask,
   finalizeDeliveredGroupTaskRun,
   recordGroupWorkspaceProjectionFailureAndFinalize,
   recordTaskRunNotificationReceipt,
-  finalizeTaskRunNotificationIfPending,
   type TaskRunNotificationReceipt,
   getActiveAccount,
   getHomeGroup,
@@ -165,16 +152,11 @@ import {
   setSessionChannelOwnerOnce,
   setSession,
   deleteSession,
-  deleteMessagesForChatJid,
   storeMessageDirect,
   storeScheduledGroupPromptAndCompleteRun,
   storeScheduledGroupWorkspaceResultAndFinalize,
   updateLatestMessageTokenUsage,
   updateChatName,
-  updateTask,
-  updateTaskWithRevision,
-  softDeleteTaskWithRevision,
-  restoreTaskWithRevision,
   createAgent,
   getAgent,
   updateAgentStatus,
@@ -219,39 +201,8 @@ import {
   setMessageFollowUp,
   updateQueuedFollowUpContent,
 } from './db.js';
-import {
-  createWorkspaceMemory,
-  forgetWorkspaceMemory,
-  getWorkspaceMemory,
-  getWorkspaceMemorySnapshot,
-  searchWorkspaceMemory,
-  updateWorkspaceMemory,
-  WorkspaceMemoryServiceError,
-} from './memory-service.js';
-import { type WorkspaceMemoryMutationContext } from './memory-store.js';
-import {
-  isCkqclawBootstrapTurn,
-  isCkqclawOwnerProfileRuntimeStructurallyEligible,
-} from './ckqclaw-bootstrap.js';
-import {
-  acknowledgeCkqclawOwnerIntroduction,
-  claimCkqclawOwnerIntroduction,
-  clearCkqclawOwnerPreferredAddress,
-  getCkqclawOwnerProfileProjection,
-  OwnerProfileStoreError,
-  setCkqclawOwnerPreferredAddress,
-  skipCkqclawOwnerIntroduction,
-  type CkqclawOwnerProfileProjection,
-} from './owner-profile-store.js';
-import {
-  buildWorkspaceMemoryUpdateInput,
-  workspaceMemoryWriteRejection,
-} from './workspace-memory-ipc.js';
-import {
-  grantWorkspaceMemoryTurnToCurrentRunner,
-  verifyAndConsumeWorkspaceMemoryMutation,
-  verifyWorkspaceMemoryCapability,
-} from './workspace-memory-capability.js';
+import { isCkqclawOwnerProfileRuntimeStructurallyEligible } from './ckqclaw-bootstrap.js';
+import { grantWorkspaceMemoryTurnToCurrentRunner } from './workspace-memory-capability.js';
 import {
   buildSessionMountUpdate,
   buildDetachedWorkspaceUpdate,
@@ -315,12 +266,10 @@ import {
   buildInteractionTextOutboxPayload,
   isProactiveControlPlaneSuccess,
   publishesFrameworkAnswer,
-  resolveFrozenIpcInteractionMode,
   resolveRuntimeInteractionMode,
   shouldBroadcastSdkStreamEvent,
   shouldResolveFrameworkPrimaryAnswer,
   shouldSendProactiveTailInterruptionNotice,
-  usesNativeMessagePresentation,
 } from './workspace-interaction-runtime.js';
 import {
   channelConversationJid,
@@ -338,7 +287,6 @@ import {
   abortAllStreamingSessions,
   registerMessageIdMapping,
   getStreamingSession,
-  StreamingCardController,
 } from './feishu-streaming-card.js';
 import {
   buildBindHint,
@@ -355,27 +303,14 @@ import {
 import {
   extractLastTaskId,
   broadcastToOwnerIMChannels as broadcastToOwnerIMChannelsPure,
-  resolveBroadcastFolder,
-  resolveTaskRoutingDecision,
 } from './task-routing.js';
 import {
-  canDeleteAcknowledgedIpcSource,
-  extractDurableTaskRunIdFromNamespace,
-  tryCleanupCompletedIsolatedTaskRunIpc,
-} from './isolated-task-ipc.js';
-import {
-  buildFailedTaskImageNotification,
   settleTaskNotificationDeliveries,
   type TaskNotificationDeliveryAttempt,
 } from './task-notification.js';
 import { resolveImGroupDefaults } from './im-group-defaults.js';
 import { decideImChatTransfer } from './im-chat-transfer.js';
 import { canSendCrossGroupMessage as canSendCrossGroupMessagePure } from './cross-group-acl.js';
-import {
-  canIpcActorAccessGroup,
-  canIpcActorManageTask,
-  type TaskAclDeps,
-} from './task-acl.js';
 import {
   resolveIpcDeliveryTargetGroup,
   resolveIpcImRoute,
@@ -384,10 +319,6 @@ import { invalidateSessionCache, getWebDeps } from './web-context.js';
 import { resolveEffectiveAgentProfile } from './agent-profile-runtime.js';
 import {
   agentBuilderTurnScope,
-  getAgentBuilderRuntimeRejection,
-  isAgentBuilderOwnerInput,
-  isOwnerProfileOwnerInput,
-  OWNER_PROFILE_TRUSTED_CLAIM_SOURCES,
   ownerImIdFromDirectConversationJid,
   resolveTrustedDirectOwnerUpgrade,
 } from './agent-builder-turn-auth.js';
@@ -400,51 +331,20 @@ import {
   activeTurnOutputs,
   canDeliverTurnUtterance,
 } from './host-state.js';
-import { processIpcSendMessage } from './ipc/message-delivery.js';
-import { processIpcSendImage } from './ipc/image-delivery.js';
 import {
   closeIpcWatchers,
   runIpcWatcher,
   unwatchIpcGroup,
   watchIpcGroup,
 } from './ipc/watcher.js';
-import { processIpcSendFile } from './ipc/file-delivery.js';
-import {
-  processIpcInstallSkill,
-  processIpcRegisterGroup,
-  processIpcUninstallSkill,
-} from './ipc/skill-registry-ops.js';
-import { processIpcFeishuCapability } from './ipc/feishu-capability-ops.js';
-import { processIpcTaskOps } from './ipc/task-ops.js';
-import { processIpcBuilderOps } from './ipc/builder-ops.js';
 import {
   processTaskIpcImpl,
   type IpcTaskRequest,
 } from './ipc/task-dispatch.js';
 import {
-  processIpcMemoryOwnerOps,
-  requireAgentBuilderActorImpl,
-} from './ipc/memory-owner-ops.js';
-import type {
-  FeishuCapabilityOperation,
-  FeishuCapabilityRequest,
-} from './feishu-capability.js';
-import { isFeishuCapabilityMutation } from './feishu-capability.js';
-import { deliverFeishuCapabilityMutation } from './feishu-capability-outbox.js';
-import {
   parseWeChatContextTokens,
   serializeWeChatContextTokens,
 } from './wechat-context-tokens.js';
-import {
-  discardPreparedAgentDraft,
-  getAgentCapabilityCatalogForBuilder,
-  getAgentBuilderDraftForBuilder,
-  getAgentProfileForBuilder,
-  listAgentProfilesForBuilder,
-  prepareAgentBuilderDraft,
-  publishAgentBuilderDraft,
-  type AgentBuilderActor,
-} from './agent-builder.js';
 import {
   loadChannelAccountSecret,
   saveChannelAccountSecret,
@@ -464,10 +364,6 @@ import {
   getLegacySystemAutoCompactWindow,
 } from './runtime-config.js';
 import {
-  MAX_TASK_PROMPT_LENGTH,
-  MAX_TASK_SCRIPT_COMMAND_LENGTH,
-} from './schemas.js';
-import {
   GroupQueue,
   type IpcDeliveryReceipt,
   type IpcDeliveryTarget,
@@ -480,23 +376,12 @@ import {
   triggerTaskNow,
   cancelTaskRunNow,
   waitForTaskRunsToStop,
-  notifyTaskSchedulerChanged,
-  computeNextRunForSchedule,
-  computeNextRunForTaskResume,
-  getRunningTaskIds,
   formatScheduledTaskWorkspaceResult,
   hasAuthoritativeScheduledGroupTerminal,
   resolveScheduledGroupRunsForOutput,
   resolveTerminalScheduledGroupPromptRun,
   scheduledGroupPromptMessageId,
 } from './task-scheduler.js';
-import { getMergedTaskRunHistory } from './task-run-history.js';
-import { findDuplicateActiveAgentTask } from './task-definition-fingerprint.js';
-import {
-  getScriptTaskHostExecutionError,
-  resolveTaskExecutionModeForTarget,
-  SCRIPT_TASK_HOST_REQUIRED_ERROR,
-} from './script-task-policy.js';
 import { createUsageAccumulator } from './usage-accumulator.js';
 import {
   AgentProfile,
@@ -506,7 +391,6 @@ import {
   MessageCursor,
   NewMessage,
   RegisteredGroup,
-  StreamEvent,
   SubAgent,
   ChannelAccount,
   FollowUpMode,
@@ -567,7 +451,6 @@ import {
   clearStreamingSnapshot,
   broadcastFollowUpUpdate,
 } from './web.js';
-import { installSkillForUser, deleteSkillForUser } from './routes/skills.js';
 import { verifyPairingCode } from './channel-pairing.js';
 import { sdkQuery } from './sdk-query.js';
 import { executeSessionReset } from './commands.js';
