@@ -34,7 +34,7 @@
 | [THESIS-27](THESIS-27-safe-slim-runner-web.md)     | 安全瘦身（Runner 与前端）                    | P7         | P3     | 20                           | −650 / 小             | 否                 | 已完成 |
 | [THESIS-28](THESIS-28-index-state-accessors.md)    | index.ts 拆分（一）：状态读写器与未用 import | P7         | P2     | 19、20、22、23、26、34 至 37 | −140                  | 否                 | 已完成 |
 | [THESIS-29](THESIS-29-index-split-im-commands.md)  | index.ts 拆分（二）：IM 斜杠命令             | P7         | P2     | 28                           | 搬约 1,100            | 否                 | 已完成 |
-| [THESIS-30](THESIS-30-index-split-im-delivery.md)  | index.ts 拆分（三）：IM 投递与指示器         | P7         | P2     | 29                           | 搬约 1,200            | 否                 | 进行中 |
+| [THESIS-30](THESIS-30-index-split-im-delivery.md)  | index.ts 拆分（三）：IM 投递与指示器         | P7         | P2     | 29                           | 搬约 1,200            | 否                 | 已完成 |
 | [THESIS-31](THESIS-31-index-split-im-callbacks.md) | index.ts 拆分（四）：IM 连接回调与重载       | P7         | P2     | 30                           | 搬约 1,800            | 否                 | 待领取 |
 | [THESIS-32](THESIS-32-db-split-tasks.md)           | db.ts 拆分（一）：任务域                     | P7         | P2     | 19、20、26、34               | 搬约 3,400            | 否                 | 待领取 |
 | [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否                 | 待领取 |

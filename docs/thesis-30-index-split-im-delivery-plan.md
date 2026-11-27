@@ -4,7 +4,7 @@
 > 依赖：THESIS-29 已完成（交付提交 `83731f6`，尚未合入 main；本分支堆叠于该提交）。THESIS-19 至 37 中其余会改 `src/index.ts` 的包均已合入 main。
 > 基线：`83731f6`（开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（45.4s）；`npm run test` 381 文件 3,180 通过 / 23 跳过。
 > 分支 / 工作树：`claude/thesis-30-index-split-im-delivery` / `.claude/worktrees/thesis-30`。
-> 版本：v1.0（2026-11-27，立项）。
+> 版本：v1.1（2026-11-27，交付：补规模、执行偏差、审查处置与交付记录）。
 
 ## 1. 目标与完成条件
 
@@ -143,4 +143,22 @@ interface ImDeliveryHost {
 
 ## 8. 交付记录
 
-（待填）
+- 分支 / 工作树：`claude/thesis-30-index-split-im-delivery` / `.claude/worktrees/thesis-30`。提交：立项 `8a74162`、实现 `1b76703`、审查处置 `089e894`、交付提交为本节所在提交。
+- 搬运范围：31 个函数 + 11 个状态/类型符号，按 D1 分入 `src/im-delivery/{host,outbox,send,notices,attachments,indicators,streaming-buffer}.ts`（1,189 行）。逐行比对：除 `export`、`getImDeliveryHost().` 前缀与两处 Prettier 签名换行外，函数体、注释、日志文案、错误码、重试参数、系统消息键与基线逐字一致。
+- 依赖接线：`ImDeliveryHost` 只含 `removeImGroupRecord` 与 `sendMessageWithOutcome`，index 在 `sendMessageWithOutcome` 定义后、`main()` 前调用一次 `setImDeliveryHost`；新模块无反向 import。`imSendFailCounts` 移入 send 模块，index 三处复位改为 `clearImSendFailureCount(jid)`，`imHealthCheckFailCounts` 原地保留。
+- 行数：`src/index.ts` 13,897（THESIS-29 前）→ 12,765（本包基线）→ 11,718（−1,047）。生产 8 路径 +1,237 / −1,096（净 +141）；测试 5 路径 +287 / −17（净 +270）；文档与声明 4 路径。
+- 测试：新增 `tests/thesis-30-im-delivery-split.test.ts` 6 用例（42 个被搬符号在 index 缺席、模块映射、无反向 import、import 面与 host 接线、三处复位按函数切片、导览）；4 个既有源码测试仅改读取路径，断言未删改，另将 `setTyping` 负向扫描面扩到新模块。
+- 门禁（交付前）：`npm run verify` 6/6 全绿（382 文件 3,186 通过 / 23 跳过）；`node scripts/check-scope.mjs` 17 路径通过；`docs:check` 172 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 仍为基线 9 条（均在 `src/im-delivery/**` 与 `src/index.ts` 之外）。
+- 审查：规格符合性通过（Critical 0 / Major 0 / Minor 3）、代码质量通过（Critical 0 / Major 0 / Minor 6）、修复复核通过（Critical 0 / Major 0）。处置见 §9 与 `docs/审查记录.md`。
+- 未实机验收：待用户冒烟——IM 发消息与流式卡片回复、Agent 发图片/文件到 IM、运行一次会发 IM 通知的定时任务。
+
+## 9. 执行偏差与审查处置
+
+- **`sendSystemMessage` 同搬**：issue 与 plan 符号清单把它列入“系统通知”一簇（原 :2585，紧邻投递簇），搬入 `notices.ts`；index 的 8 处系统消息调用改为 import。
+- **`deliverScopedChannelOutput` 无 index import**：搬出后 index 不再直接调用（只由 `send.ts` 与 `attachments.ts` 使用），因此 index 只 import `bindChannelOutboxScope`、`channelOutboxRefForInput` 与类型；结构契约不要求未使用的 import。
+- **常量位置调整**：`IM_SEND_FAIL_THRESHOLD` 与 `imSendFailCounts` 从 index 的失败计数区并入 `send.ts` 的重试常量区，并按 `IM_SEND_MAX_RETRIES`/`IM_SEND_RETRY_DELAY_MS` 相邻放置；取值不变。
+- **显式 crypto import**：`streaming-buffer.ts` 的 `recoverStreamingBuffer` 使用 `crypto.randomUUID()`，迁移时补 `import crypto from 'crypto'`，消除对 Node 全局 WebCrypto 的隐式依赖。
+- **审查处置**：规格 3 条 Minor（签名格式、未用导出、复位断言偏脆）与质量 6 条 Minor 中，5 条在 `089e894` 处置（crypto import、主动尾部通知切片收紧、复位按函数切片、结构契约剥注释、反向 import 覆盖 `.ts`/`.mjs`/任意字符串）；未用导出与“复位断言恰好 3 处”属卫生/故意钉边界，未改。
+- **复核新增 1 条可选 Minor**：反向 import 正则未覆盖反引号模板字面量（当前模块无此写法，风险可忽略），登记延后。
+- **依赖状态**：THESIS-29 交付提交 `83731f6` 尚未合入 main，本分支堆叠其上；29 合入后需 rebase（预期 `.gatescope.json`、`docs/issues4/README.md`、`docs/审查记录.md` 有簿记冲突）。
+- 人工冒烟待用户执行。
