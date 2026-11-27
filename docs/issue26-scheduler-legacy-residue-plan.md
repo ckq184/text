@@ -4,7 +4,7 @@
 > 依赖：ISSUE-25 已合入（`durableRun` 改必填）。
 > 基线：`c8509ce`（main tip，开工前 HEAD，回滚点）。基线实测：`npm run verify` 6/6 全绿（378 文件，3166 通过 / 23 跳过，39.4s）。
 > 分支 / 工作树：`claude/issue-26-scheduler-residue` / `.claude/worktrees/issue-26`。
-> 版本：v1.0（2026-11-27）。
+> 版本：v1.1（2026-11-27，补 §9 执行偏差与 §10 审查/复核）。
 
 ## 1. 目标与完成条件
 
@@ -127,8 +127,16 @@ npx vitest run tests/issue26-scheduler-residue.test.ts tests/task-restart-recove
 
 ## 9. 执行偏差
 
-（交付时填写）
+- 立项提交只改 plan 与 `.gatescope.json`，未把 issue 状态置「进行中」；交付提交统一置「已完成」并写交付记录（规格审查 M1）。
+- 删除 `runScriptTask` 的 `durableRun`、`runScriptTaskInner` 与 `runGroupModeTask` 的 `manualRun`（删调用点后无用途）；`runTaskInner` 的 `options.manualRun` 保留，用于 legacy once-task 工作区清理。
+- `runningTaskIds` 释放点由 `runTaskInner` 内层（结果投影前）后移到 `runTask` 外层 finally；审查处置把 delete 前移到 `cleanupIsolatedTaskRun` 之前，避免 cleanup 路径解析抛错造成低概率泄漏。影响：结果投影期间任务仍被视为 running，`PATCH /api/tasks/:id` 的不安全字段守卫可能更早返回 409；V2 调度准入走 `task_runs` 租约，不受影响。两条防御性早退（workspace 缺失、`script_command` 为空）无直接用例，释放由外层 finally 结构性保证。
+- `tests/task-restart-recovery.test.ts` 删除专测后，`makeTask` 与 `createTask`/`getTaskById` import 失去用途，一并删除；复核确认无断言丢失，语义由新测试的 `completeTaskRun` 用例承接。
+- 实现提交修正 plan 第 3 行相对链接（`../issues/` → `issues/`），否则 `docs:check` 失败。
+- 规模：10 路径；生产 +20/−244（`db.ts` +1/−32、`task-scheduler.ts` +19/−212），测试 +157/−45（新 154 行、两处夹具净 −45），文档/声明 +192/−42。
 
 ## 10. 审查与复核
 
-（交付时填写）
+- 规格符合性（独立代理）：有条件通过，Critical 0 / Major 1 / Minor 3；Major 为任务池文档同步（随交付提交闭合），Minor 的 `manualRun` 注释、释放时机登记、`safeUpdateTaskRunLog` JSDoc 均已在 `dee7e28` 处置。
+- 代码质量（独立代理）：通过，Critical 0 / Major 0 / Minor 4；死夹具与未用 import、JSDoc、`runTask` 注释、释放顺序均在 `dee7e28` 处置；早退用例缺口在本节与 §9 登记。
+- 复核（独立代理，只看 `dee7e28`）：有条件通过，Critical 0 / Major 1 / Minor 2；Major 为 `safeUpdateTaskRunLog` 注释归因仍不符（`updateTaskRunLog` 抛错不会跳过外层 finally，真正价值是防止中断 `finalizeRunLog` 收尾与误判失败），Minor 为 V2 下“scheduler 跳过”表述过时、早退/顺序变更未登记。三者已在 `49e0a1c` 与本节处置。
+- 终验：`npm run verify` 6/6 全绿（379 文件，3169 通过 / 23 跳过）；`node scripts/check-scope.mjs` 7 路径通过；`docs:check` 通过。未实机验收；未合入 main、未推送。

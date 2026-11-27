@@ -1,6 +1,6 @@
 {
   "task": "ISSUE-26 调度器旧收尾残留 - 删除 finalizeRecurringRun 恒早退链（含 safeComputeNextRun、preserveDefinitionCursor、activeDurableTaskIds）、无写入方的 pendingManualTaskIds 与无调用方的 isTaskReserved，删 updateTaskAfterRun/pauseTaskAfterRun 并改写测试夹具；补 V2 损坏 schedule 暂停行为锚点",
-  "base": "c8509ce",
+  "base": "26aade6",
   "allow": [
     ".gatescope.json",
     "docs/issue26-scheduler-legacy-residue-plan.md",
