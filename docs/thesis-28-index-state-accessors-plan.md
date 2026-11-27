@@ -4,7 +4,7 @@
 > 依赖：THESIS-19、20、22、23、26、34、35、36、37 均已完成并合入 main。
 > 基线：`c8509ce`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（43.6s）。
 > 分支 / 工作树：`claude/thesis-28-index-state-accessors` / `.claude/worktrees/thesis-28`。
-> 版本：v1.0（2026-11-27，立项）。
+> 版本：v1.1（2026-11-27，补 §9 交付记录、§10 执行偏差、§11 审查）。
 
 ## 1. 目标与完成条件
 
@@ -94,4 +94,23 @@
 
 ## 9. 交付记录
 
-（待填）
+- 分支 / 工作树：`claude/thesis-28-index-state-accessors` / `.claude/worktrees/thesis-28`。提交：立项 `06e19a2`、未用 import 清理 `66afd84`、状态迁移 `148c16d`、审查处置 `1a20b0d`、交付提交为本分支 `docs: THESIS-28 交付`（合入记录时同步提交号）；未合入 main、未推送。
+- 状态迁移：四个状态收进 `src/host-state.ts`（getter 返回当前引用、setter 整体替换）；`src/index.ts` 167 处访问点改读写器（150 个 getter 调用、10 个 setter 调用、7 个 DI 位置直接传访问器或快照 `getSessions()`），不再有这四个顶层 `let`。
+- 未用 import 清理（独立提交 `66afd84`）：fresh `npx tsc --noEmit --noUnusedLocals` 列表；`index.ts` 14 条整声明 + 42 个说明符，另清理 `db.ts` 4、`container-runner.ts` 2、`feishu.ts` 1、`ipc/watcher.ts` 1、`routes/config.ts` 1、`wechat.ts` 1、`routes/agents.ts` 1（`AuthUser`）；净 −131 行。保留 10 条未用局部函数/变量（非 import，不属本包非目标）。
+- 测试：新增 `tests/host-state-accessors.test.ts` 5 用例（四组读写器替换/原地语义 + `src/index.ts` 契约：无 `let`/`var` 声明、无直接元素访问/整体赋值、8 个读写器接线）；审查后补 `afterEach` 复位与 `globalMessageCursor` 原地写，并同步两条既有测试的 DI 注释。既有断言无删改。
+- 门禁（交付前）：`npm run verify` 6/6 全绿（379 文件 3171 通过 / 23 跳过，38.2s）；`node scripts/check-scope.mjs` 16 路径通过；`docs:check` 169 个 Markdown 通过。
+- 规模：16 个路径（生产 9、测试 3、文档与声明 4）；生产 +247/−306（净 −59），测试 +141/−3（净 +138）；低于 AGENTS.md 约 30 文件 / 1000 行的拆分阈值。
+- 审查：规格符合性通过（Critical 0 / Major 0 / Minor 3）、代码质量通过（Critical 0 / Major 0 / Minor 6）、修复复核通过（Critical 0 / Major 0 / 新增 2 条可延后 Minor）；详见 §11 与 `docs/审查记录.md`。
+- 人工冒烟（用户）：重启服务后工作区列表、会话、IM 收发、定时任务各走一次。
+- 未实机验收。
+
+## 10. 执行偏差与审查处置
+
+- 访问点 167 处，与实现前的 grep 规模（126/30/23/8，含声明）一致；`src/index.ts` 因迁移与未用 import 清理净 −92 行。
+- 未用 import 的 fresh 列表与 issue 旧调查有差异：新增 `src/routes/agents.ts` 的 `AuthUser`（1 行，已在 `.gatescope.json` 声明，待用户追认）；`feishu.ts` 3 条、`qq-streaming-card.ts` 3 条、`routes/agent-profiles.ts` 2 条、`task-scheduler.ts` 1 条、`wechat-poller.ts` 1 条为未用局部函数/变量，按非目标保留。
+- 测试口径：新增契约断言按审查意见从"仅 `^let`"扩到 `let|var`/缩进声明、直接元素访问与整体赋值，并校验 8 个读写器至少各有一处调用形态；复核指出 `export`/`const` 声明与 `toContain` 仅含 import 仍可绕过，属可延后 Minor（见 §11），本包不再扩。
+- 登记 / 延后：`src/web-context.ts` 的 `sessions` 快照与 `getSessions` 并存，当前无缺陷（`setSessions` 只在 `loadState`，早于 `startWebServer`），留待 THESIS-29 至 31 收口；`setLastAgentTimestamp` 的 DI 键沿用基线命名（实际写入 `setCursors`），改名需跨 `web-context.ts`/`commands.ts`，不在本包范围；`docs/审查记录.md` 早期把零引用导出清理登记为"待 THESIS-28"，本 issue 非目标不含该目标，未吸收，待用户决定是否另立任务。
+
+## 11. 审查
+
+两轮独立会话审查（规格符合性 / 代码质量）与一次修复复核，输入限本 plan、`git diff c8509ce..HEAD`（复核为 `148c16d..1a20b0d`）与门禁输出；结论追加到 `docs/审查记录.md`。
