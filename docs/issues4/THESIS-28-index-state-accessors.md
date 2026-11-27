@@ -55,12 +55,12 @@
 
 ## 交付记录
 
-- 分支 / 工作树：`claude/thesis-28-index-state-accessors` / `.claude/worktrees/thesis-28`。提交：立项 `06e19a2`、未用 import 清理 `66afd84`、状态迁移 `148c16d`、审查处置 `1a20b0d`、交付提交为本分支 `docs: THESIS-28 交付`（合入记录时同步提交号）；未合入 main、未推送。
+- 分支 / 工作树：`claude/thesis-28-index-state-accessors` / `.claude/worktrees/thesis-28`。提交：立项 `06e19a2`、未用 import 清理 `66afd84`、状态迁移 `148c16d`、审查处置 `1a20b0d`、交付 `4a1edb4`；已合入 main `4a2a185`（未推送）。
 - 状态迁移：`registeredGroups` / `sessions` / `lastAgentTimestamp` / `globalMessageCursor` 从 `src/index.ts` 收进 `src/host-state.ts`，getter 返回当前引用、setter 整体替换；`src/index.ts` 167 处访问点（150 个 getter 调用 + 10 个 setter 调用 + 7 个 DI 位置）全部改读写器，DI 位置直接传访问器或快照 `getSessions()`，原引用语义与调用时序不变；`src/index.ts` 不再有这四个顶层 `let`。
 - 未用 import 清理（独立提交 `66afd84`）：按 fresh `npx tsc --noEmit --noUnusedLocals` 列表，`src/index.ts` 删 14 条整声明 + 42 个说明符；另清理 `src/db.ts` 4、`src/container-runner.ts` 2、`src/feishu.ts` 1、`src/ipc/watcher.ts` 1、`src/routes/config.ts` 1、`src/wechat.ts` 1、`src/routes/agents.ts` 1（`AuthUser`）；净 −131 行。保留 10 条未用局部函数/变量（非 import，属其它任务）。
 - 测试：新增 `tests/host-state-accessors.test.ts` 5 用例（四组读写器替换/原地语义 + `src/index.ts` 契约：无 `let`/`var` 声明、无直接元素访问/整体赋值、8 个读写器接线）；审查后补 `afterEach` 复位与 `globalMessageCursor` 原地写，并同步两条既有测试的 DI 注释；既有断言无删改。
-- 门禁（交付前）：`npm run verify` 6/6 全绿（379 文件 3171 通过 / 23 跳过，38.2s）；`node scripts/check-scope.mjs` 16 路径通过；`docs:check` 169 个 Markdown 通过。
-- 规模：16 个路径（生产 9、测试 3、文档与声明 4）；生产 +247/−306（净 −59），测试 +141/−3（净 +138）；低于 AGENTS.md 约 30 文件 / 1000 行的拆分阈值。
+- 门禁（交付前）：`npm run verify` 6/6 全绿（379 文件 3171 通过 / 23 跳过，38.2s）；`node scripts/check-scope.mjs` 16 路径通过；`docs:check` 169 个 Markdown 通过。合并树 `4a2a185` 复验：`npm run verify` 6/6 全绿（379 文件 3171 通过 / 23 跳过，39.3s）；`node scripts/check-scope.mjs` 17 路径通过。
+- 规模：17 个路径（生产 9、测试 3、文档与声明 5）；生产 +247/−306（净 −59），测试 +141/−3（净 +138）；低于 AGENTS.md 约 30 文件 / 1000 行的拆分阈值。
 - 审查：规格符合性通过（Critical 0 / Major 0 / Minor 3）、代码质量通过（Critical 0 / Major 0 / Minor 6）、修复复核通过（Critical 0 / Major 0 / 新增 2 条可延后 Minor）；处置见 `docs/审查记录.md` 同名小节。
 - 需用户追认：`src/routes/agents.ts` 的 `AuthUser` 未用 import 属 fresh `noUnusedLocals` 新增清理面；`docs/审查记录.md` 早期把零引用导出清理登记为"待 THESIS-28"（`agentProfilePromptsFromLegacy`、`AGENT_PROMPT_SECTION_MAX_LENGTH`），但本 issue 非目标只含未用 import 与状态迁移，未吸收，待用户决定是否另立任务。
 - 人工冒烟（用户）：重启服务后工作区列表、会话、IM 收发、定时任务各走一次。
