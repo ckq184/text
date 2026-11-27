@@ -4,6 +4,7 @@ import {
   evaluateChannelAdmission,
   matchesChannelAccountAuthorization,
   matchesChannelPairTarget,
+  matchesPairingAccount,
   parseChannelPairingCode,
   resolveAdmittedChannelRoute,
 } from '../src/channel-admission.js';
@@ -191,5 +192,33 @@ describe('channel admission', () => {
         expectedAccountId: 'bot-a',
       }),
     ).toBe(false);
+  });
+
+  test('pairing codes are bound to the account that generated them', () => {
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-a',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(true);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-b',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: undefined,
+        allowLegacyUnscoped: true,
+      }),
+    ).toBe(true);
   });
 });

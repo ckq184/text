@@ -329,6 +329,7 @@ import {
 import {
   matchesChannelAccountAuthorization,
   matchesChannelPairTarget,
+  matchesPairingAccount,
 } from './channel-admission.js';
 import {
   registerStreamingSession,
@@ -368,6 +369,7 @@ import {
   type TaskNotificationDeliveryAttempt,
 } from './task-notification.js';
 import { resolveImGroupDefaults } from './im-group-defaults.js';
+import { decideImChatTransfer } from './im-chat-transfer.js';
 import { canSendCrossGroupMessage as canSendCrossGroupMessagePure } from './cross-group-acl.js';
 import {
   canIpcActorAccessGroup,
@@ -11598,7 +11600,6 @@ function buildOnNewChat(
   getOwnerOpenId?: () => string | undefined,
 ): (chatJid: string, chatName: string) => void {
   return (chatJid, chatName) => {
-    const activeAccount = getActiveAccount();
     const existing = registeredGroups[chatJid];
     if (existing) {
       // IM channel may now have the real group name.
@@ -11630,49 +11631,59 @@ function buildOnNewChat(
 
       // Backfill missing created_by without changing folder binding.
       // Legacy IM groups may have NULL created_by after migration.
-      if (!existing.created_by && activeAccount) {
-        existing.created_by = activeAccount.id;
-        if (isAdminHostOnlyPolicyActive()) {
-          existing.executionMode = 'host';
+      if (!existing.created_by) {
+        const activeAccount = getActiveAccount();
+        if (activeAccount) {
+          existing.created_by = activeAccount.id;
+          if (isAdminHostOnlyPolicyActive()) {
+            existing.executionMode = 'host';
+          }
+          setRegisteredGroup(chatJid, existing);
+          registeredGroups[chatJid] = existing;
+          logger.info(
+            { chatJid, chatName, folder: existing.folder },
+            'Backfilled created_by for IM chat (preserved existing folder)',
+          );
+          return;
         }
-        setRegisteredGroup(chatJid, existing);
-        registeredGroups[chatJid] = existing;
-        logger.info(
-          { chatJid, chatName, folder: existing.folder },
-          'Backfilled created_by for IM chat (preserved existing folder)',
-        );
-        return;
       }
 
-      if (!existing.is_home && activeAccount) {
-        const channelType = getChannelType(chatJid);
-        const previousAccountId = existing.channel_account_id;
-        // A row without an account id predates account scoping; keep its
-        // folder while any connector of the same type is live (the legacy
-        // single connector owns those chats).
-        const previousAccountStillConnected = previousAccountId
-          ? channelType
-            ? imManager.isChannelAccountConnected(
-                channelType,
-                previousAccountId,
-              )
-            : false
-          : channelType
-            ? imManager.getConnectedChannelTypes().includes(channelType)
-            : false;
+      const channelType = getChannelType(chatJid);
+      const previousAccountId = existing.channel_account_id;
+      // A row without an account id predates account scoping; keep its folder
+      // while any connector of the same type is live (the legacy single
+      // connector owns those chats).
+      const previousAccountStillConnected = previousAccountId
+        ? channelType
+          ? imManager.isChannelAccountConnected(channelType, previousAccountId)
+          : false
+        : channelType
+          ? imManager.getConnectedChannelTypes().includes(channelType)
+          : false;
+      const decision = decideImChatTransfer({
+        isHome: existing.is_home === true,
+        hasExplicitBinding: !!(
+          existing.target_agent_id || existing.target_main_jid
+        ),
+        previousAccountId,
+        currentAccountId: accountId,
+        previousAccountStillConnected,
+      });
 
-        if (previousAccountStillConnected) {
-          logger.debug(
-            {
-              chatJid,
-              chatName,
-              channelType,
-              previousAccountId,
-              existingFolder: existing.folder,
-            },
-            'Skipped IM chat re-route (previous channel account still connected)',
-          );
-        } else if (previousAccountId !== accountId) {
+      if (decision === 'skip-connected') {
+        logger.debug(
+          {
+            chatJid,
+            chatName,
+            channelType,
+            previousAccountId,
+            existingFolder: existing.folder,
+          },
+          'Skipped IM chat re-route (previous channel account still connected)',
+        );
+      } else if (decision === 'transfer') {
+        const activeAccount = getActiveAccount();
+        if (activeAccount) {
           const previousFolder = existing.folder;
           Object.assign(existing, releaseOwner(existing), {
             folder: homeFolder,
@@ -11703,6 +11714,7 @@ function buildOnNewChat(
       return;
     }
     const ownerOpenId = getOwnerOpenId?.();
+    const activeAccount = getActiveAccount();
     const groupDefaults = resolveImGroupDefaults({
       ownerDefaultRequireMention: activeAccount?.default_require_mention,
     });
@@ -11890,8 +11902,15 @@ function buildOnPairAttempt(
   return async (jid, chatName, code) => {
     const result = verifyPairingCode(code);
     if (!result) return false;
-    if (result.accountId !== accountId) return false;
-    if (!accountId && !allowLegacyUnscopedCode) return false;
+    if (
+      !matchesPairingAccount({
+        codeAccountId: result.accountId,
+        currentAccountId: accountId,
+        allowLegacyUnscoped: allowLegacyUnscopedCode,
+      })
+    ) {
+      return false;
+    }
     const parsed = parseChannelAddress(jid);
     const existingGroup = registeredGroups[jid] ?? getRegisteredGroup(jid);
     if (

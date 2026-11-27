@@ -11,6 +11,8 @@
     "docs/ACL-MATRIX.md",
     "CLAUDE.md",
     "src/im-manager.ts",
+    "src/im-channel.ts",
+    "src/im-chat-transfer.ts",
     "src/web.ts",
     "src/web-context.ts",
     "src/group-broadcast-acl.ts",

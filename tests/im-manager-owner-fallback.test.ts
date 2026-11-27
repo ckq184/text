@@ -26,7 +26,7 @@ afterAll(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-describe('IM sibling routing tenant boundary', () => {
+describe('IM channel-account routing boundary', () => {
   test('live connectors reject inbound and outbound traffic while the account is disabled', async () => {
     const now = new Date().toISOString();
     db.createUser({

@@ -95,7 +95,7 @@ afterAll(() => {
 });
 
 describe('send_file task broadcast', () => {
-  test('fans out through the source row created_by and reports success', async () => {
+  test('fans out to the source folder when created_by is present', async () => {
     const { input, results, broadcastToOwnerIMChannels, settle } =
       buildInput('account-1');
     await processIpcSendFile(input as never);

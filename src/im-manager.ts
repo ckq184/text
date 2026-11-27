@@ -225,9 +225,13 @@ export class IMConnectionManager {
   private scopeConnectOpts(
     opts: IMChannelConnectOpts,
     accountId?: string | null,
+    scopeJids = true,
   ): IMChannelConnectOpts {
+    // The account-enabled gate and JID scoping are independent: a legacy
+    // default account keeps unscoped JIDs but must still stop processing once
+    // the account row is disabled.
     const scope = (jid: string) =>
-      accountId ? scopeChannelJid(jid, accountId) : jid;
+      accountId && scopeJids ? scopeChannelJid(jid, accountId) : jid;
     const inboundAllowed = (): boolean => {
       if (this.inboundPaused) return false;
       // Most lifecycle unit tests intentionally use the manager without a DB.
@@ -509,7 +513,7 @@ export class IMConnectionManager {
       let connected: boolean;
       try {
         connected = await channel.connect(
-          this.scopeConnectOpts(opts, scopeIncomingJids ? accountId : null),
+          this.scopeConnectOpts(opts, accountId, scopeIncomingJids),
         );
       } catch (error) {
         if (await cleanupRejectedChannel()) {

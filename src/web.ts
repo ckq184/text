@@ -1555,11 +1555,6 @@ function normalizeHomeJid(chatJid: string): string {
   return chatJid;
 }
 
-function stripRuntimeJidSuffix(chatJid: string): string {
-  const markerIndex = chatJid.indexOf('#agent:');
-  return markerIndex >= 0 ? chatJid.slice(0, markerIndex) : chatJid;
-}
-
 /** Normalize the workspace part of a virtual conversation JID without losing
  * its #agent suffix. */
 function normalizeRuntimeJid(chatJid: string): string {
@@ -2193,7 +2188,6 @@ export function broadcastRunnerState(
   chatJid: string,
   state: 'idle' | 'running',
 ): void {
-  const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
   const msg: WsMessageOut = {
     type: 'runner_state',
@@ -2234,7 +2228,6 @@ export function broadcastRunStarted(
   runId: string,
   startedAt: number,
 ): void {
-  const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
   activeLogicalRuns.set(jid, { runId, startedAt });
   streamRunFence.start(jid, runId);
@@ -2255,7 +2248,6 @@ export function broadcastRunFinished(
   reason: RunFinishReason,
   finishedAt: number,
 ): void {
-  const baseJid = stripRuntimeJidSuffix(chatJid);
   const jid = normalizeRuntimeJid(chatJid);
   const current = activeLogicalRuns.get(jid);
 

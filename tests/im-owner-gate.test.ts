@@ -135,9 +135,7 @@ describe('credential-transfer owner boundary', () => {
       new URL('../src/index.ts', import.meta.url),
       'utf8',
     );
-    const start = source.indexOf(
-      '} else if (previousAccountId !== accountId) {',
-    );
+    const start = source.indexOf("} else if (decision === 'transfer') {");
     const end = source.indexOf(
       "'Re-routed IM chat to the new channel account (credentials transferred)'",
       start,

@@ -64,7 +64,6 @@ import {
   TaskRunTrigger,
   TaskRunLog,
   User,
-  UserPublic,
   UserStatus,
   UserRole,
   UserSession,
@@ -8624,23 +8623,6 @@ function mapUserRow(row: Record<string, unknown>): User {
     last_login_at:
       typeof row.last_login_at === 'string' ? row.last_login_at : null,
     deleted_at: typeof row.deleted_at === 'string' ? row.deleted_at : null,
-  };
-}
-
-function toUserPublic(user: User, lastActiveAt: string | null): UserPublic {
-  return {
-    id: user.id,
-    username: user.username,
-    display_name: user.display_name,
-    role: user.role,
-    status: user.status,
-    avatar_emoji: user.avatar_emoji,
-    avatar_color: user.avatar_color,
-    avatar_url: user.avatar_url,
-    default_require_mention: user.default_require_mention,
-    created_at: user.created_at,
-    last_login_at: user.last_login_at,
-    last_active_at: lastActiveAt,
   };
 }
 

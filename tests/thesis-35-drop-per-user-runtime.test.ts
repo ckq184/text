@@ -63,6 +63,8 @@ const web = await import('../src/web.js');
 const pairing = await import('../src/channel-pairing.js');
 const capabilityLock = await import('../src/capability-lock.js');
 const { IMConnectionManager } = await import('../src/im-manager.js');
+const { decideImChatTransfer } = await import('../src/im-chat-transfer.js');
+const { matchesPairingAccount } = await import('../src/channel-admission.js');
 
 afterEach(() => {
   harness.clients.clear();
@@ -96,13 +98,18 @@ describe('THESIS-35 source contract: per-user runtime symbols are gone', () => {
     expect(fs.existsSync(path.join(root, 'src/group-broadcast-acl.ts'))).toBe(
       false,
     );
+    const forbidden = [
+      'group-broadcast-acl',
+      'getGroupAllowedUserIds',
+      'allowedUserIds',
+      'getConnectedUserIds',
+      'syncUserImGroups',
+      'listUsers',
+      'getFeishuChatInfo',
+    ];
     const offenders = sourceFiles('src').filter((file) => {
       const source = read(file);
-      return (
-        source.includes('group-broadcast-acl') ||
-        source.includes('getGroupAllowedUserIds') ||
-        source.includes('allowedUserIds')
-      );
+      return forbidden.some((symbol) => source.includes(symbol));
     });
     expect(offenders).toEqual([]);
   });
@@ -320,6 +327,100 @@ describe('THESIS-35 channel accounts', () => {
       accountId: 'bot-a',
     });
     expect(pairing.verifyPairingCode(first.code)).toBeNull();
+  });
+
+  test('a pairing code can only be consumed by its own channel account', () => {
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-a',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe(true);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-a',
+        currentAccountId: 'bot-b',
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: 'bot-a',
+        currentAccountId: undefined,
+      }),
+    ).toBe(false);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: undefined,
+        allowLegacyUnscoped: true,
+      }),
+    ).toBe(true);
+    expect(
+      matchesPairingAccount({
+        codeAccountId: undefined,
+        currentAccountId: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  test('IM chat transfer decision matrix', () => {
+    const base = {
+      isHome: false,
+      hasExplicitBinding: false,
+      previousAccountStillConnected: false,
+    };
+    expect(
+      decideImChatTransfer({
+        ...base,
+        previousAccountId: 'bot-a',
+        currentAccountId: 'bot-b',
+      }),
+    ).toBe('transfer');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        previousAccountId: 'bot-a',
+        currentAccountId: 'bot-a',
+      }),
+    ).toBe('keep');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        previousAccountId: 'bot-a',
+        currentAccountId: 'bot-b',
+        previousAccountStillConnected: true,
+      }),
+    ).toBe('skip-connected');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        isHome: true,
+        previousAccountId: 'bot-a',
+        currentAccountId: 'bot-b',
+      }),
+    ).toBe('keep');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        hasExplicitBinding: true,
+        previousAccountId: 'bot-a',
+        currentAccountId: 'bot-b',
+      }),
+    ).toBe('keep');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        previousAccountId: undefined,
+        currentAccountId: 'bot-b',
+      }),
+    ).toBe('transfer');
+    expect(
+      decideImChatTransfer({
+        ...base,
+        previousAccountId: undefined,
+        currentAccountId: undefined,
+      }),
+    ).toBe('keep');
   });
 
   test('capability lock exposes a single account-level key', async () => {

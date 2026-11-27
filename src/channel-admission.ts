@@ -75,6 +75,25 @@ export function matchesChannelPairTarget(input: {
 }
 
 /**
+ * A pairing code is bound to the channel account that generated it. Legacy
+ * unscoped codes (no account id) are only accepted when the connector is the
+ * projected legacy default and explicitly allows them.
+ */
+export function matchesPairingAccount(input: {
+  codeAccountId?: string | null;
+  currentAccountId?: string | null;
+  allowLegacyUnscoped?: boolean;
+}): boolean {
+  if ((input.codeAccountId ?? null) !== (input.currentAccountId ?? null)) {
+    return false;
+  }
+  if (!input.currentAccountId && input.allowLegacyUnscoped !== true) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Why an inbound route was rejected. The distinction decides retry policy:
  * - `binding_unresolved`: the resolver judged there is no legitimate route
  *   (stale/missing binding). A configuration verdict; waiting never heals it,

@@ -84,7 +84,6 @@ function isNativeManagedSession(
 }
 
 async function restoreBindingDefault(
-  user: Pick<AuthUser, 'id'>,
   imJid: string,
   imGroup: RegisteredGroup,
 ): Promise<
@@ -511,7 +510,6 @@ router.post('/:jid/im-groups/sync', authMiddleware, async (c) => {
 // GET /api/groups/:jid/im-groups — list locally known IM chats for this user
 router.get('/:jid/im-groups', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
 
   const group = getRegisteredGroup(jid);
   if (!group) {
@@ -981,7 +979,7 @@ router.delete(
       if (imGroup.target_agent_id !== sessionId) {
         return c.json({ error: 'IM group is not bound to this session' }, 400);
       }
-      const restored = await restoreBindingDefault(user, imJid, imGroup);
+      const restored = await restoreBindingDefault(imJid, imGroup);
       if (restored.status !== 'resolved') {
         return c.json({ error: restoreDefaultError(restored) }, 409);
       }
@@ -1003,7 +1001,7 @@ router.delete(
     if (!matchesWorkspaceMount(imGroup, targetMainJid, legacyMainJid)) {
       return c.json({ error: 'IM group is not bound to this workspace' }, 400);
     }
-    const restored = await restoreBindingDefault(user, imJid, imGroup);
+    const restored = await restoreBindingDefault(imJid, imGroup);
     if (restored.status !== 'resolved') {
       return c.json({ error: restoreDefaultError(restored) }, 409);
     }
@@ -1206,7 +1204,7 @@ router.delete('/:jid/im-binding/:imJid', authMiddleware, async (c) => {
     return c.json({ error: 'IM group is not bound to this workspace' }, 400);
   }
 
-  const restored = await restoreBindingDefault(user, imJid, imGroup);
+  const restored = await restoreBindingDefault(imJid, imGroup);
   if (restored.status !== 'resolved') {
     return c.json({ error: restoreDefaultError(restored) }, 409);
   }
