@@ -3,7 +3,7 @@
 > 来源：[THESIS-35](issues4/THESIS-35-drop-per-user-runtime.md)、[personal-slim 方案 §8.2](issues4/task-personal-slim-plan.md) 与台账 P2。
 > 依赖：THESIS-19、20、22、34 已完成并合入 main（`85d3663`）。
 > 基线：`85d3663`（main，开工前 HEAD，回滚点）。基线实测：`npm run verify` 6/6 全绿（376 文件，3114 通过 / 23 跳过，44.6s）。
-> 版本：v1.0（2026-11-27）。设计决定、验收条件在实现期间不降级；发现缺陷按 AGENTS.md §3.4 停下报告。
+> 版本：v1.1（2026-11-27）。v1.1 为交付时补记：更正 §6 文件清单、填写 §9 执行偏差与审查处置；设计决定与验收条件未改。
 
 ## 1. 目标与完成条件
 
@@ -181,7 +181,7 @@ private connectionCredentialClaims = new Map<string, string>(); // channelKey �
 
 生产：
 
-- `src/im-manager.ts`、`src/web.ts`、`src/web-context.ts`、`src/group-broadcast-acl.ts`（删除）、`src/index.ts`、`src/db.ts`、`src/capability-lock.ts`、`src/channel-pairing.ts`、`src/channel-admission.ts`、`src/channel-mount-service.ts`、`src/task-routing.ts`、`src/types.ts`、`src/agent-builder.ts`、`src/routes/{agent-profiles,mcp-servers,skills,channel-accounts,agents,tasks}.ts`、`src/ipc/{message-delivery,image-delivery,file-delivery,watcher}.ts`。
+- `src/im-manager.ts`、`src/web.ts`、`src/web-context.ts`、`src/group-broadcast-acl.ts`（删除）、`src/index.ts`、`src/db.ts`、`src/capability-lock.ts`、`src/channel-pairing.ts`、`src/channel-admission.ts`、`src/channel-mount-service.ts`、`src/task-routing.ts`、`src/types.ts`、`src/agent-builder.ts`、`src/im-chat-transfer.ts`（新增）、`src/im-channel.ts`（删除孤儿 `extractChatId`）、`src/routes/{agent-profiles,mcp-servers,skills,channel-accounts,agents,tasks,config}.ts`、`src/ipc/{message-delivery,image-delivery,file-delivery,watcher}.ts`。
 - `web/src/hooks/useDisplayMode.ts`、`web/src/utils/task-run-idempotency.ts`、`web/src/stores/tasks.ts`。
 
 文档：
@@ -208,4 +208,41 @@ private connectionCredentialClaims = new Map<string, string>(); // channelKey �
 
 ## 9. 执行偏差
 
-（实现与审查结束后填写）
+### 9.1 规模与拆分（待用户追认）
+
+- 实际 `85d3663..ed3d70c`：58 文件、+1309 / −1499（含文档）。生产 29 文件 +471 / −1029（净减 558）；测试 23 文件 +590 / −436（净增 154）；文档 5 文件 +217 / −6。
+- 超出 plan §6 自设的“约 30 文件 / 1000 行”阈值，未在实现中途停下拆分。原因是：issue 预估 44 处 `connectChannel` 等机械调用点与约 3.3k 行既有测试改写，plan §2 已列明但仍低估；代码本身是一个不可分割的签名迁移（拆成子任务会产生中间不可编译状态）。已按 AGENTS.md §3.4 记录证据并交用户追认；未扩功能、未引入依赖。
+- 生产净减 558 行，落在 issue 预估 −450 附近；测试净增 154 行（issue 估 −500，因保留全部行为用例并新增契约/决策矩阵）。
+
+### 9.2 范围声明变更（待用户追认）
+
+- 实现期 `.gatescope.json` 增列 `src/routes/config.ts`：`fetchLiveChatInfo` 去 `userId` 后的 3 处机械调用点。
+- 审查处置期增列 `src/im-channel.ts`（删除因本包改动而零调用的 `extractChatId`）与 `src/im-chat-transfer.ts`（把凭据转移判定抽成可测纯函数，审查 Major M2）。
+- `check-scope` 最终 58 路径全部在声明内。
+
+### 9.3 设计细节偏差
+
+- `buildOnNewChat` 在“前一账号已断开且与当前账号不同”之外，额外保留“前一账号与当前账号相同则不改绑 folder”的判断（`src/im-chat-transfer.ts` 的 `keep`）。这是为避免同一账号重连时自迁移，并保留旧“同一 owner 不改绑”的语义；plan D6 未逐字写出。
+- 配对码收紧：账号连接只接受同账号生成的码，旧“`is_legacy_default` 连接可消费无账号旧码”的兼容路径不再存在。生产唯一生成点 `generatePairingCode(account.id)` 恒带账号 id，故无实际影响；`allowLegacyUnscoped` 仍用于 JID 作用域与 `matchesChannelPairTarget`。
+- 群名更新提前到显式绑定判断之前：带 `target_agent_id`/`target_main_jid` 的群现在也会刷新名称（旧代码对非同 owner 行不改名）。单账号下名称为同一来源，风险可忽略。
+- `buildOnNewChat` 的 `getActiveAccount()` 延迟到 backfill / transfer / 新建群分支，避免每条入站消息多一次 `users` 查询（审查 Minor）。
+- 入站账号 enabled 闸门与 JID 作用域解耦：`scopeIncomingJids=false` 的 legacy default 账号在账号禁用后也拒绝入站（审查 Minor，基线同样漏检）。
+- 删除测试：`tests/im-manager-owner-fallback.test.ts` 原“never borrows a same-folder connector owned by another user”整条删除——用户→渠道两级映射不存在后该场景不可表达，等价属性由同文件“不同 Bot 绑定同一工作区不可回退”覆盖。`tests/group-broadcast-acl.test.ts` 整文件随实现删除（plan §2 已声明）。
+
+### 9.4 Red 证据
+
+- 新增契约测试首版（14 条）在基线 `85d3663` 上运行：`Test Files 1 failed (1)`，`Tests 13 failed | 1 passed (14)`；失败覆盖 7 组源码扫描、3 组 WS 广播、两账号 JID 作用域、配对码账号绑定。唯一通过项是能力锁串行行为（基线用 `undefined` 键也能串行，但常量导出断言失败）。
+- 随后补的 `matchesPairingAccount` / `decideImChatTransfer` 矩阵在基线上因符号不存在而必失败。
+
+### 9.5 审查处置
+
+- 规格审查：有条件通过（Critical 0 / Major 2 / Minor 10）。Major 1（diff 阈值）记入 §9.1 待追认；Major 2（交付记录/Red 证据/偏差为空）随本节与 issue 交付记录补齐。Minor 已修：死变量、`toUserPublic`、契约扫描范围、配对跨账号行为用例；其余（snapshot 行为用例、转移分支 `channel_account_id`、legacy 分支、群名更新、config 增列、删除测试）已记入 §9.3/§9.6 或交付记录。
+- 质量审查：有条件通过（Critical 0 / Major 2 / Minor 10）。Major 1（配对码跨账号无行为用例）与 Major 2（凭据转移判定只做文本切片）已抽纯函数并补矩阵；Minor 已修：`stripRuntimeJidSuffix`/`baseJid`、`routes/agents` 失效 `user` 参数、`toUserPublic`/`UserPublic`、`extractChatId`、`getActiveAccount` 延迟、入站闸门解耦、测试名与 describe。未修：transfer 分支不更新 `channel_account_id`（基线既有，影响仅 legacy 无账号行，登记为剩余风险）；snapshot 断连重连行为用例（plan §5 未要求，登记为残余测试缺口）。
+- 复核：最终 `npm run verify` 6/6（376 文件，3126 通过 / 23 跳过，31.1s）；`node scripts/check-scope.mjs` 58 路径通过。
+
+### 9.6 剩余风险与未覆盖
+
+- 转移分支未写 `channel_account_id`：重指向后的 legacy 行回发仍按旧账号做 enabled 闸门；旧账号禁用时可能发不出去。基线同样存在，留在后续渠道账号收口包处理。
+- 未新增 `active_run_snapshot` / `stream_snapshot` 的断连重连行为用例；仅由代码审查确认初始快照只在已认证连接上发送。
+- 未实机验证真实 IM 收发、渠道停用/启用重连、重启自动连接。
+- 遗留多账号库中其他 active 账号可访问第一个账号的运行时数据（Web 广播不再按用户过滤），方案 v1.1 已接受。
