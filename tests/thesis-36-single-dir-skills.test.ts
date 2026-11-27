@@ -67,13 +67,15 @@ function writeSkill(id: string, body = '---\nname: Review\n---\n'): void {
   fs.writeFileSync(path.join(dir, 'SKILL.md'), body);
 }
 
-function skillArchive(): File {
+function skillArchive(id = 'review'): File {
   const zip = new AdmZip();
   zip.addFile(
-    'review/SKILL.md',
+    `${id}/SKILL.md`,
     Buffer.from('---\nname: Review\ndescription: Review code\n---\n'),
   );
-  return new File([zip.toBuffer()], 'review.zip', { type: 'application/zip' });
+  return new File([zip.toBuffer()], `${id}.zip`, {
+    type: 'application/zip',
+  });
 }
 
 beforeAll(() => {
@@ -201,6 +203,27 @@ describe('THESIS-36 managed Skills single directory', () => {
     });
     expect(response.status).toBe(404);
     expect(fs.existsSync(path.join(legacy, 'nested', 'SKILL.md'))).toBe(true);
+  });
+
+  test('import with replace refuses a legacy non-Skill directory', async () => {
+    const legacyFile = path.join(
+      dataDir,
+      'skills',
+      'legacy-account',
+      'keep.txt',
+    );
+    fs.mkdirSync(path.dirname(legacyFile), { recursive: true });
+    fs.writeFileSync(legacyFile, 'keep');
+
+    const form = new FormData();
+    form.append('archive', skillArchive('legacy-account'));
+    form.append('replace', 'true');
+    const response = await routes.request('/import/archive', {
+      method: 'POST',
+      body: form,
+    });
+    expect(response.status).toBe(409);
+    expect(fs.readFileSync(legacyFile, 'utf8')).toBe('keep');
   });
 
   test('hidden transaction dirs are neither listed nor mounted as Skills', async () => {
@@ -386,5 +409,33 @@ describe('THESIS-36 managed Skills single directory', () => {
     expect(
       fs.existsSync(path.join(dataDir, 'skills', 'installed-pkg', 'SKILL.md')),
     ).toBe(true);
+  });
+
+  test('ownerless workspace still mounts the fixed feishu-cli state', () => {
+    const mounts = buildVolumeMounts(
+      {
+        name: 'ownerless',
+        folder: 'ownerless',
+        added_at: '2026-11-27T00:00:00.000Z',
+      } as any,
+      false,
+    );
+    expect(
+      mounts.find((mount) => mount.containerPath === '/home/node/.feishu-cli')
+        ?.hostPath,
+    ).toBe(path.join(dataDir, 'config', 'user-cli', 'feishu-cli'));
+  });
+
+  test('capability lock consumers share the account key', () => {
+    for (const file of [
+      'src/routes/skills.ts',
+      'src/routes/agent-profiles.ts',
+      'src/routes/mcp-servers.ts',
+      'src/agent-builder.ts',
+    ]) {
+      const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
+      expect(source).toContain('ACCOUNT_CAPABILITY_LOCK_KEY');
+      expect(source).not.toContain('userCapabilityLockKey');
+    }
   });
 });

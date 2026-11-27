@@ -163,15 +163,30 @@ export async function processIpcUninstallSkill(
       return;
     }
 
-    const result = await deleteSkillForUser(skillId);
-    const tmpPath = `${resultFilePath}.tmp`;
-    fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-    fs.writeFileSync(tmpPath, JSON.stringify(result));
-    fs.renameSync(tmpPath, resultFilePath);
-    logger.info(
-      { sourceGroup, skillId, success: result.success },
-      'Skill uninstall via IPC completed',
-    );
+    try {
+      const result = await deleteSkillForUser(skillId);
+      const tmpPath = `${resultFilePath}.tmp`;
+      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
+      fs.writeFileSync(tmpPath, JSON.stringify(result));
+      fs.renameSync(tmpPath, resultFilePath);
+      logger.info(
+        { sourceGroup, skillId, success: result.success },
+        'Skill uninstall via IPC completed',
+      );
+    } catch (err) {
+      const errorResult = JSON.stringify({
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      const tmpPath = `${resultFilePath}.tmp`;
+      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
+      fs.writeFileSync(tmpPath, errorResult);
+      fs.renameSync(tmpPath, resultFilePath);
+      logger.error(
+        { sourceGroup, skillId, err },
+        'Skill uninstall via IPC failed',
+      );
+    }
   } else {
     logger.warn(
       { data },

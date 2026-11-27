@@ -2,9 +2,9 @@
 
 > 来源：[THESIS-36](issues4/THESIS-36-single-dir-skills.md)、[personal-slim 方案 P2、P8、§8.3](issues4/task-personal-slim-plan.md)。
 > 依赖：THESIS-19、20 已完成并合入 main。
-> 基线：`234ad7f`（main tip，开工前 HEAD，回滚点）。基线实测：`npm run verify` 结果见 §1 末尾。
+> 基线：原开工 HEAD `234ad7f`；THESIS-35 合入 main 后，本分支按"后合入方先 rebase"变基到 `340520b`，最终评审/门禁与回滚点均以 `340520b` 为准。基线实测：`234ad7f` 上 `npm run verify` 6/6 全绿（377 文件，3138 通过 / 23 跳过，45.2s）；变基后最终门禁结果见交付记录。
 > 分支 / 工作树：`claude/thesis-36-single-dir-skills` / `.claude/worktrees/thesis-36`。
-> 版本：v1.1（2026-11-27）。v1.1 在实现中对 D2 做必要更正：账户锁键必须在 `agent-profiles`/`mcp-servers`/`agent-builder` 同步使用，否则 Skills 变更与 Agent 策略写入不再互斥；该改动与已完成 THESIS-35 的同名改动一致。
+> 版本：v1.2（2026-11-27）。v1.1 在实现中对 D2 做必要更正：账户锁键必须在 `agent-profiles`/`mcp-servers`/`agent-builder` 同步使用，否则 Skills 变更与 Agent 策略写入不再互斥；v1.2 记录 THESIS-35 合入后变基、上述三处与 `capability-lock.ts` 改由 THESIS-35 提供，本包不再重复修改。
 
 ## 1. 目标与完成条件
 
@@ -89,23 +89,22 @@ function getSkillsManifestPath(): string {
 
 ## 4. 改动范围
 
-| 文件                              | 改动                                                                                                       |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `src/routes/skills.ts`            | 路径与 manifest 去 userId；锁收敛；所有路由删除 `authUser`；导出函数签名去 userId；删除/重装备份目录隐藏化 |
-| `src/capability-lock.ts`          | 新增 `ACCOUNT_CAPABILITY_LOCK_KEY`                                                                         |
-| `src/skill-utils.ts`              | 扫描跳过 `.` 开头的事务/备份目录，避免被当成 Skill                                                         |
-| `src/ipc/skill-registry-ops.ts`   | 删除 owner 查找与 userId 透传                                                                              |
-| `src/agent-profile-policy.ts`     | Skills 校验根改固定目录（MCP 部分不动）                                                                    |
-| `src/agent-builder.ts`            | 能力目录 Skills 根改固定目录；能力锁改账户键                                                               |
-| `src/agent-capability-preview.ts` | managed Skill 层根改固定目录（MCP 部分不动）                                                               |
-| `src/claude-context-resolver.ts`  | `userSkillsDir` 改固定目录并去掉 ownerId 门槛                                                              |
-| `src/container-runner.ts`         | 自定义策略源改固定目录；派生缓存去 owner 段；feishu-cli 固定目录                                           |
-| `src/routes/agent-profiles.ts`    | 能力锁改账户键（保持与 Skills 变更互斥）                                                                   |
-| `src/routes/mcp-servers.ts`       | 能力锁改账户键（保持与 Skills 变更互斥）                                                                   |
-| `CLAUDE.md`                       | §7 `skills/{userId}/` → `skills/`；补 `config/user-cli/` 说明                                              |
-| `docs/ACL-MATRIX.md`              | `/api/skills/*` 的存储口径改为固定托管目录                                                                 |
-| `tests/**`                        | 上列路径夹具改为固定目录；新增 THESIS-36 契约测试                                                          |
-| `docs/**`                         | 本 plan、issue 状态与交付记录、README 索引、审查记录                                                       |
+| 文件                              | 改动                                                                                                                             |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/skills.ts`            | 路径与 manifest 去 userId；锁收敛；所有路由删除 `authUser`；导出函数签名去 userId；删除/重装备份目录隐藏化；单条删除要求根级定义 |
+| `src/capability-lock.ts`          | `ACCOUNT_CAPABILITY_LOCK_KEY` 由已合入的 THESIS-35 提供，本包变基后不再新增                                                      |
+| `src/skill-utils.ts`              | 扫描跳过 `.` 开头的事务/备份目录，避免被当成 Skill                                                                               |
+| `src/skill-import-service.ts`     | `replace` 只覆盖真实 Skill 目录，旧账号目录/任意目录不被导入替换                                                                 |
+| `src/ipc/skill-registry-ops.ts`   | 删除 owner 查找与 userId 透传；uninstall 补失败结果文件                                                                          |
+| `src/agent-profile-policy.ts`     | Skills 校验根改固定目录（MCP 部分不动）                                                                                          |
+| `src/agent-builder.ts`            | 能力目录 Skills 根改固定目录                                                                                                     |
+| `src/agent-capability-preview.ts` | managed Skill 层根改固定目录（MCP 部分不动）                                                                                     |
+| `src/claude-context-resolver.ts`  | `userSkillsDir` 改固定目录并去掉 ownerId 门槛                                                                                    |
+| `src/container-runner.ts`         | 自定义策略源改固定目录；派生缓存去 owner 段；feishu-cli 固定目录                                                                 |
+| `CLAUDE.md`                       | §7 `skills/{userId}/` → `skills/`；补 `config/user-cli/` 说明                                                                    |
+| `docs/ACL-MATRIX.md`              | `/api/skills/*` 的存储口径改为固定托管目录                                                                                       |
+| `tests/**`                        | 上列路径夹具改为固定目录；新增 THESIS-36 契约测试                                                                                |
+| `docs/**`                         | 本 plan、issue 状态与交付记录、README 索引、审查记录                                                                             |
 
 ## 5. 非目标
 
@@ -152,7 +151,8 @@ function getSkillsManifestPath(): string {
 - **测试补强**：新增详情、`POST /install`、单条删除旧目录、隐藏 ghost、IPC install 无 owner 用例；`tests/thesis-36-single-dir-skills.test.ts` 共 9 条。
 - **行数口径**：生产 `src/` 净 −72（`+166 / −238`，10 文件），低于 issue 估算 −150~200。原因是 issue 计数基于 `607d1b6`，而基线 `234ad7f` 上 `src/routes/skills.ts` 的 `userId` 已只剩 50 处（THESIS-26 等已收掉一部分）；本包按实际需要删除，未为凑数扩大范围。
 - **IPC 行为变化**：`install_skill`/`uninstall_skill` 不再要求来源工作区有 `created_by`，也不再写 "No user associated with this group" 失败结果；新增无 owner 用例。
-- **审查处置**：见 `docs/审查记录.md` 末尾 THESIS-36 一节与后续修复提交。
+- **变基（v1.2）**：THESIS-35 合入 main（`340520b`）后，本分支 rebase 到该提交并解决 4 处冲突：`.gatescope.json`（取本任务声明、base 改 `340520b`）、`docs/issues4/README.md`（保留 35 已完成 + 36 进行中）、`src/routes/skills.ts`（取本包去 userId 的实现）、`agent-builder`/`agent-profiles`/`mcp-servers`（锁键改动已由 35 提供，取主线版本）。`capability-lock.ts` 的账户键与上述三处锁消费方因此不再出现在本包 diff。
+- **审查处置**：规格审查 Critical 0 / Major 1 / Minor 4（Major 为审查期间工作树未提交，已固化为 `8335eb7`；Minor 的单条删除守卫、install 用例、重装备份、CLAUDE 目录层级均已修）；质量审查 Critical 0 / Major 0 / Minor 3（幽灵备份目录、IPC install 用例、`userCapabilityLockKey` 暂留均已处置或登记）。详见 `docs/审查记录.md` 末尾 THESIS-36 一节。
 
 ## 10. 审查
 

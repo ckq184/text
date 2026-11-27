@@ -13,6 +13,7 @@
     "src/capability-lock.ts",
     "src/skill-utils.ts",
     "src/ipc/skill-registry-ops.ts",
+    "src/skill-import-service.ts",
     "src/agent-profile-policy.ts",
     "src/agent-builder.ts",
     "src/agent-capability-preview.ts",
