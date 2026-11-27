@@ -6,6 +6,52 @@ import {
   ActiveChannelTurnRegistry,
   channelTurnScope,
 } from './channel-turn-registry.js';
+import type { MessageCursor, RegisteredGroup } from './types.js';
+
+// THESIS-28：index.ts 的四个模块级可变状态外迁。读写器只是薄封装：
+// getter 返回当前对象引用（原代码里"原地修改"的写法继续原地改同一个对象），
+// setter 整体替换引用（原代码里"整体重新赋值"的写法保持替换语义）；
+// 不复制对象、不发事件。THESIS-29 至 31 搬出的模块经这里读写这些状态。
+let registeredGroups: Record<string, RegisteredGroup> = {};
+let sessions: Record<string, string> = {};
+let lastAgentTimestamp: Record<string, MessageCursor> = {};
+let globalMessageCursor: MessageCursor = { timestamp: '', id: '' };
+
+export function getRegisteredGroups(): Record<string, RegisteredGroup> {
+  return registeredGroups;
+}
+
+export function setRegisteredGroups(
+  next: Record<string, RegisteredGroup>,
+): void {
+  registeredGroups = next;
+}
+
+export function getSessions(): Record<string, string> {
+  return sessions;
+}
+
+export function setSessions(next: Record<string, string>): void {
+  sessions = next;
+}
+
+export function getLastAgentTimestamp(): Record<string, MessageCursor> {
+  return lastAgentTimestamp;
+}
+
+export function setLastAgentTimestamp(
+  next: Record<string, MessageCursor>,
+): void {
+  lastAgentTimestamp = next;
+}
+
+export function getGlobalMessageCursor(): MessageCursor {
+  return globalMessageCursor;
+}
+
+export function setGlobalMessageCursor(next: MessageCursor): void {
+  globalMessageCursor = next;
+}
 
 // ISSUE-12 波 4 单元 4.1：host 侧 turn 级注册表自 src/index.ts 原文外迁
 // （原 index.ts 1068-1116）。先决单元：后续 src/ipc/* 各模块要读写这些

@@ -330,6 +330,14 @@ import {
   activeIpcReplyTurnTrackers,
   activeTurnOutputs,
   canDeliverTurnUtterance,
+  getGlobalMessageCursor,
+  getLastAgentTimestamp,
+  getRegisteredGroups,
+  getSessions,
+  setGlobalMessageCursor,
+  setLastAgentTimestamp,
+  setRegisteredGroups,
+  setSessions,
 } from './host-state.js';
 import {
   closeIpcWatchers,
@@ -490,10 +498,9 @@ function buildWebTraceUrl(
   return url.toString();
 }
 
-let globalMessageCursor: MessageCursor = { timestamp: '', id: '' };
-let sessions: Record<string, string> = {};
-let registeredGroups: Record<string, RegisteredGroup> = {};
-let lastAgentTimestamp: Record<string, MessageCursor> = {};
+// THESIS-28：四个模块级状态（registeredGroups / sessions /
+// lastAgentTimestamp / globalMessageCursor）已迁到 src/host-state.ts，
+// 本文件一律经读写器访问；不要在本文件重新声明同名 let。
 // Recovery-safe cursor: only advances when an agent actually finishes processing.
 // recoverPendingMessages() uses this to detect IPC-injected but unprocessed messages.
 let lastCommittedCursor: Record<string, MessageCursor> = {};
@@ -502,7 +509,7 @@ const startupRecoveredDeliveryJids = new Set<string>();
 
 /** Set both cursors directly (no max-merge) and persist. */
 function setCursors(jid: string, cursor: MessageCursor): void {
-  lastAgentTimestamp[jid] = cursor;
+  getLastAgentTimestamp()[jid] = cursor;
   lastCommittedCursor[jid] = cursor;
   saveState();
 }
@@ -528,10 +535,10 @@ function advanceNextPullCursorOnly(
   jid: string,
   candidate: MessageCursor,
 ): void {
-  const current = lastAgentTimestamp[jid];
+  const current = getLastAgentTimestamp()[jid];
   const target =
     current && isCursorAfter(current, candidate) ? current : candidate;
-  lastAgentTimestamp[jid] = target;
+  getLastAgentTimestamp()[jid] = target;
   saveState();
 }
 
@@ -546,8 +553,8 @@ function advanceNextPullCursorOnly(
  * → cursor regressed to m1 → next poll re-read m2 and reply re-fired.
  */
 function advanceCursors(jid: string, candidate: MessageCursor): void {
-  const currentPull = lastAgentTimestamp[jid];
-  lastAgentTimestamp[jid] =
+  const currentPull = getLastAgentTimestamp()[jid];
+  getLastAgentTimestamp()[jid] =
     currentPull && isCursorAfter(currentPull, candidate)
       ? currentPull
       : candidate;
@@ -560,7 +567,7 @@ function advanceCursors(jid: string, candidate: MessageCursor): void {
 }
 
 function rewindNextPullCursorToCommitted(jid: string): void {
-  lastAgentTimestamp[jid] = lastCommittedCursor[jid] || EMPTY_CURSOR;
+  getLastAgentTimestamp()[jid] = lastCommittedCursor[jid] || EMPTY_CURSOR;
   saveState();
 }
 
@@ -834,12 +841,14 @@ function resolveFollowUpRuntime(chatJid: string): {
     markerIndex >= 0 ? chatJid.slice(0, markerIndex) : chatJid;
   const agentId =
     markerIndex >= 0 ? chatJid.slice(markerIndex + marker.length) : null;
-  let group = registeredGroups[baseChatJid] ?? getRegisteredGroup(baseChatJid);
+  let group =
+    getRegisteredGroups()[baseChatJid] ?? getRegisteredGroup(baseChatJid);
   if (!group && agentId) {
     const agent = getAgent(agentId);
     if (agent) {
       group =
-        registeredGroups[agent.chat_jid] ?? getRegisteredGroup(agent.chat_jid);
+        getRegisteredGroups()[agent.chat_jid] ??
+        getRegisteredGroup(agent.chat_jid);
     }
   }
   if (!group) return null;
@@ -1277,12 +1286,12 @@ function detachThreadMapWorkspace(
   const workspaceJid = resolveRegisteredWorkspaceJid(targetMainJid);
   if (!workspaceJid) return;
   const workspace =
-    registeredGroups[workspaceJid] ?? getRegisteredGroup(workspaceJid);
+    getRegisteredGroups()[workspaceJid] ?? getRegisteredGroup(workspaceJid);
   if (!workspace) return;
 
   const updatedWorkspace = buildDetachedWorkspaceUpdate(workspace);
   setRegisteredGroup(workspaceJid, updatedWorkspace);
-  registeredGroups[workspaceJid] = updatedWorkspace;
+  getRegisteredGroups()[workspaceJid] = updatedWorkspace;
 }
 
 function markThreadMapWorkspace(targetMainJid?: string): void {
@@ -1290,7 +1299,7 @@ function markThreadMapWorkspace(targetMainJid?: string): void {
   const workspaceJid = resolveRegisteredWorkspaceJid(targetMainJid);
   if (!workspaceJid) return;
   const workspace =
-    registeredGroups[workspaceJid] ?? getRegisteredGroup(workspaceJid);
+    getRegisteredGroups()[workspaceJid] ?? getRegisteredGroup(workspaceJid);
   if (!workspace) return;
   const updatedWorkspace = buildNativeThreadWorkspaceUpdate(workspace);
   if (
@@ -1300,7 +1309,7 @@ function markThreadMapWorkspace(targetMainJid?: string): void {
     return;
   }
   setRegisteredGroup(workspaceJid, updatedWorkspace);
-  registeredGroups[workspaceJid] = updatedWorkspace;
+  getRegisteredGroups()[workspaceJid] = updatedWorkspace;
 }
 
 function persistActivationAwareGroupUpdate(
@@ -1324,7 +1333,7 @@ function persistActivationAwareGroupUpdate(
         },
       )
     : candidate;
-  persistGroupUpdate(chatJid, updated, registeredGroups);
+  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
   if (previous.binding_mode === 'thread_map' && !threadMapped) {
     detachThreadMapWorkspace(previous.target_main_jid, chatJid);
   }
@@ -1334,7 +1343,7 @@ function persistActivationAwareGroupUpdate(
 
 /** Restore an authorized chat to its channel account's default workspace. */
 function unbindImGroup(jid: string, reason: string): boolean {
-  const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+  const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
   if (!group) return false;
   const agentId = group.target_agent_id;
   const targetMainJid = group.target_main_jid;
@@ -1344,7 +1353,7 @@ function unbindImGroup(jid: string, reason: string): boolean {
     logger.warn({ jid, reason: restored.reason }, `${reason}: restore failed`);
     return false;
   }
-  registeredGroups[jid] = restored.updated;
+  getRegisteredGroups()[jid] = restored.updated;
   if (restored.routingMode === 'thread_map') {
     markThreadMapWorkspace(restored.workspaceJid);
   }
@@ -1374,12 +1383,12 @@ function unbindImGroup(jid: string, reason: string): boolean {
  * user-initiated soft unbind where the IM group itself is still alive).
  */
 export function removeImGroupRecord(jid: string, reason: string): void {
-  const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+  const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
   if (!group) return;
   const detachedThreadTarget =
     group.binding_mode === 'thread_map' ? group.target_main_jid : undefined;
   deleteImGroupRecord(jid);
-  delete registeredGroups[jid];
+  delete getRegisteredGroups()[jid];
   if (detachedThreadTarget) {
     detachThreadMapWorkspace(detachedThreadTarget, jid);
   }
@@ -1400,20 +1409,21 @@ export function removeImGroupRecord(jid: string, reason: string): void {
  * execution context. Bound targets take precedence over the source IM folder.
  */
 function resolveEffectiveFolder(chatJid: string): string | undefined {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return undefined;
 
   if (group.target_agent_id) {
     const agent = getAgent(group.target_agent_id);
     const agentParent = agent
-      ? (registeredGroups[agent.chat_jid] ?? getRegisteredGroup(agent.chat_jid))
+      ? (getRegisteredGroups()[agent.chat_jid] ??
+        getRegisteredGroup(agent.chat_jid))
       : null;
     return agentParent?.folder || group.folder;
   }
 
   if (group.target_main_jid) {
     const targetGroup =
-      registeredGroups[group.target_main_jid] ??
+      getRegisteredGroups()[group.target_main_jid] ??
       getRegisteredGroup(group.target_main_jid);
     return targetGroup?.folder || group.target_main_jid.replace(/^web:/, '');
   }
@@ -1437,8 +1447,9 @@ function resolveEffectiveGroup(group: RegisteredGroup): {
     if (!group.is_home) {
       const siblingJids = getJidsByFolder(group.folder);
       for (const jid of siblingJids) {
-        const sibling = registeredGroups[jid] ?? getRegisteredGroup(jid);
-        if (sibling && !registeredGroups[jid]) registeredGroups[jid] = sibling;
+        const sibling = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
+        if (sibling && !getRegisteredGroups()[jid])
+          getRegisteredGroups()[jid] = sibling;
         if (sibling?.is_home) {
           return {
             effectiveGroup: {
@@ -1461,8 +1472,9 @@ function resolveEffectiveGroup(group: RegisteredGroup): {
 
   const siblingJids = getJidsByFolder(group.folder);
   for (const jid of siblingJids) {
-    const sibling = registeredGroups[jid] ?? getRegisteredGroup(jid);
-    if (sibling && !registeredGroups[jid]) registeredGroups[jid] = sibling;
+    const sibling = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
+    if (sibling && !getRegisteredGroups()[jid])
+      getRegisteredGroups()[jid] = sibling;
     if (sibling?.is_home) {
       return {
         effectiveGroup: {
@@ -1575,7 +1587,7 @@ function resetMainSessionForAgentProfileMismatch(
   if (!hasSessionAgentProfileMismatch(group.folder, null, profile))
     return false;
   deleteSession(group.folder);
-  delete sessions[group.folder];
+  delete getSessions()[group.folder];
   logger.info(
     {
       groupFolder: group.folder,
@@ -2664,7 +2676,7 @@ async function handleCommand(
   // Owner gate for destructive IM commands. See OWNER_REQUIRED_IM_COMMANDS
   // doc in im-command-utils.ts for the exclusion rationale (notably
   // /owner_mention stays open as the bootstrap path for unowned groups).
-  let group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
 
   // DM auto-claim: in a 1:1 IM chat the sender is unambiguously the owner, so
   // claim them on the first owner-required command instead of forcing a
@@ -2682,7 +2694,7 @@ async function handleCommand(
     isDirectMessageJid(chatJid)
   ) {
     const claimed = claimOwner(group, senderImId);
-    persistGroupUpdate(chatJid, claimed, registeredGroups);
+    persistGroupUpdate(chatJid, claimed, getRegisteredGroups());
     group = claimed;
     logger.info(
       { chatJid, senderImId },
@@ -2735,13 +2747,13 @@ async function handleCommand(
 }
 
 async function handleClearCommand(chatJid: string): Promise<string> {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前工作区';
 
   const target = resolveBoundChatTarget(
     chatJid,
     group,
-    (jid) => registeredGroups[jid] ?? getRegisteredGroup(jid),
+    (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
     getAgent,
     findGroupNameByFolder,
     resolveRegisteredWorkspaceJid,
@@ -2754,7 +2766,7 @@ async function handleClearCommand(chatJid: string): Promise<string> {
       target.folder,
       {
         queue,
-        sessions,
+        sessions: getSessions(),
         broadcast: broadcastNewMessage,
         setLastAgentTimestamp: setCursors,
       },
@@ -2848,7 +2860,7 @@ function resolveBindingTarget(rawSpec: string): {
  * Find the primary web JID for a folder (the one used for web:xxx groups).
  */
 function findWebJidForFolder(folder: string): string | null {
-  for (const [jid, group] of Object.entries(registeredGroups)) {
+  for (const [jid, group] of Object.entries(getRegisteredGroups())) {
     if (group.folder === folder && jid.startsWith('web:')) return jid;
   }
   const jids = getJidsByFolder(folder);
@@ -2864,7 +2876,7 @@ function findWebJidForFolder(folder: string): string | null {
 function findGroupNameByFolder(folder: string): string {
   const webJid = findWebJidForFolder(folder);
   if (webJid) {
-    const group = registeredGroups[webJid] ?? getRegisteredGroup(webJid);
+    const group = getRegisteredGroups()[webJid] ?? getRegisteredGroup(webJid);
     if (group) return group.name;
   }
   return folder;
@@ -2892,14 +2904,14 @@ function getConversationContext(
 }
 
 function handleListCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
   const workspaces = collectWorkspaces();
   if (workspaces.length === 0) return '没有可用的工作区';
 
   const lookupGroup = (jid: string) =>
-    registeredGroups[jid] ?? getRegisteredGroup(jid);
+    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
   const location = resolveLocationInfo(
     group,
     lookupGroup,
@@ -2933,11 +2945,11 @@ function handleListCommand(chatJid: string): string {
 }
 
 function handleStatusCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
   const lookupGroup = (jid: string) =>
-    registeredGroups[jid] ?? getRegisteredGroup(jid);
+    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
   const location = resolveLocationInfo(
     group,
     lookupGroup,
@@ -2974,11 +2986,11 @@ function handleStatusCommand(chatJid: string): string {
 }
 
 function handleWhereCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
   const lookupGroup = (jid: string) =>
-    registeredGroups[jid] ?? getRegisteredGroup(jid);
+    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
   const location = resolveLocationInfo(
     group,
     lookupGroup,
@@ -2994,7 +3006,7 @@ function handleWhereCommand(chatJid: string): string {
 }
 
 function handleUnbindCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
   if (!unbindImGroup(chatJid, 'IM slash command restore default')) {
     return '无法恢复 Bot 默认工作区，已保留当前绑定。请检查渠道账号的默认工作区设置。';
@@ -3008,7 +3020,7 @@ function isAdminHostOnlyPolicyActive(): boolean {
 }
 
 function handleBindCommand(chatJid: string, rawSpec: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
   if (!rawSpec)
     return '用法: /bind <workspace> 或 /bind <workspace>/<会话短ID>';
@@ -3044,7 +3056,7 @@ function handleBindCommand(chatJid: string, rawSpec: string): string {
         { replyPolicy: 'source_only' },
       );
   setRegisteredGroup(chatJid, updated);
-  registeredGroups[chatJid] = updated;
+  getRegisteredGroups()[chatJid] = updated;
   if (updated.binding_mode === 'thread_map') {
     markThreadMapWorkspace(updated.target_main_jid);
   }
@@ -3057,7 +3069,7 @@ async function handleNewCommand(
   chatJid: string,
   rawName: string,
 ): Promise<string> {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
   const userId = group.created_by;
   if (!userId) return '无法确定当前聊天所属用户';
@@ -3114,7 +3126,7 @@ async function handleNewCommand(
     targetLabel = `会话「${group.name || '默认会话'}」`;
   }
   setRegisteredGroup(chatJid, updated);
-  registeredGroups[chatJid] = updated;
+  getRegisteredGroups()[chatJid] = updated;
   imSendFailCounts.delete(chatJid);
   imHealthCheckFailCounts.delete(chatJid);
 
@@ -3126,7 +3138,7 @@ function handleRequireMentionCommand(
   rawArgs: string,
   senderImId?: string,
 ): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   // owner_im_id 已存在时，无论 activation_mode 是什么，非 owner 都不能改 activation_mode：
@@ -3191,7 +3203,7 @@ function handleOwnerMentionCommand(
   chatJid: string,
   senderImId?: string,
 ): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   if (!senderImId) {
@@ -3213,7 +3225,7 @@ function handleOwnerMentionCommand(
   // 仅认领 owner，不强制切换 activation_mode：用户当前的群组激活策略（auto /
   // always / when_mentioned）保持不变，避免 bootstrap 时被意外改成「仅 owner 响应」。
   const updated = claimOwnerFromMention(group, senderImId);
-  persistGroupUpdate(chatJid, updated, registeredGroups);
+  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
 
   logger.info(
     { chatJid, senderImId, activationMode: updated.activation_mode },
@@ -3231,10 +3243,10 @@ function handleOwnerMentionCommand(
  * 后 isGroupOwnerMessage 永远返回 false，bot 会在群里全员沉默）。
  */
 function handleReleaseOwnerCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前工作区';
   const updated = releaseOwner(group);
-  persistGroupUpdate(chatJid, updated, registeredGroups);
+  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
   logger.info({ chatJid }, 'Owner released via /release_owner');
   return '✅ 已释放 owner 身份。白名单已清空，激活策略已调整为 when_mentioned（如原本是 owner-only）。下一位用户可发送 /owner_mention 重新认领。';
 }
@@ -3286,7 +3298,7 @@ function handleAllowCommand(
   mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
 ): string {
   if (!senderImId) return '无法识别发送者身份';
-  let group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   // Backfill owner_im_id if the group was registered before its channel
@@ -3296,7 +3308,7 @@ function handleAllowCommand(
     const accountOwnerOpenId = resolveFeishuOwnerOpenIdForGroup(chatJid, group);
     if (accountOwnerOpenId && accountOwnerOpenId === senderImId) {
       const updated = claimOwner(group, senderImId);
-      persistGroupUpdate(chatJid, updated, registeredGroups);
+      persistGroupUpdate(chatJid, updated, getRegisteredGroups());
       group = updated;
       logger.info(
         { chatJid, senderImId },
@@ -3324,7 +3336,7 @@ function handleAllowCommand(
   if (added.length === 0) {
     return '这些成员已在白名单中';
   }
-  persistGroupUpdate(chatJid, updated, registeredGroups);
+  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
   logger.info(
     { chatJid, senderImId, added },
     'Members added to sender allowlist',
@@ -3343,7 +3355,7 @@ function handleDisallowCommand(
   mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
 ): string {
   if (!senderImId) return '无法识别发送者身份';
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   if (!group.owner_im_id || group.owner_im_id !== senderImId) {
@@ -3370,7 +3382,7 @@ function handleDisallowCommand(
     // early return when added.length === 0; avoids a redundant full-row write).
     return `这些成员不在白名单中（当前共 ${group.sender_allowlist!.length} 人）`;
   }
-  persistGroupUpdate(chatJid, updated, registeredGroups);
+  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
   logger.info(
     { chatJid, senderImId, removed: toRemove },
     'Members removed from sender allowlist',
@@ -3383,7 +3395,7 @@ function handleDisallowCommand(
  * /allowlist 命令：查看当前群组的发言者白名单。
  */
 function handleAllowlistCommand(chatJid: string): string {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   const allowlist = group.sender_allowlist;
@@ -3412,7 +3424,7 @@ async function handleRecallCommand(chatJid: string): Promise<string> {
   }
   recallCooldowns.set(chatJid, now);
 
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) {
     logger.warn({ chatJid }, '/recall: no registered group found');
     return '当前 IM 未绑定工作区';
@@ -3427,7 +3439,8 @@ async function handleRecallCommand(chatJid: string): Promise<string> {
   if (group.target_agent_id) {
     const agent = getAgent(group.target_agent_id);
     const parent = agent
-      ? (registeredGroups[agent.chat_jid] ?? getRegisteredGroup(agent.chat_jid))
+      ? (getRegisteredGroups()[agent.chat_jid] ??
+        getRegisteredGroup(agent.chat_jid))
       : null;
     const workspaceName = parent?.name || parent?.folder || group.folder;
     headerName = `${workspaceName} / ${agent?.name || group.target_agent_id}`;
@@ -3438,7 +3451,7 @@ async function handleRecallCommand(chatJid: string): Promise<string> {
       : undefined;
   } else if (group.target_main_jid) {
     const target =
-      registeredGroups[group.target_main_jid] ??
+      getRegisteredGroups()[group.target_main_jid] ??
       getRegisteredGroup(group.target_main_jid);
     headerName = `${target?.name || group.target_main_jid} / 主会话`;
     targetFolder = target?.folder || group.folder;
@@ -3605,7 +3618,7 @@ function resolveSpawnWorkspace(
     const target = resolveBoundChatTarget(
       baseJid,
       group,
-      (jid) => registeredGroups[jid] ?? getRegisteredGroup(jid),
+      (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
       getAgent,
       findGroupNameByFolder,
       resolveRegisteredWorkspaceJid,
@@ -3616,7 +3629,7 @@ function resolveSpawnWorkspace(
         : '绑定的工作区不存在';
     }
     const targetGroup =
-      registeredGroups[target.baseChatJid] ??
+      getRegisteredGroups()[target.baseChatJid] ??
       getRegisteredGroup(target.baseChatJid);
     if (!targetGroup) {
       return group.target_agent_id
@@ -3637,7 +3650,7 @@ function resolveSpawnWorkspace(
     const homeJids = getJidsByFolder(userHome.folder);
     const webJid = homeJids.find((j) => j.startsWith('web:')) ?? homeJids[0];
     const resolvedHome = webJid
-      ? (registeredGroups[webJid] ?? getRegisteredGroup(webJid))
+      ? (getRegisteredGroups()[webJid] ?? getRegisteredGroup(webJid))
       : undefined;
     if (!resolvedHome) return '未找到用户主工作区';
     homeGroup = resolvedHome;
@@ -3656,7 +3669,7 @@ async function handleSpawnCommand(
   if (!message) return '用法: /sw <任务描述>\n在当前工作区创建并行任务';
 
   const baseJid = stripVirtualJidSuffix(chatJid);
-  const group = registeredGroups[baseJid] ?? getRegisteredGroup(baseJid);
+  const group = getRegisteredGroups()[baseJid] ?? getRegisteredGroup(baseJid);
   if (!group) return '未找到当前工作区';
   const userId = group.created_by;
   if (!userId) return '无法确定当前聊天所属用户';
@@ -3961,10 +3974,10 @@ function loadState(): void {
   // Load from SQLite
   const persistedTimestamp = getRouterState('last_timestamp') || '';
   const lastTimestampId = getRouterState('last_timestamp_id') || '';
-  globalMessageCursor = {
+  setGlobalMessageCursor({
     timestamp: persistedTimestamp,
     id: lastTimestampId,
-  };
+  });
   const loadCursorMap = (key: string): Record<string, MessageCursor> => {
     const raw = getRouterState(key);
     try {
@@ -3979,7 +3992,7 @@ function loadState(): void {
       return {};
     }
   };
-  lastAgentTimestamp = loadCursorMap('last_agent_timestamp');
+  setLastAgentTimestamp(loadCursorMap('last_agent_timestamp'));
   lastCommittedCursor = loadCursorMap('last_committed_cursor');
   const prunedCursors = pruneCursorState();
   if (prunedCursors > 0) {
@@ -3996,8 +4009,8 @@ function loadState(): void {
   // Legacy installs may replay once from EMPTY_CURSOR; at-least-once is the
   // intentional safety trade-off.
 
-  sessions = getAllSessions();
-  registeredGroups = getAllRegisteredGroups();
+  setSessions(getAllSessions());
+  setRegisteredGroups(getAllRegisteredGroups());
 
   // Restore persisted OOM counters
   for (const { key, value } of getRouterStateByPrefix('oom_exits:')) {
@@ -4025,7 +4038,7 @@ function loadState(): void {
         folder: string;
       }>;
       for (const g of defaults) {
-        if (!registeredGroups[g.jid]) {
+        if (!getRegisteredGroups()[g.jid]) {
           registerGroup(g.jid, {
             name: g.name,
             folder: g.folder,
@@ -4046,9 +4059,9 @@ function loadState(): void {
       // Always refresh this entry from DB to pick up any patches (is_home, executionMode, etc.)
       const freshGroup = getRegisteredGroup(homeJid);
       if (freshGroup) {
-        registeredGroups[homeJid] = freshGroup;
-      } else if (!registeredGroups[homeJid]) {
-        registeredGroups = getAllRegisteredGroups();
+        getRegisteredGroups()[homeJid] = freshGroup;
+      } else if (!getRegisteredGroups()[homeJid]) {
+        setRegisteredGroups(getAllRegisteredGroups());
       }
     }
   } catch (err) {
@@ -4056,7 +4069,7 @@ function loadState(): void {
   }
 
   // Enforce execution mode on all is_home groups: Home always runs on host.
-  for (const [jid, group] of Object.entries(registeredGroups)) {
+  for (const [jid, group] of Object.entries(getRegisteredGroups())) {
     if (!group.is_home) continue;
 
     const expectedMode = 'host';
@@ -4064,14 +4077,14 @@ function loadState(): void {
     if (group.executionMode !== expectedMode) {
       group.executionMode = expectedMode;
       setRegisteredGroup(jid, group);
-      registeredGroups[jid] = group;
+      getRegisteredGroups()[jid] = group;
       // 清除旧 session，避免恢复不兼容的 session
-      if (sessions[group.folder]) {
+      if (getSessions()[group.folder]) {
         logger.info(
           { folder: group.folder, expectedMode },
           'Clearing stale session during execution mode migration',
         );
-        delete sessions[group.folder];
+        delete getSessions()[group.folder];
         deleteSession(group.folder);
       }
     }
@@ -4085,9 +4098,9 @@ function loadState(): void {
       migration.affectedGroups.length > 0 ||
       migration.migratedTaskIds.length > 0
     ) {
-      registeredGroups = getAllRegisteredGroups();
+      setRegisteredGroups(getAllRegisteredGroups());
       for (const folder of migration.affectedFolders) {
-        delete sessions[folder];
+        delete getSessions()[folder];
         deleteSession(folder);
       }
       logger.info(
@@ -4101,7 +4114,7 @@ function loadState(): void {
   }
 
   logger.info(
-    { groupCount: Object.keys(registeredGroups).length },
+    { groupCount: Object.keys(getRegisteredGroups()).length },
     'State loaded',
   );
 }
@@ -4116,9 +4129,9 @@ function loadState(): void {
 const lastPersistedRouterState: Record<string, string> = {};
 function saveState(): void {
   const entries: Array<[string, string]> = [
-    ['last_timestamp', globalMessageCursor.timestamp],
-    ['last_timestamp_id', globalMessageCursor.id],
-    ['last_agent_timestamp', JSON.stringify(lastAgentTimestamp)],
+    ['last_timestamp', getGlobalMessageCursor().timestamp],
+    ['last_timestamp_id', getGlobalMessageCursor().id],
+    ['last_agent_timestamp', JSON.stringify(getLastAgentTimestamp())],
     ['last_committed_cursor', JSON.stringify(lastCommittedCursor)],
   ];
   const changed = entries.filter(
@@ -4135,9 +4148,9 @@ function saveState(): void {
 function pruneCursorState(): number {
   const validJids = new Set(getAllChatJids());
   let pruned = 0;
-  for (const key of Object.keys(lastAgentTimestamp)) {
+  for (const key of Object.keys(getLastAgentTimestamp())) {
     if (!validJids.has(key)) {
-      delete lastAgentTimestamp[key];
+      delete getLastAgentTimestamp()[key];
       pruned += 1;
     }
   }
@@ -4202,7 +4215,7 @@ function registerGroup(jid: string, group: RegisteredGroup): void {
     group = { ...group, containerConfig: parsedContainerConfig.config };
   }
 
-  registeredGroups[jid] = group;
+  getRegisteredGroups()[jid] = group;
   setRegisteredGroup(jid, group);
 
   // Create group folder
@@ -4272,7 +4285,7 @@ function ensureFeishuSyncScheduler(): void {
  */
 function getAvailableGroups(): AvailableGroup[] {
   const chats = getAllChats();
-  const registeredJids = new Set(Object.keys(registeredGroups));
+  const registeredJids = new Set(Object.keys(getRegisteredGroups()));
 
   return chats
     .filter((c) => c.jid !== '__group_sync__' && c.jid.startsWith('feishu:'))
@@ -4397,7 +4410,8 @@ function learnDirectMessageOwners(messages: NewMessage[]): void {
     const conversationJid = channelConversationJid(sourceJid);
     if (!isDirectMessageJid(conversationJid)) continue;
     const sourceGroup =
-      registeredGroups[conversationJid] ?? getRegisteredGroup(conversationJid);
+      getRegisteredGroups()[conversationJid] ??
+      getRegisteredGroup(conversationJid);
     if (!sourceGroup) continue;
     const ownerImId = resolveTrustedDirectOwnerUpgrade(
       sourceJid,
@@ -4407,7 +4421,7 @@ function learnDirectMessageOwners(messages: NewMessage[]): void {
     );
     if (!ownerImId) continue;
     const claimed = claimOwner(sourceGroup, ownerImId, 'trusted_direct');
-    persistGroupUpdate(conversationJid, claimed, registeredGroups);
+    persistGroupUpdate(conversationJid, claimed, getRegisteredGroups());
     logger.info(
       { conversationJid },
       'Learned IM owner from a trusted direct message',
@@ -4587,16 +4601,19 @@ async function projectTerminalScheduledGroupRuns(input: {
  * rapid-fire messages to be piped in without spawning a new container.
  */
 async function processGroupMessages(chatJid: string): Promise<boolean> {
-  let group = registeredGroups[chatJid];
+  let group = getRegisteredGroups()[chatJid];
   if (!group) {
     // Group may have been created after loadState (e.g., during setup/registration)
-    registeredGroups = getAllRegisteredGroups();
-    group = registeredGroups[chatJid];
+    setRegisteredGroups(getAllRegisteredGroups());
+    group = getRegisteredGroups()[chatJid];
   }
   if (!group) {
     await clearStandaloneProcessingIndicatorsForMessages(
       chatJid,
-      getMessagesSince(chatJid, lastAgentTimestamp[chatJid] || EMPTY_CURSOR),
+      getMessagesSince(
+        chatJid,
+        getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
+      ),
     );
     return true;
   }
@@ -4605,7 +4622,10 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   if (group.activation_mode === 'disabled') {
     await clearStandaloneProcessingIndicatorsForMessages(
       chatJid,
-      getMessagesSince(chatJid, lastAgentTimestamp[chatJid] || EMPTY_CURSOR),
+      getMessagesSince(
+        chatJid,
+        getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
+      ),
     );
     logger.debug({ chatJid }, 'Group activation_mode is disabled, skipping');
     return true;
@@ -4615,7 +4635,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   const effectiveGroup = resolved.effectiveGroup;
 
   // Get all messages since last agent interaction
-  const sinceCursor = lastAgentTimestamp[chatJid] || EMPTY_CURSOR;
+  const sinceCursor = getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR;
   let missedMessages = getMessagesSince(chatJid, sinceCursor);
 
   if (missedMessages.length === 0) return true;
@@ -4773,7 +4793,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   }
 
   const activeSessionReferencedMessageIds =
-    !historyContext && sessions[effectiveGroup.folder]
+    !historyContext && getSessions()[effectiveGroup.folder]
       ? collectPersistedReferencedMessageIds(chatJid, missedMessages)
       : new Set<string>();
   const knownReferencedMessageIds = historyContext
@@ -4971,7 +4991,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           rootId: streamingAddress.rootMessageId,
           threadId: streamingAddress.threadId,
           externalMessageId: lastProcessed.id,
-          sessionId: sessions[effectiveGroup.folder] ?? null,
+          sessionId: getSessions()[effectiveGroup.folder] ?? null,
         })
       : undefined;
   const channelTurnRuntimes = new Map<string, ChannelTurnRuntime>();
@@ -6750,7 +6770,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
                 ? chatJid
                 : `web:${effectiveGroup.folder}`;
               let mirrorDeliveryAcknowledged = true;
-              for (const [imJid, g] of Object.entries(registeredGroups)) {
+              for (const [imJid, g] of Object.entries(getRegisteredGroups())) {
                 if (
                   g.target_main_jid !== webJid ||
                   imJid === chatJid ||
@@ -7187,7 +7207,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     // 清除当前主会话（保留同 folder 下独立 agent 会话）
     try {
       deleteSession(group.folder);
-      delete sessions[group.folder];
+      delete getSessions()[group.folder];
     } catch (err) {
       logger.error(
         { folder: group.folder, err },
@@ -7564,7 +7584,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         }
         try {
           deleteSession(folder);
-          delete sessions[folder];
+          delete getSessions()[folder];
         } catch (err) {
           logger.error(
             { folder, err },
@@ -7655,7 +7675,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
 }
 
 async function runTerminalWarmup(chatJid: string): Promise<void> {
-  const group = registeredGroups[chatJid];
+  const group = getRegisteredGroups()[chatJid];
   if (!group) return;
   if ((group.executionMode || 'container') === 'host') return;
 
@@ -7739,7 +7759,7 @@ async function runTerminalWarmup(chatJid: string): Promise<void> {
 }
 
 function ensureTerminalContainerStarted(chatJid: string): boolean {
-  const group = registeredGroups[chatJid];
+  const group = getRegisteredGroups()[chatJid];
   if (!group) return false;
   if ((group.executionMode || 'container') === 'host') return false;
 
@@ -7825,11 +7845,11 @@ async function runAgent(
   }
   const sessionId = turnOptions
     ? turnOptions.getSessionId()
-    : sessions[group.folder];
+    : getSessions()[group.folder];
   const recordNewSessionId = turnOptions
     ? turnOptions.onNewSessionId
     : (newSessionId: string) => {
-        sessions[group.folder] = newSessionId;
+        getSessions()[group.folder] = newSessionId;
         setSession(group.folder, newSessionId, undefined, {
           agentProfileId: resolvedAgentProfile?.id,
           agentProfileVersion: resolvedAgentProfile?.version,
@@ -7868,7 +7888,7 @@ async function runAgent(
     group.folder,
     isHome,
     availableGroups,
-    new Set(Object.keys(registeredGroups)),
+    new Set(Object.keys(getRegisteredGroups())),
   );
 
   // Wrap onOutput to track session ID from streamed results.
@@ -8359,7 +8379,7 @@ function canSendCrossGroupMessage(
     isHome,
     sourceFolder,
     targetGroup,
-    (jid) => registeredGroups[jid] ?? getRegisteredGroup(jid),
+    (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
   );
 }
 
@@ -8368,7 +8388,7 @@ function getIpcDeliveryTargetGroup(
 ): RegisteredGroup | undefined {
   return resolveIpcDeliveryTargetGroup(
     chatJid,
-    (jid) => registeredGroups[jid] ?? getRegisteredGroup(jid),
+    (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
   );
 }
 
@@ -8380,7 +8400,7 @@ function getIpcDeliveryTargetGroup(
 function resolveIpcOutputWorkspaceJid(chatJid: string): string | null {
   return resolveBoundWorkspaceJid(chatJid, {
     getRegisteredGroup: (jid) =>
-      registeredGroups[jid] ?? getRegisteredGroup(jid),
+      getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
     getAgent,
     getJidsByFolder,
     getChannelMount,
@@ -8444,7 +8464,8 @@ function broadcastToOwnerIMChannels(
         const effectiveJid = resolveRegisteredWorkspaceJid(jid);
         if (!effectiveJid) return null;
         const target =
-          registeredGroups[effectiveJid] ?? getRegisteredGroup(effectiveJid);
+          getRegisteredGroups()[effectiveJid] ??
+          getRegisteredGroup(effectiveJid);
         return target?.folder ?? null;
       },
     },
@@ -8457,7 +8478,7 @@ function startIpcWatcher(): void {
   // 委托，启动调用点不变。函数声明提升使下方定义先于本调用无碍。
   runIpcWatcher({
     isShuttingDown: () => shuttingDown,
-    getRegisteredGroups: () => registeredGroups,
+    getRegisteredGroups,
     cleanupStaleIpcMessageResults,
     processTaskIpc,
     writeTaskResult,
@@ -8633,9 +8654,9 @@ const ipcFileDeliveryDeps = {
 };
 
 // ISSUE-12 波 4 单元 4.11：技能注册三 case 的 index.ts 本地依赖注入对象
-// （getRegisteredGroups 为 getter——registeredGroups 有整体重赋值）。
+// （getRegisteredGroups 为 host-state 的 getter——该状态有整体重赋值）。
 const ipcSkillRegistryDeps = {
-  getRegisteredGroups: () => registeredGroups,
+  getRegisteredGroups,
   isAdminHostOnlyPolicyActive,
   registerGroup,
   SAFE_REQUEST_ID_RE,
@@ -8668,7 +8689,7 @@ async function processTaskIpc(
     tasksDir,
     ipcAgentId,
     ipcTaskId,
-    getRegisteredGroups: () => registeredGroups,
+    getRegisteredGroups,
     writeTaskResult,
     SAFE_REQUEST_ID_RE,
     isAdminHostOnlyPolicyActive,
@@ -8696,10 +8717,10 @@ async function processAgentConversation(
     return;
   }
 
-  let group = registeredGroups[chatJid];
+  let group = getRegisteredGroups()[chatJid];
   if (!group) {
-    registeredGroups = getAllRegisteredGroups();
-    group = registeredGroups[chatJid];
+    setRegisteredGroups(getAllRegisteredGroups());
+    group = getRegisteredGroups()[chatJid];
   }
   if (!group) return;
 
@@ -8713,7 +8734,7 @@ async function processAgentConversation(
   );
 
   // Get pending messages
-  const sinceCursor = lastAgentTimestamp[virtualChatJid] || EMPTY_CURSOR;
+  const sinceCursor = getLastAgentTimestamp()[virtualChatJid] || EMPTY_CURSOR;
   let missedMessages = getMessagesSince(virtualChatJid, sinceCursor);
 
   if (missedMessages.length === 0) {
@@ -10225,7 +10246,7 @@ async function processAgentConversation(
 
         // Optional mirror mode for linked IM channels
         let agentMirrorDeliveryAcknowledged = true;
-        for (const [imJid, g] of Object.entries(registeredGroups)) {
+        for (const [imJid, g] of Object.entries(getRegisteredGroups())) {
           if (g.target_agent_id !== agentId || imJid === replySourceImJid)
             continue;
           if (g.reply_policy !== 'mirror') continue;
@@ -10922,14 +10943,17 @@ async function startMessageLoop(): Promise<void> {
 
   while (!shuttingDown) {
     try {
-      const jids = Object.keys(registeredGroups);
-      const { messages, newCursor } = getNewMessages(jids, globalMessageCursor);
+      const jids = Object.keys(getRegisteredGroups());
+      const { messages, newCursor } = getNewMessages(
+        jids,
+        getGlobalMessageCursor(),
+      );
 
       if (messages.length > 0) {
         logger.info({ count: messages.length }, 'New messages');
 
         // Advance the "seen" cursor for all messages immediately
-        globalMessageCursor = newCursor;
+        setGlobalMessageCursor(newCursor);
         saveState();
 
         // Deduplicate by group
@@ -10944,11 +10968,11 @@ async function startMessageLoop(): Promise<void> {
         }
 
         for (const [chatJid, groupMessages] of messagesByGroup) {
-          let group = registeredGroups[chatJid];
+          let group = getRegisteredGroups()[chatJid];
           if (!group) {
             const dbGroup = getRegisteredGroup(chatJid);
             if (dbGroup) {
-              registeredGroups[chatJid] = dbGroup;
+              getRegisteredGroups()[chatJid] = dbGroup;
               group = dbGroup;
             }
           }
@@ -10967,7 +10991,7 @@ async function startMessageLoop(): Promise<void> {
           // Pull all messages since lastAgentTimestamp to preserve full context.
           const allPending = getMessagesSince(
             chatJid,
-            lastAgentTimestamp[chatJid] || EMPTY_CURSOR,
+            getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
           );
           let messagesToSend =
             allPending.length > 0 ? allPending : groupMessages;
@@ -11190,9 +11214,9 @@ async function recoverStuckPendingGroups(): Promise<void> {
  * replies to the user.
  */
 function recoverPendingMessages(): void {
-  for (const [chatJid, group] of Object.entries(registeredGroups)) {
+  for (const [chatJid, group] of Object.entries(getRegisteredGroups())) {
     const committedCursor = lastCommittedCursor[chatJid];
-    const pullCursor = lastAgentTimestamp[chatJid];
+    const pullCursor = getLastAgentTimestamp()[chatJid];
     const pullWasAhead =
       !!pullCursor &&
       (!committedCursor || isCursorAfter(pullCursor, committedCursor));
@@ -11224,12 +11248,12 @@ function recoverPendingMessages(): void {
     if (pending.length > 0) {
       // Clear stale session to avoid "session ghost" — the agent will start
       // a fresh conversation and process the pending messages cleanly.
-      if (sessions[group.folder]) {
+      if (getSessions()[group.folder]) {
         logger.info(
           { group: group.name, folder: group.folder },
           'Recovery: clearing stale session to prevent session ghost',
         );
-        delete sessions[group.folder];
+        delete getSessions()[group.folder];
         deleteSession(group.folder);
       }
 
@@ -11293,7 +11317,7 @@ function recoverConversationAgents(): void {
       // Check for pending messages on the virtual JID
       const virtualChatJid = `${chatJid}#agent:${agentId}`;
       const committedCursor = lastCommittedCursor[virtualChatJid];
-      const pullCursor = lastAgentTimestamp[virtualChatJid];
+      const pullCursor = getLastAgentTimestamp()[virtualChatJid];
       const pullWasAhead =
         !!pullCursor &&
         (!committedCursor || isCursorAfter(pullCursor, committedCursor));
@@ -11483,14 +11507,14 @@ function buildOnNewChat(
   getOwnerOpenId?: () => string | undefined,
 ): (chatJid: string, chatName: string) => void {
   return (chatJid, chatName) => {
-    const existing = registeredGroups[chatJid];
+    const existing = getRegisteredGroups()[chatJid];
     if (existing) {
       // IM channel may now have the real group name.
       const trimmed = chatName.trim();
       if (trimmed && existing.name !== trimmed) {
         existing.name = trimmed;
         setRegisteredGroup(chatJid, existing);
-        registeredGroups[chatJid] = existing;
+        getRegisteredGroups()[chatJid] = existing;
         logger.debug(
           { chatJid, chatName: trimmed },
           'Updated IM group name (buildOnNewChat)',
@@ -11522,7 +11546,7 @@ function buildOnNewChat(
             existing.executionMode = 'host';
           }
           setRegisteredGroup(chatJid, existing);
-          registeredGroups[chatJid] = existing;
+          getRegisteredGroups()[chatJid] = existing;
           logger.info(
             { chatJid, chatName, folder: existing.folder },
             'Backfilled created_by for IM chat (preserved existing folder)',
@@ -11580,7 +11604,7 @@ function buildOnNewChat(
             audience_mode: getOwnerOpenId ? 'owner_only' : 'everyone',
           });
           setRegisteredGroup(chatJid, existing);
-          registeredGroups[chatJid] = existing;
+          getRegisteredGroups()[chatJid] = existing;
           logger.info(
             {
               chatJid,
@@ -11636,7 +11660,7 @@ function resolveAutoImWorkspace(
   const jids = getJidsByFolder(folder);
   for (const jid of jids) {
     if (!jid.startsWith('web:')) continue;
-    const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
     if (group) return { jid, folder: group.folder };
   }
   return null;
@@ -11733,7 +11757,7 @@ function buildIsChatAuthorized(
   return (jid) => {
     const parsed = parseChannelAddress(jid);
     const scopedAccountId = parsed?.channelAccountId;
-    const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
     if (!group) return false;
 
     if (expectedAccountId) {
@@ -11772,7 +11796,7 @@ function buildIsChatAuthorized(
 function resolveRegisteredWorkspaceJid(targetMainJid: string): string | null {
   return resolveWorkspaceJid(targetMainJid, {
     getRegisteredGroup: (jid) =>
-      registeredGroups[jid] ?? getRegisteredGroup(jid),
+      getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
     getJidsByFolder,
   });
 }
@@ -11795,7 +11819,7 @@ function buildOnPairAttempt(
       return false;
     }
     const parsed = parseChannelAddress(jid);
-    const existingGroup = registeredGroups[jid] ?? getRegisteredGroup(jid);
+    const existingGroup = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
     if (
       !matchesChannelPairTarget({
         scopedAccountId: parsed?.channelAccountId,
@@ -11809,7 +11833,7 @@ function buildOnPairAttempt(
     const pairingUserHome = getHomeGroup();
     if (!pairingUserHome) return false;
     buildOnNewChat(pairingUserHome.folder, accountId)(jid, chatName);
-    const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
     if (group) {
       const fallbackWorkspaceJid = defaultWorkspaceJid ?? pairingUserHome.jid;
       const updated = accountId
@@ -11835,7 +11859,7 @@ function buildOnPairAttempt(
           )
         : updated;
       setRegisteredGroup(jid, paired);
-      registeredGroups[jid] = paired;
+      getRegisteredGroups()[jid] = paired;
     }
     return true;
   };
@@ -12012,7 +12036,7 @@ function resolveFeishuConversationPlanForMessage(
   chatJid: string,
   messageMeta: ChannelMessageMeta,
 ): FeishuConversationPlan {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   const chatMode =
     group?.feishu_chat_mode === 'topic' ||
     group?.feishu_group_message_type === 'thread'
@@ -12076,7 +12100,7 @@ function ensureNativeContextChannelMount(
         },
       );
       setRegisteredGroup(chatJid, routableGroup);
-      registeredGroups[chatJid] = routableGroup;
+      getRegisteredGroups()[chatJid] = routableGroup;
       logger.info(
         { chatJid, previousSessionId: group.target_agent_id, workspaceJid },
         'Promoted legacy fixed-session Feishu mention binding to workspace thread map',
@@ -12091,7 +12115,7 @@ function ensureNativeContextChannelMount(
     // Persist capability detection for diagnostics/UI while retaining the
     // prior binding. Returning null is the fail-closed routing signal.
     setRegisteredGroup(chatJid, detectedGroup);
-    registeredGroups[chatJid] = detectedGroup;
+    getRegisteredGroups()[chatJid] = detectedGroup;
     logger.error(
       {
         chatJid,
@@ -12114,7 +12138,7 @@ function ensureNativeContextChannelMount(
     updated = { ...updated, native_context_type: 'thread' };
     setRegisteredGroup(chatJid, updated);
   }
-  registeredGroups[chatJid] = updated;
+  getRegisteredGroups()[chatJid] = updated;
   markThreadMapWorkspace(updated.target_main_jid);
   return updated;
 }
@@ -12125,7 +12149,7 @@ function buildOnNativeContextDetected(): (
 ) => boolean {
   return (chatJid, contextType) => {
     if (contextType !== 'thread') return false;
-    const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+    const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
     if (!group) return false;
     return ensureNativeContextChannelMount(chatJid, group) !== null;
   };
@@ -12146,7 +12170,7 @@ function buildResolveEffectiveChatJid(): (
   sourceJid?: string;
 } | null {
   return (chatJid: string, messageMeta) => {
-    let group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+    let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
     if (!group) {
       logger.debug({ chatJid }, 'resolveEffectiveChatJid: group not found');
       return null;
@@ -12170,7 +12194,7 @@ function buildResolveEffectiveChatJid(): (
       const mountedTarget = resolveChannelMountTarget(mount, {
         getAgent,
         getRegisteredGroup: (jid) =>
-          registeredGroups[jid] ?? getRegisteredGroup(jid),
+          getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
       });
       if (mountedTarget.status === 'stale') {
         logger.warn(
@@ -12241,7 +12265,7 @@ function buildResolveEffectiveChatJid(): (
         return null;
       }
       const workspace =
-        registeredGroups[workspaceJid] ?? getRegisteredGroup(workspaceJid);
+        getRegisteredGroups()[workspaceJid] ?? getRegisteredGroup(workspaceJid);
       if (!workspace) return null;
 
       return resolveOrCreateNativeThreadAgent(
@@ -12289,7 +12313,7 @@ function buildOnAgentMessage(): (baseChatJid: string, agentId: string) => void {
     // that drain window.
     if (shuttingDown) return;
     const group =
-      registeredGroups[baseChatJid] ?? getRegisteredGroup(baseChatJid);
+      getRegisteredGroups()[baseChatJid] ?? getRegisteredGroup(baseChatJid);
     if (!group) {
       logger.warn({ baseChatJid, agentId });
       return;
@@ -12303,7 +12327,7 @@ function buildOnAgentMessage(): (baseChatJid: string, agentId: string) => void {
     const virtualChatJid = `${homeChatJid}#agent:${agentId}`;
 
     // Fetch pending messages
-    const sinceCursor = lastAgentTimestamp[virtualChatJid] || EMPTY_CURSOR;
+    const sinceCursor = getLastAgentTimestamp()[virtualChatJid] || EMPTY_CURSOR;
     const missedMessages = getMessagesSince(virtualChatJid, sinceCursor);
 
     // IM messages must force-restart the agent process so reply routing
@@ -12454,7 +12478,7 @@ function shouldProcessGroupMessage(
   chatJid: string,
   senderImId?: string,
 ): boolean {
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return false;
 
   // activation_mode 直接存在 IM 群组自身的 registered_groups 记录上（绑定时设置），
@@ -12484,7 +12508,7 @@ function shouldProcessGroupMessage(
  */
 function isGroupOwnerMessage(chatJid: string, senderImId?: string): boolean {
   if (!senderImId) return false;
-  const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return false;
   if (group.activation_mode !== 'owner_mentioned') return true; // 非 owner_mentioned 模式不检查
   if (!group.owner_im_id) return false; // 未设置 owner，拒绝所有（需要先执行 /owner_mention）
@@ -12501,7 +12525,8 @@ function isSenderAllowedInGroup(chatJid: string, senderImId?: string): boolean {
     stripVirtualJidSuffix(chatJid),
   );
   const group =
-    registeredGroups[conversationJid] ?? getRegisteredGroup(conversationJid);
+    getRegisteredGroups()[conversationJid] ??
+    getRegisteredGroup(conversationJid);
   // The first Feishu DM is also the trusted owner-discovery event. Let an
   // unknown chat reach admission only if there is no known account owner yet,
   // or this sender already matches that owner.
@@ -12684,7 +12709,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
   );
   const onNewChat = (jid: string, name: string) => {
     baseOnNewChat(jid, name);
-    const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
+    const group = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
     if (!group) return;
     const updated = applyChannelAccountRegistrationFallback(
       group,
@@ -12695,7 +12720,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
     // rewriting an identical row on every message was pure write amplification.
     if (updated === group) return;
     setRegisteredGroup(jid, updated);
-    registeredGroups[jid] = updated;
+    getRegisteredGroups()[jid] = updated;
   };
   const common = {
     accountId: account.id,
@@ -12743,7 +12768,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
               ownerOpenId,
             )) {
               const fresh = getRegisteredGroup(jid);
-              if (fresh) registeredGroups[jid] = fresh;
+              if (fresh) getRegisteredGroups()[jid] = fresh;
             }
           },
         },
@@ -13067,20 +13092,20 @@ async function main(): Promise<void> {
   // Start Web server early so frontend auth/API isn't blocked by Feishu readiness.
   startWebServer({
     queue,
-    getRegisteredGroups: () => registeredGroups,
-    sessions,
-    getSessions: () => sessions,
+    getRegisteredGroups,
+    sessions: getSessions(),
+    getSessions,
     processGroupMessages,
     ensureTerminalContainerStarted,
     formatMessages,
-    getLastAgentTimestamp: () => lastAgentTimestamp,
+    getLastAgentTimestamp,
     setLastAgentTimestamp: setCursors,
     advanceCursors,
     advanceNextPullCursorOnly,
     completeOutOfBandMessage,
     advanceGlobalCursor: (cursor: MessageCursor) => {
-      if (isCursorAfter(cursor, globalMessageCursor)) {
-        globalMessageCursor = cursor;
+      if (isCursorAfter(cursor, getGlobalMessageCursor())) {
+        setGlobalMessageCursor(cursor);
         saveState();
       }
     },
@@ -13261,11 +13286,11 @@ async function main(): Promise<void> {
   queue.setHostModeChecker((groupJid: string) => {
     const baseJid = stripVirtualJidSuffix(groupJid);
 
-    let group = registeredGroups[baseJid];
+    let group = getRegisteredGroups()[baseJid];
     if (!group) {
       const dbGroup = getRegisteredGroup(baseJid);
       if (dbGroup) {
-        registeredGroups[baseJid] = dbGroup;
+        getRegisteredGroups()[baseJid] = dbGroup;
         group = dbGroup;
       }
     }
@@ -13280,7 +13305,7 @@ async function main(): Promise<void> {
     if (agentSep >= 0) {
       const baseJid = groupJid.slice(0, agentSep);
       const agentId = groupJid.slice(agentSep + 7);
-      const group = registeredGroups[baseJid];
+      const group = getRegisteredGroups()[baseJid];
       const folder = group?.folder || baseJid;
       return `${folder}#${agentId}`;
     }
@@ -13289,17 +13314,17 @@ async function main(): Promise<void> {
     if (taskSep >= 0) {
       const baseJid = groupJid.slice(0, taskSep);
       const taskId = groupJid.slice(taskSep + 6);
-      const group = registeredGroups[baseJid];
+      const group = getRegisteredGroups()[baseJid];
       return `${group?.folder || baseJid}#task:${taskId}`;
     }
-    const group = registeredGroups[groupJid];
+    const group = getRegisteredGroups()[groupJid];
     return group?.folder || groupJid;
   });
   queue.setOnMaxRetriesExceeded(
     async (groupJid: string, snapshot: MessageRetrySnapshot | null) => {
       try {
         const group =
-          registeredGroups[groupJid] ?? getRegisteredGroup(groupJid);
+          getRegisteredGroups()[groupJid] ?? getRegisteredGroup(groupJid);
         const name = group?.name || groupJid;
         const error = `${name} 处理失败，已达最大重试次数`;
         if (group && snapshot?.coveredCursors.length) {
@@ -13410,7 +13435,7 @@ async function main(): Promise<void> {
   // stay queued and are promoted one-by-one after each completed query.
   recoverDurableFollowUps();
   const schedulerDeps: import('./task-scheduler.js').SchedulerDependencies = {
-    registeredGroups: () => registeredGroups,
+    registeredGroups: getRegisteredGroups,
     queue,
     onProcess: (
       groupJid,
@@ -13779,7 +13804,7 @@ async function main(): Promise<void> {
 
 async function checkImBindingsHealth(): Promise<void> {
   const boundEntries: Array<{ jid: string; group: RegisteredGroup }> = [];
-  for (const [jid, group] of Object.entries(registeredGroups)) {
+  for (const [jid, group] of Object.entries(getRegisteredGroups())) {
     if (group.target_agent_id || group.target_main_jid) {
       boundEntries.push({ jid, group });
     }
@@ -13795,7 +13820,7 @@ async function checkImBindingsHealth(): Promise<void> {
     // Check for orphaned target_main_jid — target workspace no longer exists
     if (group.target_main_jid) {
       const targetGroup =
-        registeredGroups[group.target_main_jid] ??
+        getRegisteredGroups()[group.target_main_jid] ??
         getRegisteredGroup(group.target_main_jid);
       if (!targetGroup) {
         const restored = unbindImGroup(
