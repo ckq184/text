@@ -4,7 +4,7 @@
 > 依赖：THESIS-19、20 已完成并合入 main。
 > 基线：`340520b`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（43.5s）。
 > 分支 / 工作树：`claude/thesis-37-single-scope-mcp` / `.claude/worktrees/thesis-37`。
-> 版本：v1.0（2026-11-27）。
+> 版本：v1.1（2026-11-27，补 §10 执行偏差与审查处置）。
 
 ## 1. 目标与完成条件
 
@@ -162,12 +162,14 @@ export function resolveMcpPolicy(
 
 - Red：新增契约测试首次运行 6/6 失败（`loadMcpServers`/`resolveMcpPolicy` 未实现，路由仍双作用域）；实现后通过。
 - 测试文件：未采用 plan §4 的 `routes-mcp-server-isolation.test.ts → routes-mcp-servers.test.ts` 重命名，而是删除 389 行多用户文件，把宿主导入、引用保护等保留用例并入 `tests/thesis-37-single-scope-mcp.test.ts`；新增契约与回归用例 10 条。
-- 行数：生产 +607/−1263（净 −656）、测试 +599/−841（净 −242）；测试净减低于 plan 预计 −700，因新增单作用域、运行时、Builder 与多键锁用例。
-- 额外加固：读取时剥离并回写存量 `memberAccess`（同旧 env/headers 迁移路径）；summary 先展开定义再显式写入 `id`；补 GET 列表被删字段断言、未知 id 404、DELETE 清理 secrets、preview 来源集合、无 `created_by` 工作区加载、多键锁顺序用例。
-- 规模：实现触及 36 个文件、总 38 个路径，超过 AGENTS.md §3 约 30 文件阈值；按 plan §8 单包交付，待用户追认。
-- 审查（2026-11-27，两个独立代理）：
+- 行数：生产 +630/−1265（净 −635）、测试 +775/−840（净 −65）；测试净减低于 plan 预计 −700，因新增单作用域、运行时、Builder、白名单投影与锁并发用例。
+- 额外加固：读取时剥离并回写存量 `memberAccess`（同旧 env/headers 迁移路径）；summary 改为按定义字段白名单投影、`id` 恒为存储键，防止手工拷贝旧文件回显 `source`/`memberAccess` 等；补 GET 列表被删字段断言、未知 id 404、DELETE 只清目标 secrets、定义注入 shadow id、preview 来源集合、无 `created_by` 工作区加载、多键并发防死锁用例。
+- 已知低概率边界：`memberAccess` 剥离沿用的同步回写不持能力锁，与基线 env/headers 迁移同类；仅当手工拷贝旧文件且与写路由并发时可能最后写入者获胜。
+- 规模：实现触及 36 个文件、总 42 个路径（含立项与交付文档），超过 AGENTS.md §3 约 30 文件阈值；按 plan §8 单包交付，待用户追认。
+- 审查（2026-11-27，两个独立代理 + 一次修复复核）：
   - 规格：有条件通过（Critical 0 / Major 1 / Minor 6）。Major 为 `docs/ACL-MATRIX.md` 残留按用户 MCP、`system` 作用域与 `memberAccess` 表述，已修；Minor 的 GET 列表字段断言、preview 来源集合、无 `created_by` 用例、CLAUDE §8 文案与测试重命名偏差已处置；规模追认待用户。
-  - 质量：有条件通过（Critical 0 / Major 2 / Minor 6）。Major M1 存量 `memberAccess` 回显、M2 审查期间工作树未提交导致门禁证据失配，分别由本处置提交的剥离逻辑与重跑门禁处置；Minor 的 `id` 覆盖、死类型字段、未用变量、陈旧注释、ACL/CLAUDE 文案、测试收窄已修；前向角色门禁风险登记于 ACL §1.4 与 §9。
+  - 质量：有条件通过（Critical 0 / Major 2 / Minor 6）。Major M1 存量 `memberAccess` 回显、M2 审查期间工作树未提交导致门禁证据失配，分别由本处置提交的剥离/白名单投影与重跑门禁处置；Minor 的 `id` 覆盖、死类型字段、未用变量、陈旧注释、ACL/CLAUDE 文案、测试收窄已修；前向角色门禁风险登记于 ACL §1.4 与 §9。
+  - 复核：有条件通过（Critical 0 / Major 1 / Minor 5）。Major 为交付文档未提交与审查记录未追加（交付提交一并处理）；Minor 的多键锁用例无鉴别力、`id` 覆盖无测试、DELETE secrets 只测单条目、读取回写竞争、summary 黑名单投影，除回写竞争登记为低概率边界外均已修。
 
 ## 11. 审查
 
