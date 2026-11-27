@@ -8,6 +8,9 @@ const root = fs.mkdtempSync(
   path.join(os.tmpdir(), 'thesis-23-retired-routes-'),
 );
 
+// 避免真实 config 模块在加载时创建 data/config/session-secret.key。
+vi.stubEnv('WEB_SESSION_SECRET', 'thesis-23-test-secret');
+
 vi.mock('../src/config.js', async (importOriginal) => {
   const real = (await importOriginal()) as Record<string, unknown>;
   return {
@@ -36,6 +39,7 @@ const memoryRoutes = (await import('../src/routes/memory.js')).default;
 const monitorRoutes = (await import('../src/routes/monitor.js')).default;
 
 afterAll(() => {
+  vi.unstubAllEnvs();
   fs.rmSync(root, { recursive: true, force: true });
 });
 

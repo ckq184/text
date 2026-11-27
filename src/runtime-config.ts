@@ -63,6 +63,8 @@ const CLAUDE_CONFIG_AUDIT_FILE = path.join(
   CLAUDE_CONFIG_DIR,
   'claude-provider.audit.log',
 );
+// 非 V5 配置会在每次读取时命中；同一版本只报一次 error，避免监控轮询刷屏。
+const reportedUnsupportedConfigVersions = new Set<string>();
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED_CLAUDE_ENV_KEYS = new Set([
   'CLAUDE_CODE_OAUTH_TOKEN',
@@ -656,10 +658,21 @@ function readStoredStateV4(): {
     const parsed = JSON.parse(content) as Record<string, unknown>;
 
     if (parsed.version !== 5) {
-      logger.error(
-        { file: CLAUDE_CONFIG_FILE, version: parsed.version ?? null },
-        'Unsupported Claude model configuration version; treating as unconfigured',
-      );
+      const version = parsed.version ?? null;
+      const reportKey = `${CLAUDE_CONFIG_FILE}:${String(version)}`;
+      const context = { file: CLAUDE_CONFIG_FILE, version };
+      if (!reportedUnsupportedConfigVersions.has(reportKey)) {
+        reportedUnsupportedConfigVersions.add(reportKey);
+        logger.error(
+          context,
+          'Unsupported Claude model configuration version; treating as unconfigured',
+        );
+      } else {
+        logger.debug(
+          context,
+          'Unsupported Claude model configuration version (already reported)',
+        );
+      }
       return null;
     }
 
@@ -1222,10 +1235,6 @@ export function getActiveProfileCustomEnv(): Record<string, string> {
   });
 }
 
-/**
- * Resolve config AND customEnv for a profileId in a single disk read.
- * Used by container-runner to avoid double readStoredStateV4() calls.
- */
 export function appendClaudeConfigAudit(
   actor: string,
   action: string,

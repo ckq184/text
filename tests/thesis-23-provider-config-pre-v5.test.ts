@@ -8,8 +8,8 @@ const root = fs.mkdtempSync(
   path.join(os.tmpdir(), 'thesis-23-provider-pre-v5-'),
 );
 
-vi.mock('../src/config.js', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
+vi.mock('../src/config.js', () => ({
+  ASSISTANT_NAME: 'CKQClaw',
   DATA_DIR: root,
   STORE_DIR: path.join(root, 'db'),
   GROUPS_DIR: path.join(root, 'groups'),
@@ -90,7 +90,10 @@ describe('pre-V5 provider configuration is treated as unconfigured', () => {
     // 不迁移、不改写磁盘：旧版本文件保持原样，交由用户重新配置。
     expect(fs.readFileSync(configFile, 'utf8')).toBe(before);
     expect(logger.error).toHaveBeenCalledWith(
-      expect.objectContaining({ file: configFile }),
+      expect.objectContaining({
+        file: configFile,
+        version: (payload as { version?: unknown } | null)?.version ?? null,
+      }),
       expect.stringMatching(/Unsupported.*treating as unconfigured/),
     );
   });

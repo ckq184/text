@@ -22,6 +22,7 @@
     "tests/groups-mcp-legacy-route.test.ts",
     "tests/frontend-settings-information-architecture.test.ts",
     "tests/runtime-config-default-provider.test.ts",
+    "tests/runtime-config-env.test.ts",
     "tests/thesis-18-dead-code-sweep.test.ts",
     "tests/thesis-23-compat-leftovers.test.ts",
     "tests/thesis-23-provider-config-pre-v5.test.ts",

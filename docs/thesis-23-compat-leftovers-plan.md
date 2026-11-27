@@ -86,9 +86,9 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
   - `ASSISTANT_NAME` 旧名不再生效、`CKQCLAW_ASSISTANT_NAME` 生效；`CKQCLAW_CONTAINER_IMAGE` 旧名不再生效、`CONTAINER_IMAGE` 生效。
   - 源码契约：`src/auth.ts` 无 `ALLOW_LEGACY_UNSIGNED_COOKIE`；`src/config.ts` 无 `LEGACY_SESSION_COOKIE_NAME`；`src/index.ts` 无 `PUBLIC_BASE_URL`/`WEB_BASE_URL` 且保留 `CKQCLAW_WEB_URL`；`web/src` 无 `LEGACY_TAB_ROUTES`。
 - `tests/thesis-23-provider-config-pre-v5.test.ts`
-  - version 4 / version 3 / 无版本：`getProviders()` 为空、`getDefaultProviderId()` 为 null、`logger.error` 被调用、文件字节不变。
+  - version 4 / version 3 / version 2 / 无版本：`getProviders()` 为空、`getDefaultProviderId()` 为 null、`logger.error` 被调用（含 `version`）、文件字节不变。
 - `tests/thesis-23-retired-endpoints.test.ts`
-  - `GET|PUT /api/groups/:jid/mcp` → 404；`/sources`、`/search`、`/file`、`/global` → 404；`POST /api/status/groups/:folder/switch-provider` → 404。
+  - `/sources`、`/search`、`/file`、`/global` → 404；`POST /api/status/groups/:folder/switch-provider` → 404。groups MCP 的 404 用例保留在 `tests/groups-mcp-legacy-route.test.ts`。
 
 改写：
 
@@ -145,4 +145,5 @@ groups MCP GET/PUT、memory 的 4 条 `all`、monitor switch-provider 均删除�
 - **计数更正**：实现提交信息写"8 条占位路由"，基线实为 7 条（groups MCP 2 + memory 4 + monitor 1）；交付记录以此为准。
 - **规格审查处置**：M1 的 `docs/workspace-memory-v2.md` 410 残留已改 404；m1 孤儿 `normalizeProfileId` 已删；m2 补 404 响应体断言；m4 `rawTab` 别名已收；m5 `StoredProviderV4` 注释改为"V5 文件中的 provider 结构（字段命名沿用自 V4）"；m3 计数在本节更正。
 - **测试补充**：pre-V5 增加 version 2；前端 IA 增加 `path="*"` 兜底断言。
+- **质量审查处置（Minor）**：补 groups 测试临时目录清理；两个新测试在加载真实 config 前 stub `WEB_SESSION_SECRET`，避免写 `data/config/`；非 V5 配置的 error 日志按 file+version 进程内去重；删除错位注释；pre-V5 断言补 `version` 字段；`tests/runtime-config-env.test.ts` 的"可能懒迁移写盘"注释改为只读。未采纳项：404 仅做路由级断言（审查者已人工核对整链；补 app 级用例会引入较重依赖），`buildWebTraceUrl` 与 HTTP cookie 的整链用例登记为残余测试缺口。
 - **文档债**：历史 plan `docs/docs-drift-and-regression-contracts-plan.md` 仍描述旧环境变量别名与未签名 cookie，不属现行契约，不在本包改动（m6）。
