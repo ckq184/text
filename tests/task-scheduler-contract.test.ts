@@ -12,6 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { removeTmpDirRecursive } from './helpers/remove-tmp-dir.js';
+import { createTestUserRow } from './helpers/route-test-user.js';
 
 const tmpDir = fs.mkdtempSync(
   path.join(os.tmpdir(), 'task-scheduler-contract-'),
@@ -144,7 +145,8 @@ const GROUP_FOLDER = 'task-contract';
 // execution is gated on it (getActiveAccount), not on any workspace/task
 // created_by column.
 const ACCOUNT_ID = 'task-contract-account';
-const ACCOUNT_NAME = 'Task Contract Account';
+// createTestUserRow uses the id as the display name.
+const ACCOUNT_NAME = ACCOUNT_ID;
 
 function makeDeps(
   groups: Record<string, any>,
@@ -234,18 +236,7 @@ function createTask(
 
 beforeAll(() => {
   db.initDatabase();
-  const now = new Date().toISOString();
-  db.createUser({
-    id: ACCOUNT_ID,
-    username: ACCOUNT_ID,
-    password_hash: 'hash',
-    display_name: ACCOUNT_NAME,
-    role: 'admin',
-    status: 'active',
-    must_change_password: false,
-    created_at: now,
-    updated_at: now,
-  });
+  createTestUserRow(db, ACCOUNT_ID);
 });
 
 beforeEach(() => {

@@ -5,8 +5,8 @@
  * - GET  /                        可见工作区摘要列表
  * - GET  /mounts                  可见工作区的渠道挂载聚合
  * - GET  /:jid                    单工作区详情（含运行时会话/挂载明细）
- * - GET  /:jid/runtime-sessions   运行时会话清单（需工作区访问权）
- * - GET  /:jid/channel-mounts     渠道挂载清单（需工作区访问权）
+ * - GET  /:jid/runtime-sessions   运行时会话清单（工作区需存在）
+ * - GET  /:jid/channel-mounts     渠道挂载清单（工作区需存在）
  * - GET/PATCH /:jid/owner-profile 主 CKQClaw 的 Owner Profile 读写
  *   （仅 Home 工作区；revision 乐观锁 → 409）
  *

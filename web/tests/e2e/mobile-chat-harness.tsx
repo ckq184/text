@@ -9,7 +9,6 @@ import '../../src/styles/globals.css';
 const params = new URLSearchParams(window.location.search);
 const role = params.get('role') === 'member' ? 'member' : 'admin';
 const executionMode = params.get('runtime') === 'host' ? 'host' : 'container';
-const canModify = params.get('canModify') !== 'false';
 const groupJid = 'web:e2e-mobile';
 
 const user: UserPublic = {
@@ -84,8 +83,6 @@ useChatStore.setState({
       interaction_mode: 'assistant',
       kind: 'web',
       is_home: false,
-      is_my_home: false,
-      can_modify: canModify,
       execution_mode: executionMode,
       agent_profile_name: '测试智能体',
     },

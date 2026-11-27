@@ -74,4 +74,19 @@ describe('unique home workspace', () => {
 
     expect(db.getHomeGroup()?.jid).toBe('web:main');
   });
+
+  test('an ownerless existing home is claimed by the account instead of staying ownerless', () => {
+    // A legacy web:main row with no created_by (the oldest home, so it wins).
+    db.setRegisteredGroup('web:main', {
+      name: 'Main',
+      folder: 'main',
+      added_at: new Date(1).toISOString(),
+      executionMode: 'host',
+      is_home: true,
+    });
+    expect(db.getRegisteredGroup('web:main')?.created_by).toBeUndefined();
+
+    expect(db.ensureUserHomeGroup('admin-one', 'admin-one')).toBe('web:main');
+    expect(db.getRegisteredGroup('web:main')?.created_by).toBe('admin-one');
+  });
 });

@@ -15,7 +15,7 @@
 2. **宿主机执行**：Host Runner、Host 目录挂载与 Script 任务的执行许可。
 3. **IM 侧访问控制**：渠道消息的发送者身份与命令约束。
 
-Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构（IM 管理器的用户→渠道映射、广播）与按用户存储（Skills、MCP、容器上下文的目录）仍按这些列取值，归后续的运行时结构与存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
+Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构（IM 管理器的用户→渠道映射、广播）、按用户存储（Skills、MCP、容器上下文的目录）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（按 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续的运行时结构与存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
 
 ## 1. 第一层：登录会话
 
@@ -105,7 +105,7 @@ Origin 校验独立于 HTTP CORS：同源放行；存在 Origin 但不在白名�
 #### 1.5.6 定时任务与 MCP 的可达性
 
 - 定时任务的 IPC/MCP 与 REST 对同一行给出同一结论：目标工作区存在即可达，`registered_groups.created_by` 不参与判断。
-- `src/task-acl.ts` 覆盖 `schedule_task`、`pause_task`、`resume_task`、`cancel_task`、`update_task`、`run_task_now`、`stop_task_run`、`restore_task`、`list_task_runs` 与 `list_tasks` 的可见性过滤；允许“目标是 Agent 自身工作区目录”或“目标任务绑定的会话存在”两条路径。
+- `src/task-acl.ts` 覆盖 `schedule_task`、`pause_task`、`resume_task`、`cancel_task`、`update_task`、`run_task_now`、`stop_task_run`、`restore_task`、`list_task_runs` 与 `list_tasks` 的可见性过滤；`schedule_task` 的目标必须是已登记的工作区；管理已有任务时，允许“任务属于 Agent 自身工作区目录”或“任务绑定的会话存在”两条路径。
 - `isHome` 只保留为能力判定（Script 任务、Host 执行模式、跨组投递），不参与工作区范围判定。
 - Agent MCP 调用没有 Cookie，但必须携带主进程创建的运行上下文（Workspace/Session 身份、IPC 目录、当前 Turn 路由）；不能根据模型参数自行扩大范围。
 - 敏感写操作先停止或暂停相关 Runner，失败时恢复队列，避免半写状态。

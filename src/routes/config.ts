@@ -1673,7 +1673,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     // The workspace behind this session must still exist.
     const ownerGroup = getRegisteredGroup(agent.chat_jid);
     if (!ownerGroup) {
-      return c.json({ error: 'Forbidden' }, 403);
+      return c.json({ error: 'Workspace not found' }, 404);
     }
     const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
     // Re-read after the await: fetchLiveChatInfo makes a live network call
@@ -1703,7 +1703,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     }
     const freshOwnerGroup = getRegisteredGroup(freshAgent.chat_jid);
     if (!freshOwnerGroup) {
-      return c.json({ error: 'Forbidden' }, 403);
+      return c.json({ error: 'Workspace not found' }, 404);
     }
     // Compute against freshImGroup, not the pre-await snapshot — see
     // fetchLiveChatInfo's doc comment.

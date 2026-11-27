@@ -316,26 +316,31 @@ export async function processIpcSendFile(
           );
         } else if (fileRoutingDecision.mode === 'broadcast') {
           const attempts: TaskNotificationDeliveryAttempt[] = [];
-          broadcastToOwnerIMChannels(
-            sourceGroupEntry!.created_by!,
-            broadcastFolder,
-            new Set<string>(),
-            (jid) => {
-              attempts.push({
-                channel: getChannelType(jid) ?? jid,
-                payload: {
-                  kind: 'im_file',
-                  targetJid: jid,
-                  workspaceFolder: sourceGroup,
-                  filePath: data.filePath!,
-                  fileName: imFileName,
-                },
-                deliver: () =>
-                  sendTaskFileWithRetry(jid, resolvedPath, imFileName),
-              });
-            },
-            fileRoutingDecision.notifyChannels,
-          );
+          // A source row without created_by has no IM connections to fan out
+          // to; the empty attempt list below settles as `skipped`, same as a
+          // workspace with no connected channel.
+          if (sourceGroupEntry?.created_by) {
+            broadcastToOwnerIMChannels(
+              sourceGroupEntry.created_by,
+              broadcastFolder,
+              new Set<string>(),
+              (jid) => {
+                attempts.push({
+                  channel: getChannelType(jid) ?? jid,
+                  payload: {
+                    kind: 'im_file',
+                    targetJid: jid,
+                    workspaceFolder: sourceGroup,
+                    filePath: data.filePath!,
+                    fileName: imFileName,
+                  },
+                  deliver: () =>
+                    sendTaskFileWithRetry(jid, resolvedPath, imFileName),
+                });
+              },
+              fileRoutingDecision.notifyChannels,
+            );
+          }
           const delivery = await settleAndRecordTaskIpcDeliveries(
             durableTaskRunId,
             attempts,

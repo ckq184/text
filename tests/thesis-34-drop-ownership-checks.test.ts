@@ -168,7 +168,7 @@ function listSourceFiles(dir: string): string[] {
 }
 
 describe('THESIS-34 source contract', () => {
-  const sources = ['src', 'web/src'].flatMap((dir) =>
+  const sources = ['src', 'web/src', 'web/tests'].flatMap((dir) =>
     listSourceFiles(path.join(process.cwd(), dir)),
   );
 

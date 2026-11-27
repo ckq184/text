@@ -204,8 +204,8 @@ export const OWNER_PROFILE_TRUSTED_CLAIM_SOURCES: readonly string[] = [
  * the Home-workspace level: any Home registration of the same provider with a
  * host-verified claim source vouches for the sender, so Home chats registered
  * before owner capture (e.g. legacy topic groups with a NULL owner_im_id)
- * still authorize the same human. The source conversation itself must remain
- * a registration of the same owner; unknown chats fail closed.
+ * still authorize the same human. The source conversation itself must still
+ * be a registered chat; unknown chats fail closed.
  */
 export function isOwnerProfileOwnerInput(
   input: Pick<AgentBuilderPersistedInput, 'sender' | 'source_jid'>,

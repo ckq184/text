@@ -35,6 +35,7 @@
     "src/capability-runtime-mutation.ts",
     "src/im-manager.ts",
     "src/group-owner.ts",
-    "src/im-command-utils.ts"
+    "src/im-command-utils.ts",
+    "web/tests/e2e/**"
   ]
 }

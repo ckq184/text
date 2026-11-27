@@ -7953,6 +7953,12 @@ export function getHomeGroup():
 export function ensureUserHomeGroup(userId: string, username?: string): string {
   const existing = getHomeGroup();
   if (existing) {
+    if (!existing.created_by) {
+      // A legacy ownerless Home is claimed by the account, as web:main was
+      // before the single Home lookup.
+      const { jid: existingJid, ...row } = existing;
+      setRegisteredGroup(existingJid, { ...row, created_by: userId });
+    }
     assignWorkspaceAgentProfile(
       existing.folder,
       getOrCreateDefaultAgentProfile().id,
@@ -8677,7 +8683,10 @@ export function createUser(user: CreateUserInput): void {
     user.last_login_at ?? null,
     user.deleted_at ?? null,
   );
-  getOrCreateDefaultAgentProfile();
+  // The built-in Agent's owner column is filled from the active account, so
+  // it can only be created once one exists (a first account that is not
+  // active gets it when an active account appears).
+  if (getActiveAccount()) getOrCreateDefaultAgentProfile();
 }
 
 type CreateInitialAdminResult =
@@ -8810,11 +8819,6 @@ export function listUsers(options: ListUsersOptions = {}): ListUsersResult {
     page,
     pageSize,
   };
-}
-
-export function getAllUsers(): UserPublic[] {
-  return listUsers({ role: 'all', status: 'all', page: 1, pageSize: 1000 })
-    .users;
 }
 
 export function getUserCount(includeDeleted = false): number {

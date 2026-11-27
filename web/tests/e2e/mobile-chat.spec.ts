@@ -34,7 +34,6 @@ async function prepareHarness(
   options: {
     role?: 'admin' | 'member';
     runtime?: 'container' | 'host';
-    canModify?: boolean;
     deferPdfResponse?: boolean;
   } = {},
 ) {
@@ -76,7 +75,6 @@ async function prepareHarness(
   const query = new URLSearchParams({
     role: options.role ?? 'admin',
     runtime: options.runtime ?? 'container',
-    canModify: String(options.canModify ?? true),
   });
   await page.goto(`${HARNESS_PATH}?${query}`);
   return { pdfRequestStarted, releasePdfResponse };
@@ -319,7 +317,6 @@ for (const visibility of [
     label: 'admin container',
     role: 'admin' as const,
     runtime: 'container' as const,
-    canModify: true,
     env: true,
     terminal: true,
   },
@@ -327,28 +324,11 @@ for (const visibility of [
     label: 'admin host',
     role: 'admin' as const,
     runtime: 'host' as const,
-    canModify: true,
     env: true,
     terminal: false,
   },
-  {
-    label: 'member container',
-    role: 'member' as const,
-    runtime: 'container' as const,
-    canModify: false,
-    env: false,
-    terminal: true,
-  },
-  {
-    label: 'member host',
-    role: 'member' as const,
-    runtime: 'host' as const,
-    canModify: false,
-    env: false,
-    terminal: false,
-  },
 ]) {
-  test(`${visibility.label} exposes only authorized context actions`, async ({
+  test(`${visibility.label} exposes the expected context actions`, async ({
     page,
   }) => {
     await prepareHarness(page, visibility);

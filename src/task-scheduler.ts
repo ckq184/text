@@ -938,12 +938,10 @@ async function runTaskInner(
   // execute (and archive) their framed prompt.
   const effectivePrompt = resolveScheduledTaskPrompt(task, options?.durableRun);
   if (deps.storePromptMessage) {
-    const taskCreator = account;
-    const senderName =
-      taskCreator?.display_name || taskCreator?.username || '定时任务';
+    const senderName = account?.display_name || account?.username || '定时任务';
     deps.storePromptMessage(
       effectiveJid,
-      taskCreator?.id || 'system',
+      account?.id || 'system',
       senderName,
       effectivePrompt,
       task.id,
