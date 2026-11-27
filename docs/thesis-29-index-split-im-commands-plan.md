@@ -12,7 +12,7 @@
 
 完成条件：
 
-1. `handleCommand` 及 15 个 `handle*Command`（issue 写的 17 个为旧调查口径，基线实际 15 个）、`/recall`（`handleRecallCommand` + `summarizeWithClaude`）、对话标题 `generateAndApplyLLMTitle`、`/spawn`（`resolveSpawnWorkspace` + `handleSpawnCommand`）全部从 `src/index.ts` 移除，改由 `src/im-commands/**` 定义。
+1. `handleCommand` 及 15 个被分发的 `handle*Command`（issue 写的 17 个为旧调查口径；基线共 16 个 `handle*Command`，含 `handleCommand` 本身）、`/recall`（`handleRecallCommand` + `summarizeWithClaude`）、对话标题 `generateAndApplyLLMTitle`、`/spawn`（`resolveSpawnWorkspace` + `handleSpawnCommand`）全部从 `src/index.ts` 移除，改由 `src/im-commands/**` 定义。
 2. 被搬函数体、日志文案、错误码逐字不变；仅依赖注入带来的 `runtime.` 前缀、`queue` 实例化位置和 import 组织发生变化。
 3. 新模块不反向 import `src/index.ts`；所需的宿主动作经 `ImCommandRuntime` 显式传入。
 4. 读源码文本的契约测试改读新文件，断言内容不变；新增结构契约测试锁定拆分边界与分发命令集。
@@ -108,7 +108,7 @@
 
 1. **Red**：新增 `tests/thesis-29-im-commands-split.test.ts`，此时新模块不存在、`src/index.ts` 仍定义命令簇，用例失败。
 2. **Green**：按 D1 建目录并搬运；`handleCommand`/handler 加 runtime 首参；`src/index.ts` 构造 `imCommandRuntime` 并接 `onCommand`，删除原簇。
-3. **契约测试重接**：按 D4 改三处切片读取路径，保留断言原文。
+3. **契约测试重接**：按 D4 改四处源码断言读取路径，保留断言原文。
 4. **import 清理**：用 fresh `npx tsc --noEmit --noUnusedLocals` 对比基线，只删本包搬空造成的 `src/index.ts` 未用 import。
 5. **文档与门禁**：同步 `CLAUDE.md` 与职责导览；`npm run verify` + `node scripts/check-scope.mjs`。
 6. **审查**：按 AGENTS.md 完整档，两轮独立会话（规格符合性 / 代码质量）+ 修复复核，结论追加 `docs/审查记录.md`。
@@ -121,10 +121,30 @@
 - **契约测试误改**：只改读取路径与切片边界，不断言内容。
 - 回滚：`git revert <提交号>`；立项回滚点 `e3aa7dc`。
 
-## 8. 规模预估
+## 8. 规模与结果
 
-生产代码约 −1,139 / +1,180（净增约 40 行，来自 10 个模块的 import 与接口声明）；`src/index.ts` 从 13,897 行降至约 12,800 行。测试 +约 80 行、三处路径改写。文件数约 20，低于 AGENTS.md 约 30 文件 / 1000 行的拆分阈值（搬运量按 issue 预估约 1,100 行，属于原定拆分任务，不另行拆分）。
+- 生产：11 个路径，+1,370 / −1,165（净 +205）。`src/index.ts` +33 / −1,165，行数 13,897 → 12,765（−1,132）；`src/im-commands/**` 新增 10 个文件、1,337 行。
+- 测试：5 个路径，+278 / −14；新增结构契约 6 个用例，其余 4 个既有测试只改源码读取路径。
+- 文档与声明：6 个路径（含 `docs/审查记录.md`）。
+- 合计 22 个路径，低于 AGENTS.md 约 30 文件 / 1000 行的拆分阈值（搬运约 1,100 行属 issue 原定拆分，不另行拆分）。
 
 ## 9. 交付记录
 
-（待填）
+- 分支 / 工作树：`claude/thesis-29-index-split-im-commands` / `.claude/worktrees/thesis-29`。提交：立项 `c267805`、实现 `ce35ad9`、审查处置 `7513b44`、交付提交为本节所在提交。
+- 搬运范围：`handleCommand`、15 个 `handle*Command`（issue 旧口径写 17；基线实际 16 个含 `handleCommand`）、`/recall`（`handleRecallCommand` + `summarizeWithClaude` + `getConversationContext`）、`generateAndApplyLLMTitle`、`resolveSpawnWorkspace` + `handleSpawnCommand`、4 个 shared helper、2 个 owner helper，共 26 个符号；18 个 case 标签（3 组别名）原序保留。
+- 依赖接线：`ImCommandRuntime` 12 项宿主动作显式注入（`queue` 同一实例、`setCursors` 原引用、两张 IM 失败计数 Map 合并为 `resetImFailureCounters`）；`handleCommand` 与 7 个需要宿主动作的 handler、`resolveSpawnWorkspace` 加 `runtime` 首参，其余保持原签名。新模块不反向 import `src/index.ts`。
+- 行数：`src/index.ts` 13,897 → 12,765（−1,132）。生产 11 路径 +1,370 / −1,165；测试 5 路径 +278 / −14；文档与声明 5 路径 +142 / −11。
+- 测试：新增 `tests/thesis-29-im-commands-split.test.ts` 6 用例（index 缺席 26 个函数 + `SpawnWorkspace`/`recallCooldowns`、文件→函数映射、18 标签与标签→handler 映射、无反向 import、接线）；`tests/im-owner-gate.test.ts`、`tests/group-created-ws.test.ts`、`tests/thesis-22-im-config-single-source.test.ts`、`tests/channel-unbind-default-contract.test.ts` 仅改读取路径，断言原文未改。
+- 门禁（交付前）：`npm run verify` 6/6 全绿（381 文件 3,180 通过 / 23 跳过，36.1s）；`node scripts/check-scope.mjs` 22 路径通过；`docs:check` 171 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 仍为基线 9 条（均在 `src/index.ts` 与 `src/im-commands/**` 之外）。
+- 审查：规格符合性通过（Critical 0 / Major 0 / Minor 6）、代码质量通过（Critical 0 / Major 0 / Minor 5）、修复复核通过；处置见 §10 与 `docs/审查记录.md`。
+- 人工冒烟（用户）：在飞书（或任一 IM）里执行 `/status`、`/list`、`/recall`、`/new`；新对话自动生成标题。
+- 未实机验收。
+
+## 10. 执行偏差与审查处置
+
+- **handler 计数**：issue 写“17 个 `handle*Command`”，基线实际 16 个（含 `handleCommand`）、分发 15 个 handler；未遗漏任何 handler。plan、`.gatescope.json`、测试注释统一按 15 表述；issue 原文保留历史口径，交付记录注明。
+- **按需注入**：计划初稿写“全部 handler 加 runtime 首参”，实现改为只给需要宿主动作的 7 个 handler + `resolveSpawnWorkspace` + `handleCommand` 注入；`/list` `/where` `/recall` 与 owner 类 handler 保持原签名。已回写 D2。
+- **`ImMention`**：初稿 types.ts 预留但实现为内联；审查后补 `ImMention` 并在 dispatch、owner、`src/index.ts` 复用，消除 4 份内联。
+- **第 4 处源码断言**：计划漏列 `tests/channel-unbind-default-contract.test.ts`（`/unbind` 返回文案）；实现已改读 `src/im-commands/change.ts`，交付记录与 D4/§2/§4 已补。
+- **审查处置**：规格 6 条 Minor（ImMention、第 4 处切片、结构契约覆盖、切片边界、计数、交付记录）与质量 5 条 Minor 均在 `7513b44` 或交付提交处置；结构契约经复核用 base 反向验证非恒真，`defines` 同时剥块注释与行注释。无遗留 Critical / Major。
+- **登记延后**：无。人工冒烟待用户执行。
