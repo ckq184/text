@@ -1,14 +1,15 @@
 {
-  "task": "ISSUE-26 调度器旧收尾残留 - 删除 finalizeRecurringRun 恒早退链（含 safeComputeNextRun、preserveDefinitionCursor、activeDurableTaskIds）、无写入方的 pendingManualTaskIds 与无调用方的 isTaskReserved，删 updateTaskAfterRun/pauseTaskAfterRun 并改写测试夹具；补 V2 损坏 schedule 暂停行为锚点",
-  "base": "26aade6",
+  "task": "THESIS-29 index.ts 拆分（二）：IM 斜杠命令 - 把 handleCommand、17 个 handle*Command、/recall、对话标题生成与 /spawn 从 src/index.ts 搬到 src/im-commands/**，只搬代码不改行为；宿主动作经 ImCommandRuntime 显式注入；契约测试改读新路径",
+  "base": "e3aa7dc",
   "allow": [
     ".gatescope.json",
-    "docs/issue26-scheduler-legacy-residue-plan.md",
-    "docs/issues/ISSUE-26-scheduler-legacy-finalize-and-manual-reservation.md",
-    "docs/issues/README.md",
+    "CLAUDE.md",
+    "docs/thesis-29-index-split-im-commands-plan.md",
+    "docs/issues4/THESIS-29-index-split-im-commands.md",
+    "docs/issues4/README.md",
     "docs/审查记录.md",
-    "src/task-scheduler.ts",
-    "src/db.ts",
+    "src/index.ts",
+    "src/im-commands/**",
     "tests/**"
   ]
 }
