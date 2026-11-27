@@ -21,27 +21,27 @@
 
 ## 二、索引
 
-| 编号                                               | 标题                                         | 方案       | 优先级 | 依赖                         | 估算（生产 / 测试）   | 需用户决策      | 状态   |
-| -------------------------------------------------- | -------------------------------------------- | ---------- | ------ | ---------------------------- | --------------------- | --------------- | ------ |
-| [THESIS-19](THESIS-19-single-account-gate.md)      | 单账号收口：多用户死代码与 reset:admin       | P1、P2     | P1     | 无                           | −600 / −450           | 否（v1.1 已定） | 已完成 |
-| [THESIS-20](THESIS-20-drop-role-backend.md)        | 角色只留管理员（后端）                       | P1         | P1     | 19                           | −600~800 / 改 400–700 | 否              | 已完成 |
-| [THESIS-21](THESIS-21-drop-role-frontend.md)       | 角色只留管理员（前端）与公开用户字段         | P1         | P1     | 19                           | −150~250 / 小         | 否              | 已完成 |
-| [THESIS-22](THESIS-22-im-config-single-source.md)  | IM 配置单一真源：删旧配置与迁移              | P3、P8     | P2     | 19                           | −1,100 / −450         | 否（v1.1 已定） | 已完成 |
-| [THESIS-23](THESIS-23-compat-leftovers.md)         | 兼容残留收口与 pre-V5 供应商配置迁移         | P3         | P2     | 20、22                       | −600 / −150           | **是**（D-K1）  | 已完成 |
-| [THESIS-24](THESIS-24-drop-bug-report.md)          | 裁 Bug 报告                                  | P4         | P2     | 无                           | −1,080 / −200         | 否（已定）      | 已完成 |
-| [THESIS-25](THESIS-25-drop-profile-generator.md)   | 裁 Agent 档案生成与润色                      | P5         | P2     | 无                           | −780 / −200           | 否（已定）      | 已完成 |
-| [THESIS-26](THESIS-26-safe-slim-backend.md)        | 安全瘦身（后端）                             | P7         | P2     | 19、20、34                   | −660 / 小             | **是**（D-S2）  | 待领取 |
-| [THESIS-27](THESIS-27-safe-slim-runner-web.md)     | 安全瘦身（Runner 与前端）                    | P7         | P3     | 20                           | −650 / 小             | 否              | 已完成 |
-| [THESIS-28](THESIS-28-index-state-accessors.md)    | index.ts 拆分（一）：状态读写器与未用 import | P7         | P2     | 19、20、22、23、26、34 至 37 | −140                  | 否              | 待领取 |
-| [THESIS-29](THESIS-29-index-split-im-commands.md)  | index.ts 拆分（二）：IM 斜杠命令             | P7         | P2     | 28                           | 搬约 1,100            | 否              | 待领取 |
-| [THESIS-30](THESIS-30-index-split-im-delivery.md)  | index.ts 拆分（三）：IM 投递与指示器         | P7         | P2     | 29                           | 搬约 1,200            | 否              | 待领取 |
-| [THESIS-31](THESIS-31-index-split-im-callbacks.md) | index.ts 拆分（四）：IM 连接回调与重载       | P7         | P2     | 30                           | 搬约 1,800            | 否              | 待领取 |
-| [THESIS-32](THESIS-32-db-split-tasks.md)           | db.ts 拆分（一）：任务域                     | P7         | P2     | 19、20、26、34               | 搬约 3,400            | 否              | 待领取 |
-| [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否              | 待领取 |
-| [THESIS-34](THESIS-34-drop-ownership-checks.md)    | 去数据归属：检查与过滤                       | P2、P10    | P1     | 19、20                       | −1,000~1,400 / −4,000 | 否              | 已完成 |
-| [THESIS-35](THESIS-35-drop-per-user-runtime.md)    | 运行时结构去用户维度                         | P2         | P2     | 19、20、22、34               | −450 / −500           | 否              | 待领取 |
-| [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否              | 待领取 |
-| [THESIS-37](THESIS-37-single-scope-mcp.md)         | MCP 单一作用域                               | P2、P8、P9 | P2     | 19、20                       | −500 / −700           | 否              | 待领取 |
+| 编号                                               | 标题                                         | 方案       | 优先级 | 依赖                         | 估算（生产 / 测试）   | 需用户决策         | 状态   |
+| -------------------------------------------------- | -------------------------------------------- | ---------- | ------ | ---------------------------- | --------------------- | ------------------ | ------ |
+| [THESIS-19](THESIS-19-single-account-gate.md)      | 单账号收口：多用户死代码与 reset:admin       | P1、P2     | P1     | 无                           | −600 / −450           | 否（v1.1 已定）    | 已完成 |
+| [THESIS-20](THESIS-20-drop-role-backend.md)        | 角色只留管理员（后端）                       | P1         | P1     | 19                           | −600~800 / 改 400–700 | 否                 | 已完成 |
+| [THESIS-21](THESIS-21-drop-role-frontend.md)       | 角色只留管理员（前端）与公开用户字段         | P1         | P1     | 19                           | −150~250 / 小         | 否                 | 已完成 |
+| [THESIS-22](THESIS-22-im-config-single-source.md)  | IM 配置单一真源：删旧配置与迁移              | P3、P8     | P2     | 19                           | −1,100 / −450         | 否（v1.1 已定）    | 已完成 |
+| [THESIS-23](THESIS-23-compat-leftovers.md)         | 兼容残留收口与 pre-V5 供应商配置迁移         | P3         | P2     | 20、22                       | −600 / −150           | **是**（D-K1）     | 已完成 |
+| [THESIS-24](THESIS-24-drop-bug-report.md)          | 裁 Bug 报告                                  | P4         | P2     | 无                           | −1,080 / −200         | 否（已定）         | 已完成 |
+| [THESIS-25](THESIS-25-drop-profile-generator.md)   | 裁 Agent 档案生成与润色                      | P5         | P2     | 无                           | −780 / −200           | 否（已定）         | 已完成 |
+| [THESIS-26](THESIS-26-safe-slim-backend.md)        | 安全瘦身（后端）                             | P7         | P2     | 19、20、34                   | −660 / 小             | **已决**（D-S2 ③） | 进行中 |
+| [THESIS-27](THESIS-27-safe-slim-runner-web.md)     | 安全瘦身（Runner 与前端）                    | P7         | P3     | 20                           | −650 / 小             | 否                 | 已完成 |
+| [THESIS-28](THESIS-28-index-state-accessors.md)    | index.ts 拆分（一）：状态读写器与未用 import | P7         | P2     | 19、20、22、23、26、34 至 37 | −140                  | 否                 | 待领取 |
+| [THESIS-29](THESIS-29-index-split-im-commands.md)  | index.ts 拆分（二）：IM 斜杠命令             | P7         | P2     | 28                           | 搬约 1,100            | 否                 | 待领取 |
+| [THESIS-30](THESIS-30-index-split-im-delivery.md)  | index.ts 拆分（三）：IM 投递与指示器         | P7         | P2     | 29                           | 搬约 1,200            | 否                 | 待领取 |
+| [THESIS-31](THESIS-31-index-split-im-callbacks.md) | index.ts 拆分（四）：IM 连接回调与重载       | P7         | P2     | 30                           | 搬约 1,800            | 否                 | 待领取 |
+| [THESIS-32](THESIS-32-db-split-tasks.md)           | db.ts 拆分（一）：任务域                     | P7         | P2     | 19、20、26、34               | 搬约 3,400            | 否                 | 待领取 |
+| [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否                 | 待领取 |
+| [THESIS-34](THESIS-34-drop-ownership-checks.md)    | 去数据归属：检查与过滤                       | P2、P10    | P1     | 19、20                       | −1,000~1,400 / −4,000 | 否                 | 已完成 |
+| [THESIS-35](THESIS-35-drop-per-user-runtime.md)    | 运行时结构去用户维度                         | P2         | P2     | 19、20、22、34               | −450 / −500           | 否                 | 待领取 |
+| [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否                 | 待领取 |
+| [THESIS-37](THESIS-37-single-scope-mcp.md)         | MCP 单一作用域                               | P2、P8、P9 | P2     | 19、20                       | −500 / −700           | 否                 | 待领取 |
 
 合计：生产代码约 −7.5k 至 −9.5k 行，测试约 −7k 至 −9k 行；`src/index.ts` 由 15,036 行降到约 10k，`src/db.ts` 变为再导出入口加按领域的模块。
 
