@@ -1,18 +1,14 @@
 {
-  "task": "THESIS-30 合入 main（含 THESIS-29 基座） - THESIS-29 的 IM 斜杠命令（src/im-commands/**）与 THESIS-30 的 IM 投递/指示器/流式缓冲（src/im-delivery/**）合并树声明；base 为合并前 main，allow 覆盖两条交付线全部路径与簿记文件",
-  "base": "8beee34",
+  "task": "THESIS-31 index.ts 拆分（四）：IM 连接回调与渠道重载 - 24 个函数 + 2 个健康检查状态搬至 src/im-callbacks/**，index 仅保留导入、host 注入与 4 处计数复位",
+  "base": "e63bdfa",
   "allow": [
     ".gatescope.json",
-    "CLAUDE.md",
     "docs/issues4/README.md",
-    "docs/issues4/THESIS-29-index-split-im-commands.md",
-    "docs/issues4/THESIS-30-index-split-im-delivery.md",
-    "docs/thesis-29-index-split-im-commands-plan.md",
-    "docs/thesis-30-index-split-im-delivery-plan.md",
+    "docs/issues4/THESIS-31-index-split-im-callbacks.md",
+    "docs/thesis-31-index-split-im-callbacks-plan.md",
     "docs/审查记录.md",
     "src/index.ts",
-    "src/im-commands/**",
-    "src/im-delivery/**",
+    "src/im-callbacks/**",
     "tests/**"
   ]
 }
