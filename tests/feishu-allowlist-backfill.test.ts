@@ -31,10 +31,16 @@ const {
   getRegisteredGroup,
   deleteRegisteredGroup,
   backfillEmptyAllowlistsForChannelAccount,
-  clearSenderAllowlist,
   getChannelMount,
-  getAgentChannelMount,
+  listAgentChannelMountsByWorkspace,
 } = await import('../src/db.js');
+
+/** THESIS-26：按工作区列表取 mount，替代已删的按 jid 单条访问器。 */
+function findAgentChannelMount(channelJid: string, workspaceJid: string) {
+  return listAgentChannelMountsByWorkspace(workspaceJid).find(
+    (mount) => mount.channel_jid === channelJid,
+  );
+}
 
 beforeAll(() => {
   initDatabase();
@@ -153,7 +159,10 @@ describe('backfillEmptyAllowlistsForChannelAccount', () => {
 
     expect(getChannelMount('feishu:owner-projection')?.owner_im_id).toBeNull();
     expect(
-      getAgentChannelMount('feishu:owner-projection')?.owner_im_id,
+      findAgentChannelMount(
+        'feishu:owner-projection',
+        'web:owner-projection-workspace',
+      )?.owner_im_id,
     ).toBeNull();
 
     expect(
@@ -162,9 +171,12 @@ describe('backfillEmptyAllowlistsForChannelAccount', () => {
     expect(getChannelMount('feishu:owner-projection')?.owner_im_id).toBe(
       OWNER_A,
     );
-    expect(getAgentChannelMount('feishu:owner-projection')?.owner_im_id).toBe(
-      OWNER_A,
-    );
+    expect(
+      findAgentChannelMount(
+        'feishu:owner-projection',
+        'web:owner-projection-workspace',
+      )?.owner_im_id,
+    ).toBe(OWNER_A);
   });
 
   test("does not affect another channel account's locked groups", () => {
@@ -230,33 +242,5 @@ describe('backfillEmptyAllowlistsForChannelAccount', () => {
     expect(getRegisteredGroup('feishu:locked-1')?.sender_allowlist).toEqual([
       OWNER_A,
     ]);
-  });
-});
-
-describe('clearSenderAllowlist', () => {
-  test('sets sender_allowlist to null/undefined (unrestricted)', () => {
-    makeGroup('feishu:locked-1', ACCOUNT_A, []);
-    expect(getRegisteredGroup('feishu:locked-1')?.sender_allowlist).toEqual([]);
-
-    clearSenderAllowlist('feishu:locked-1');
-
-    // parseGroupRow converts SQL NULL → undefined
-    expect(
-      getRegisteredGroup('feishu:locked-1')?.sender_allowlist,
-    ).toBeUndefined();
-  });
-
-  test('clears even a populated allowlist', () => {
-    makeGroup('feishu:already-set', ACCOUNT_A, [OWNER_A, OWNER_B]);
-
-    clearSenderAllowlist('feishu:already-set');
-
-    expect(
-      getRegisteredGroup('feishu:already-set')?.sender_allowlist,
-    ).toBeUndefined();
-  });
-
-  test('is a no-op for non-existent jid', () => {
-    expect(() => clearSenderAllowlist('feishu:does-not-exist')).not.toThrow();
   });
 });

@@ -46,6 +46,18 @@ const memoryRoutes = (await import('../src/routes/memory.js')).default;
 const memoryService = await import('../src/memory-service.js');
 const memoryStore = await import('../src/memory-store.js');
 
+/** THESIS-26：hasRecallableWorkspaceMemoryCanonicalKey 已删；用列表访问器等价断言。 */
+function hasActiveMemoryCanonicalKey(
+  workspaceJid: string,
+  canonicalKey: string,
+): boolean {
+  return memoryStore
+    .listWorkspaceMemoryItems({ workspaceJid, limit: 100 })
+    .items.some(
+      (item) => item.canonicalKey === canonicalKey && item.status === 'active',
+    );
+}
+
 const WORKSPACE_A = 'web:memory-a';
 const WORKSPACE_B = 'web:memory-b';
 
@@ -114,7 +126,7 @@ afterAll(() => {
 describe('Workspace Memory v2 routes', () => {
   test('generic memory route cannot write the reserved Owner Profile key', async () => {
     expect(
-      memoryStore.hasRecallableWorkspaceMemoryCanonicalKey(
+      hasActiveMemoryCanonicalKey(
         WORKSPACE_A,
         memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
       ),
@@ -128,7 +140,7 @@ describe('Workspace Memory v2 routes', () => {
       body: { error: 'reserved_canonical_key' },
     });
     expect(
-      memoryStore.hasRecallableWorkspaceMemoryCanonicalKey(
+      hasActiveMemoryCanonicalKey(
         WORKSPACE_A,
         memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
       ),

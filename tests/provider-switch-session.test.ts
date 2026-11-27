@@ -30,7 +30,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  db.deleteAllSessionsForFolder('grp');
+  db.deleteWorkspaceSessions('grp');
 });
 
 /**

@@ -604,32 +604,6 @@ export function listChannelCursors(
   ).map(mapCursor);
 }
 
-/** Explicit CAS deletion for a decommissioned transport/scope. */
-export function deleteChannelCursor(input: {
-  provider: string;
-  accountId: string;
-  scope: string;
-  chatId?: string | null;
-  expectedPosition: number;
-  expectedTieBreaker?: string;
-}): boolean {
-  const changed = requireDatabase(database, 'Channel reliability')
-    .prepare(
-      `DELETE FROM channel_cursors
-       WHERE provider = ? AND account_id = ? AND scope = ? AND chat_id = ?
-         AND position = ? AND tie_breaker = ?`,
-    )
-    .run(
-      input.provider.trim(),
-      input.accountId.trim(),
-      input.scope.trim(),
-      input.chatId?.trim() || '',
-      input.expectedPosition,
-      input.expectedTieBreaker ?? '',
-    );
-  return changed.changes === 1;
-}
-
 interface InboxRow {
   id: string;
   provider: string;
@@ -735,13 +709,6 @@ export function recordChannelInbox(input: RecordChannelInboxInput): {
       .get(route.provider, route.accountId, externalMessageId) as InboxRow;
     return { created: inserted.changes === 1, item: mapInbox(row) };
   })();
-}
-
-export function getChannelInboxItem(id: string): ChannelInboxItem | undefined {
-  const row = requireDatabase(database, 'Channel reliability')
-    .prepare('SELECT * FROM channel_inbox WHERE id = ?')
-    .get(id) as InboxRow | undefined;
-  return row ? mapInbox(row) : undefined;
 }
 
 export function claimNextChannelInbox(
@@ -1225,20 +1192,6 @@ export function interruptChannelTurnRunsWithDeliveredEffects(
     .run(now, now, DELIVERED_EFFECT_RECONCILIATION_REASON, now).changes;
 }
 
-/**
- * Test entry point for the shared turn-run claim logic (lease, crash takeover).
- * Production never polls the next turn: turns are claimed by id through
- * `claimChannelTurnRunById`. Kept on purpose (ISSUE-21 B1); before wiring a
- * generic poller into production, decide whether it must filter by turn state.
- */
-export function claimNextChannelTurnRun(
-  owner: string,
-  leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string } = {},
-): ClaimedChannelTurnRun | undefined {
-  return claimChannelTurnRun(owner, leaseMs, options);
-}
-
 export function claimChannelTurnRunById(
   id: string,
   owner: string,
@@ -1686,10 +1639,6 @@ export function getUncertainChannelOutboxForTurn(
   return row ? mapOutbox(row) : undefined;
 }
 
-export function hasUncertainChannelOutbox(turnRunId: string): boolean {
-  return Boolean(getUncertainChannelOutboxForTurn(turnRunId));
-}
-
 /**
  * Every uncertain side effect awaiting reconciliation, oldest first.
  *
@@ -1741,20 +1690,6 @@ export function listRetryableChannelOutboxForTerminalTurns(
     )
     .all(now, ...TURN_TERMINAL, bounded) as OutboxRow[];
   return rows.map(mapOutbox);
-}
-
-/**
- * Test entry point for the shared outbox claim logic (lease, retry wait,
- * crash takeover). Production — inline delivery and the ISSUE-14 worker —
- * claims by id through `claimChannelOutboxById`, because this poller cannot
- * filter by turn state. Kept on purpose (ISSUE-21 B1).
- */
-export function claimNextChannelOutbox(
-  owner: string,
-  leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string } = {},
-): ClaimedChannelOutboxItem | undefined {
-  return claimChannelOutbox(owner, leaseMs, options);
 }
 
 export function claimChannelOutboxById(

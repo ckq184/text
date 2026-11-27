@@ -387,7 +387,14 @@ describe('each converged helper family has exactly one implementation', () => {
     // 放在 src/routes/ 会被 docs:check 要求入 API.md 路由索引。
     const shared = read('src/avatar-upload.ts');
     expect(shared).toContain('AVATAR_MAX_FILE_BYTES');
-    expect(shared).toMatch(/['`]image\/jpeg['`]\s*:\s*['`]\.jpg['`]/);
+    // THESIS-26 B8：MIME→扩展名映射并入 src/image-mime.ts，头像与渠道共用；
+    // 头像仍只接受基础 4 项（不含 feishu 的 bmp/tiff）。
+    expect(shared).toContain("from './image-mime.js'");
+    expect(shared).toContain('IMAGE_MIME_EXTENSIONS');
+    expect(shared).not.toMatch(/['`]image\/jpeg['`]\s*:\s*['`]\.jpg['`]/);
+    expect(read('src/image-mime.ts')).toMatch(
+      /['`]image\/jpeg['`]\s*:\s*['`]\.jpg['`]/,
+    );
     expect(shared).toContain("path.join(DATA_DIR, 'avatars')");
     for (const route of [
       'src/routes/config.ts',

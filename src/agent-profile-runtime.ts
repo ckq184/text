@@ -206,7 +206,7 @@ export function getWorkspaceRuntimeJids(
   return Array.from(new Set([...siblingJids, ...descendantJids]));
 }
 
-function collectWorkspaceRuntimeJids(
+export function collectWorkspaceRuntimeJids(
   deps: WebDeps,
   targets: WorkspaceRuntimeQuiesceTarget[],
 ): string[] {

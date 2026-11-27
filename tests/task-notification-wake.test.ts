@@ -96,8 +96,7 @@ describe('notification retry wake scheduling', () => {
 
       vi.advanceTimersByTime(1_000);
       for (let attempt = 1; attempt <= 5; attempt++) {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           `workspace-exhaust-worker-${attempt}`,
           60_000,
         )!;
@@ -208,8 +207,7 @@ describe('notification retry wake scheduling', () => {
       );
       vi.advanceTimersByTime(1_000);
       for (let attempt = 1; attempt <= 5; attempt++) {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           `workspace-expiry-worker-${attempt}`,
           2,
         )!;
@@ -229,11 +227,7 @@ describe('notification retry wake scheduling', () => {
         notification_attempt: 5,
       });
       expect(
-        db.claimTaskRunNotificationById(
-          created.run.id,
-          'must-not-replay-workspace',
-          60_000,
-        ),
+        db.claimNextTaskRunNotification('must-not-replay-workspace', 60_000),
       ).toBeUndefined();
     } finally {
       vi.useRealTimers();
@@ -311,8 +305,7 @@ describe('notification retry wake scheduling', () => {
       );
       vi.advanceTimersByTime(1_000);
       for (let attempt = 1; attempt < 5; attempt++) {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           `workspace-cancel-worker-${attempt}`,
           60_000,
         )!;
@@ -332,8 +325,7 @@ describe('notification retry wake scheduling', () => {
         );
         vi.advanceTimersByTime(1_000 * 2 ** Math.max(0, attempt - 1));
       }
-      const finalClaim = db.claimTaskRunNotificationById(
-        created.run.id,
+      const finalClaim = db.claimNextTaskRunNotification(
         'workspace-cancel-worker-5',
         2,
       )!;
@@ -407,8 +399,7 @@ describe('notification retry wake scheduling', () => {
         completedPayload,
       );
       vi.advanceTimersByTime(1_000);
-      const completedClaim = db.claimTaskRunNotificationById(
-        completed.run.id,
+      const completedClaim = db.claimNextTaskRunNotification(
         'group-cancel-completion-notifier',
         60_000,
       )!;
@@ -518,8 +509,7 @@ describe('notification retry wake scheduling', () => {
 
       const normal = prepare('normal-failure');
       vi.advanceTimersByTime(1_000);
-      const first = db.claimTaskRunNotificationById(
-        normal.created.run.id,
+      const first = db.claimNextTaskRunNotification(
         'cancelled-normal-attempt-1',
         60_000,
       )!;
@@ -549,8 +539,7 @@ describe('notification retry wake scheduling', () => {
       expect(retryWake).not.toBeNull();
       expect(new Date(retryWake!).getTime()).toBeGreaterThan(Date.now());
       vi.advanceTimersByTime(1_000);
-      const second = db.claimTaskRunNotificationById(
-        normal.created.run.id,
+      const second = db.claimNextTaskRunNotification(
         'cancelled-normal-attempt-2',
         60_000,
       )!;
@@ -575,8 +564,7 @@ describe('notification retry wake scheduling', () => {
 
       const crashed = prepare('early-crash');
       vi.advanceTimersByTime(1_000);
-      const crashedFirst = db.claimTaskRunNotificationById(
-        crashed.created.run.id,
+      const crashedFirst = db.claimNextTaskRunNotification(
         'cancelled-crash-attempt-1',
         2,
       )!;
@@ -589,8 +577,7 @@ describe('notification retry wake scheduling', () => {
       ).toBe(true);
       vi.advanceTimersByTime(5);
       expect(db.getNextTaskRunWakeAt()).not.toBeNull();
-      const crashedSecond = db.claimTaskRunNotificationById(
-        crashed.created.run.id,
+      const crashedSecond = db.claimNextTaskRunNotification(
         'cancelled-crash-attempt-2',
         60_000,
       )!;
@@ -741,8 +728,7 @@ describe('notification retry wake scheduling', () => {
     ).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 1_050));
     for (let attempt = 1; attempt <= 5; attempt++) {
-      const claim = db.claimTaskRunNotificationById(
-        created.run.id,
+      const claim = db.claimNextTaskRunNotification(
         `crashed-worker-${attempt}`,
         2,
       )!;
@@ -759,11 +745,7 @@ describe('notification retry wake scheduling', () => {
       notification_attempt: 5,
     });
     expect(
-      db.claimTaskRunNotificationById(
-        created.run.id,
-        'must-not-replay',
-        60_000,
-      ),
+      db.claimNextTaskRunNotification('must-not-replay', 60_000),
     ).toBeUndefined();
     const raw = db.getTaskRunById(created.run.id) as unknown as {
       notification_payload: string | null;
@@ -834,16 +816,14 @@ describe('notification retry wake scheduling', () => {
     ).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 1_050));
     for (let attempt = 1; attempt < 5; attempt++) {
-      const claim = db.claimTaskRunNotificationById(
-        created.run.id,
+      const claim = db.claimNextTaskRunNotification(
         `late-crashed-worker-${attempt}`,
         2,
       )!;
       expect(claim.attempt).toBe(attempt);
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
-    const finalClaim = db.claimTaskRunNotificationById(
-      created.run.id,
+    const finalClaim = db.claimNextTaskRunNotification(
       'late-crashed-worker-5',
       2,
     )!;
@@ -904,11 +884,7 @@ describe('notification retry wake scheduling', () => {
     expect(new Date(wakeAt!).getTime()).toBeGreaterThan(Date.now());
 
     await new Promise((resolve) => setTimeout(resolve, 1_050));
-    const freshB = db.claimTaskRunNotificationById(
-      created.run.id,
-      'fresh-b-worker',
-      60_000,
-    )!;
+    const freshB = db.claimNextTaskRunNotification('fresh-b-worker', 60_000)!;
     expect(freshB).toMatchObject({ attempt: 1, payload: payloadB });
     expect(
       db.completeTaskRunNotificationAttempt(freshB, {

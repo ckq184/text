@@ -29,23 +29,15 @@ export function stripVirtualJidSuffix(jid: string): string {
 }
 
 /**
- * Escape a value for safe inclusion in a CSV cell. Covers two concerns:
- *  1. CSV/formula injection — spreadsheet apps execute a cell whose text starts
- *     with `= + - @` (or a leading tab/CR). Prefix a single quote so the value
- *     is treated as literal text. Must be applied to every user-controllable
- *     field exported to CSV.
- *  2. Delimiter quoting — wrap in double quotes (doubling any internal quote)
- *     when the value contains a comma, quote, or newline.
+ * Format an elapsed duration for streaming-card status text.
+ * Shared by the Feishu and QQ cards, which previously kept identical copies.
  */
-export function escapeCsvField(value: unknown): string {
-  let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@\t\r]/.test(text)) {
-    text = `'${text}`;
-  }
-  if (text.includes(',') || text.includes('"') || text.includes('\n')) {
-    return `"${text.replace(/"/g, '""')}"`;
-  }
-  return text;
+export function formatElapsed(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const min = Math.floor(sec / 60);
+  return `${min}m ${Math.floor(sec % 60)}s`;
 }
 
 /**

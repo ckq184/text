@@ -1516,7 +1516,7 @@ async function runScriptTaskInner(
     const scriptResult = await runScript(
       task.script_command,
       task.group_folder,
-      { ownerId: account?.id, signal: abortSignal },
+      { signal: abortSignal },
     );
 
     if (scriptResult.aborted) {

@@ -20,6 +20,13 @@ vi.mock('../src/config.js', async () => ({
 
 const db = await import('../src/db.js');
 
+/** THESIS-26：按工作区列表取 mount，替代已删的按 jid 单条访问器。 */
+function findAgentChannelMount(channelJid: string, workspaceJid: string) {
+  return db
+    .listAgentChannelMountsByWorkspace(workspaceJid)
+    .find((mount) => mount.channel_jid === channelJid);
+}
+
 beforeAll(() => {
   db.initDatabase();
 });
@@ -153,7 +160,9 @@ describe('canonical workspace compatibility mirrors', () => {
       reply_policy: 'mirror',
     });
 
-    expect(db.getAgentChannelMount('qq:c2c:mirror-chat-c')).toMatchObject({
+    expect(
+      findAgentChannelMount('qq:c2c:mirror-chat-c', 'web:mirror-workspace-c'),
+    ).toMatchObject({
       channel_jid: 'qq:c2c:mirror-chat-c',
       agent_profile_id: profile.id,
       owner_user_id: 'owner-c',
@@ -170,13 +179,17 @@ describe('canonical workspace compatibility mirrors', () => {
       identityPrompt: '先审查风险。',
     });
     db.assignWorkspaceAgentProfile('mirror-workspace-c', nextProfile.id);
-    expect(db.getAgentChannelMount('qq:c2c:mirror-chat-c')).toMatchObject({
+    expect(
+      findAgentChannelMount('qq:c2c:mirror-chat-c', 'web:mirror-workspace-c'),
+    ).toMatchObject({
       agent_profile_id: nextProfile.id,
       workspace_folder: 'mirror-workspace-c',
     });
 
     db.deleteRegisteredGroup('qq:c2c:mirror-chat-c');
-    expect(db.getAgentChannelMount('qq:c2c:mirror-chat-c')).toBeUndefined();
+    expect(
+      findAgentChannelMount('qq:c2c:mirror-chat-c', 'web:mirror-workspace-c'),
+    ).toBeUndefined();
   });
 
   test('provider session deletion removes runtime-session projections atomically', () => {
@@ -203,7 +216,13 @@ describe('canonical workspace compatibility mirrors', () => {
       ),
     ).toBeDefined();
 
-    expect(db.deleteSessionsByProviderId('provider-to-delete')).toMatchObject({
+    expect(
+      db.deleteSessionsByProviderIdAroundCommit(
+        'provider-to-delete',
+        undefined,
+        () => undefined,
+      ),
+    ).toMatchObject({
       deletedCount: 1,
       affectedFolders: ['mirror-workspace-provider'],
     });
@@ -250,7 +269,10 @@ describe('canonical workspace compatibility mirrors', () => {
       target_agent_id: 'product-session-delete-me',
     });
     expect(
-      db.getAgentChannelMount('qq:c2c:mirror-delete-agent-channel'),
+      findAgentChannelMount(
+        'qq:c2c:mirror-delete-agent-channel',
+        'web:mirror-workspace-delete-agent',
+      ),
     ).toBeDefined();
 
     db.deleteAgent('product-session-delete-me');
@@ -262,7 +284,10 @@ describe('canonical workspace compatibility mirrors', () => {
       ),
     ).toBeUndefined();
     expect(
-      db.getAgentChannelMount('qq:c2c:mirror-delete-agent-channel'),
+      findAgentChannelMount(
+        'qq:c2c:mirror-delete-agent-channel',
+        'web:mirror-workspace-delete-agent',
+      ),
     ).toBeUndefined();
     expect(
       db.getRegisteredGroup('qq:c2c:mirror-delete-agent-channel')
@@ -296,7 +321,10 @@ describe('canonical workspace compatibility mirrors', () => {
       db.getWorkspaceRecord('web:mirror-delete-workspace'),
     ).toBeUndefined();
     expect(
-      db.getAgentChannelMount('qq:c2c:mirror-delete-workspace-channel'),
+      findAgentChannelMount(
+        'qq:c2c:mirror-delete-workspace-channel',
+        'web:mirror-delete-workspace',
+      ),
     ).toBeUndefined();
     expect(
       db.getRegisteredGroup('qq:c2c:mirror-delete-workspace-channel')

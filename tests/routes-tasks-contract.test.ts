@@ -164,40 +164,12 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  for (const id of [
-    'dirty-source-task',
-    'queued-route-task',
-    'revision-route-task',
-    'restore-route-task',
-    'runs-route-task',
-    'frequency-route-task',
-    'history-route-task',
-    'cancelled-history-route-task',
-    'future-once-restore-task',
-    'past-once-restore-task',
-    'paused-once-cancel-task',
-    'final-agent-definition-task',
-    'final-script-definition-task',
-    'script-to-agent-definition-task',
-    'unsafe-script-route-task',
-    'script-permissions-task',
-    'cancel-no-scheduler-task',
-    'capacity-live-task',
-    'capacity-deleted-task',
-    'purge-route-task-a',
-    'purge-route-task-b',
-    'purge-live-route-task',
-    'purge-stale-route-task-a',
-    'purge-stale-route-task-b',
-    'route-move-task',
-    'delivered-group-list-task',
-  ]) {
-    try {
-      db.deleteTask(id);
-    } catch {
-      /* ignore */
-    }
-  }
+  // THESIS-26：db.deleteTask 删除后不再逐个清理；每个用例用全新库，避免
+  // 上一用例的可领取 run 抢占 claimNextTaskRun 或残留任务 id。
+  db.closeDatabase();
+  fs.rmSync(tmpStoreDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpStoreDir, { recursive: true });
+  db.initDatabase();
   seedGroup();
   webDepsState.current = null;
   webContext.setWebDeps({} as any);
@@ -399,7 +371,6 @@ describe('tasks route ownership and cleanup contract', () => {
         status: 'paused',
       });
     });
-    db.deleteTask(body.taskId);
   });
 
   test('moving a task updates its concrete delivery route', async () => {
@@ -432,7 +403,6 @@ describe('tasks route ownership and cleanup contract', () => {
 
   test('DELETE soft-deletes the task, retains history, and never deletes the source workspace', async () => {
     createTask('dirty-source-task', OWNER_ID);
-    db.updateTaskWorkspace('dirty-source-task', GROUP_JID, GROUP_FOLDER);
     const marker = path.join(tmpGroupsDir, GROUP_FOLDER, 'keep.txt');
     fs.writeFileSync(marker, 'workspace data');
 

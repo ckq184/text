@@ -14,23 +14,6 @@ interface ScriptRunResult {
   durationMs: number;
 }
 
-let activeScriptCount = 0;
-let nextScriptRunId = 1;
-
-interface ActiveScriptRun {
-  child: ChildProcess;
-  ownerId?: string;
-  groupFolder: string;
-  abort: () => void;
-  settled: Promise<void>;
-}
-
-const activeScriptRuns = new Map<number, ActiveScriptRun>();
-
-export function getActiveScriptCount(): number {
-  return activeScriptCount;
-}
-
 function killScriptProcessTree(child: ChildProcess): void {
   const pid = child.pid;
   if (!pid) return;
@@ -49,52 +32,19 @@ function killScriptProcessTree(child: ChildProcess): void {
   }
 }
 
-export async function terminateScriptsForOwner(
-  userId: string,
-): Promise<number> {
-  const targets = [...activeScriptRuns.values()].filter(
-    (run) => run.ownerId === userId,
-  );
-  // Use the same state transition as AbortSignal cancellation. Killing the
-  // process tree directly would leave `aborted=false`; a SIGKILL close event
-  // with a null exit code could then be misclassified as a successful script.
-  for (const run of targets) run.abort();
-  await Promise.all(
-    targets.map((run) =>
-      Promise.race([
-        run.settled,
-        new Promise<void>((_, reject) =>
-          setTimeout(
-            () => reject(new Error('Timed out terminating host script task')),
-            5_000,
-          ).unref?.(),
-        ),
-      ]),
-    ),
-  );
-  return targets.length;
-}
-
 const MAX_BUFFER = 1024 * 1024; // 1MB
 
 export async function runScript(
   command: string,
   groupFolder: string,
-  options?: { ownerId?: string; signal?: AbortSignal },
+  options?: { signal?: AbortSignal },
 ): Promise<ScriptRunResult> {
   const { containerTimeout: taskTimeout } = getSystemSettings();
   const cwd = path.join(GROUPS_DIR, groupFolder);
   const startTime = Date.now();
 
-  activeScriptCount++;
-
   try {
     return await new Promise<ScriptRunResult>((resolve) => {
-      const runId = nextScriptRunId++;
-      let settleRun!: () => void;
-      const settled = new Promise<void>((settle) => {
-        settleRun = settle;
-      });
       let stdout = '';
       let stderr = '';
       let timedOut = false;
@@ -135,9 +85,6 @@ export async function runScript(
         finished = true;
         clearTimeout(timeout);
         options?.signal?.removeEventListener('abort', onAbort);
-        activeScriptRuns.delete(runId);
-        activeScriptCount--;
-        settleRun();
         const durationMs = Date.now() - startTime;
 
         if (timedOut) {
@@ -159,16 +106,8 @@ export async function runScript(
       };
       child.once('error', (err) => finish(1, err));
       child.once('close', (code) => finish(code));
-      activeScriptRuns.set(runId, {
-        child,
-        ownerId: options?.ownerId,
-        groupFolder,
-        abort: onAbort,
-        settled,
-      });
     });
   } catch (err) {
-    activeScriptCount--;
     const durationMs = Date.now() - startTime;
     logger.error(
       { command: command.slice(0, 100), groupFolder, err },

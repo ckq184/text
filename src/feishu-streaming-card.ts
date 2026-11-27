@@ -18,6 +18,7 @@
 import * as lark from '@larksuiteoapi/node-sdk';
 import { createHash } from 'crypto';
 import { logger } from './logger.js';
+import { formatElapsed } from './utils.js';
 import { optimizeMarkdownStyle } from './feishu-markdown-style.js';
 import {
   buildAgentReplyCard,
@@ -448,14 +449,6 @@ interface TaskRunState {
 interface ToolCallMeta {
   skillName?: string;
   toolInput?: Record<string, unknown>;
-}
-
-function formatElapsed(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = Math.floor(sec / 60);
-  return `${min}m ${Math.floor(sec % 60)}s`;
 }
 
 // ─── Auxiliary State & Builder ────────────────────────────────

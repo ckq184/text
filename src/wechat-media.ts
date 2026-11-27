@@ -40,6 +40,7 @@ import {
   MAX_FILE_SIZE,
 } from './im-downloader.js';
 import { detectImageMimeType } from './image-detector.js';
+import { imageExtensionForMime } from './image-mime.js';
 import { downloadAndDecryptMedia } from './wechat-crypto.js';
 import { DEFAULT_CDN_BASE_URL } from './wechat-outbound.js';
 
@@ -158,13 +159,7 @@ export function createWeChatMedia(
         'image',
         (buffer) => {
           const mimeType = detectImageMimeType(buffer);
-          const extMap: Record<string, string> = {
-            'image/jpeg': '.jpg',
-            'image/png': '.png',
-            'image/gif': '.gif',
-            'image/webp': '.webp',
-          };
-          return `wechat_img_${msgIdentifier}${extMap[mimeType] ?? '.jpg'}`;
+          return `wechat_img_${msgIdentifier}${imageExtensionForMime(mimeType)}`;
         },
       );
       if (!result) return {};

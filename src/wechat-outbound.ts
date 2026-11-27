@@ -57,6 +57,7 @@ import { logger } from './logger.js';
 import { MAX_FILE_SIZE } from './im-downloader.js';
 import { uploadMediaBuffer } from './wechat-crypto.js';
 import { markdownToPlainText, splitTextChunks } from './im-utils.js';
+import { imageExtensionForMime } from './image-mime.js';
 import { DEFAULT_BASE_URL } from './wechat-api.js';
 
 // ─── Constants ──────────────────────────────────────────────────
@@ -280,13 +281,7 @@ export function createWeChatSender(
       );
     }
 
-    const extMap: Record<string, string> = {
-      'image/jpeg': '.jpg',
-      'image/png': '.png',
-      'image/gif': '.gif',
-      'image/webp': '.webp',
-    };
-    const ext = extMap[mimeType] ?? '.jpg';
+    const ext = imageExtensionForMime(mimeType);
     const resolvedFileName = fileName ?? `image_${Date.now()}${ext}`;
 
     let visibleSent = false;

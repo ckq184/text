@@ -31,6 +31,26 @@ const route = {
   threadId: 'thread-1',
 };
 
+/**
+ * THESIS-26：getChannelInboxItem 已删；recordChannelInbox 的重复分支返回既有
+ * 行，用它读取状态/规范化负载，不新增生产访问器。
+ */
+function readInboxItem(item: {
+  provider: string;
+  accountId: string;
+  sourceJid: string;
+  chatId: string;
+  externalMessageId: string;
+}) {
+  return reliability.recordChannelInbox({
+    provider: item.provider,
+    accountId: item.accountId,
+    sourceJid: item.sourceJid,
+    chatId: item.chatId,
+    externalMessageId: item.externalMessageId,
+  }).item;
+}
+
 beforeAll(() => db.initDatabase());
 afterAll(() => {
   db.closeDatabase();
@@ -147,26 +167,6 @@ describe('channel reliability schema v60', () => {
         }),
       ]),
     );
-    expect(
-      reliability.deleteChannelCursor({
-        provider: 'feishu',
-        accountId: 'bot-primary',
-        scope: 'message_backfill',
-        chatId: 'chat-1',
-        expectedPosition: 99,
-        expectedTieBreaker: 'message-b',
-      }),
-    ).toBe(false);
-    expect(
-      reliability.deleteChannelCursor({
-        provider: 'feishu',
-        accountId: 'bot-primary',
-        scope: 'message_backfill',
-        chatId: 'chat-1',
-        expectedPosition: 100,
-        expectedTieBreaker: 'message-b',
-      }),
-    ).toBe(true);
   });
 });
 
@@ -196,7 +196,7 @@ describe('durable channel inbox', () => {
       id: target.id,
       accountId: 'bot-secondary',
     });
-    expect(reliability.getChannelInboxItem(first.id)?.status).toBe('queued');
+    expect(readInboxItem(first)?.status).toBe('queued');
     expect(
       reliability.updateClaimedChannelInbox(targetClaim, {
         normalizedPayload: { text: 'normalized target' },
@@ -210,7 +210,7 @@ describe('durable channel inbox', () => {
         '2026-07-22T23:59:00.200Z',
       ),
     ).toBe(true);
-    expect(reliability.getChannelInboxItem(target.id)).toMatchObject({
+    expect(readInboxItem(targetClaim)).toMatchObject({
       status: 'ignored',
       normalizedPayload: { text: 'normalized target' },
       error: 'mention gate rejected',
@@ -278,9 +278,7 @@ describe('durable channel inbox', () => {
     expect(
       reliability.completeChannelInbox(claimTwo, '2026-07-23T00:00:03.100Z'),
     ).toBe(true);
-    expect(reliability.getChannelInboxItem(first.item.id)?.status).toBe(
-      'processed',
-    );
+    expect(readInboxItem(first.item)?.status).toBe('processed');
   });
 
   test('renews a slow inbox claim and allows reclaim only after heartbeats stop', () => {
@@ -561,10 +559,11 @@ describe('durable channel turn runs', () => {
       run: { id: created.run.id },
     });
 
-    const firstClaim = reliability.claimNextChannelTurnRun(
+    const firstClaim = reliability.claimChannelTurnRunById(
+      created.run.id,
       'turn-worker',
       1_000,
-      { now: '2026-07-23T01:00:01.000Z' },
+      '2026-07-23T01:00:01.000Z',
     )!;
     expect(firstClaim).toMatchObject({
       id: created.run.id,
@@ -606,10 +605,11 @@ describe('durable channel turn runs', () => {
         '2026-07-23T01:00:02.000Z',
       ),
     ).toBe(true);
-    const secondClaim = reliability.claimNextChannelTurnRun(
+    const secondClaim = reliability.claimChannelTurnRunById(
+      created.run.id,
       'turn-worker-two',
       1_000,
-      { now: '2026-07-23T01:00:02.100Z' },
+      '2026-07-23T01:00:02.100Z',
     )!;
     expect(secondClaim.leaseToken).toBe(2);
     expect(
@@ -637,9 +637,12 @@ describe('durable channel turn runs', () => {
       idempotencyKey: 'turn:expired',
       now: '2026-07-23T01:01:00.000Z',
     });
-    reliability.claimNextChannelTurnRun('crashed-worker', 1_000, {
-      now: '2026-07-23T01:01:00.100Z',
-    });
+    reliability.claimChannelTurnRunById(
+      run.run.id,
+      'crashed-worker',
+      1_000,
+      '2026-07-23T01:01:00.100Z',
+    );
     expect(
       reliability.interruptExpiredChannelTurnRuns('2026-07-23T01:01:01.101Z'),
     ).toBe(1);
@@ -778,9 +781,12 @@ describe('per-artifact durable channel outbox', () => {
       }),
     ).toThrow('Outbox idempotency conflict');
 
-    const claim = reliability.claimNextChannelOutbox('sender-one', 1_000, {
-      now: '2026-07-23T02:00:00.200Z',
-    })!;
+    const claim = reliability.claimChannelOutboxById(
+      created.item.id,
+      'sender-one',
+      1_000,
+      '2026-07-23T02:00:00.200Z',
+    )!;
     expect(
       reliability.markChannelOutboxSending(claim, '2026-07-23T02:00:00.300Z'),
     ).toBe(true);
@@ -812,9 +818,12 @@ describe('per-artifact durable channel outbox', () => {
       attempt: 1,
     });
     expect(
-      reliability.claimNextChannelOutbox('sender-two', 1_000, {
-        now: '2026-07-23T02:00:02.000Z',
-      }),
+      reliability.claimChannelOutboxById(
+        created.item.id,
+        'sender-two',
+        1_000,
+        '2026-07-23T02:00:02.000Z',
+      ),
     ).toBeUndefined();
 
     const failedCreated = reliability.enqueueChannelOutbox({
@@ -826,10 +835,11 @@ describe('per-artifact durable channel outbox', () => {
       payload: { path: 'failed.pdf' },
       now: '2026-07-23T02:00:02.100Z',
     });
-    const failedClaim = reliability.claimNextChannelOutbox(
+    const failedClaim = reliability.claimChannelOutboxById(
+      failedCreated.item.id,
       'sender-three',
       1_000,
-      { now: '2026-07-23T02:00:02.200Z' },
+      '2026-07-23T02:00:02.200Z',
     )!;
     expect(
       reliability.markChannelOutboxSending(
@@ -862,9 +872,12 @@ describe('per-artifact durable channel outbox', () => {
       attempt: 1,
     });
     expect(
-      reliability.claimNextChannelOutbox('sender-four', 1_000, {
-        now: '2026-07-23T02:00:04.000Z',
-      }),
+      reliability.claimChannelOutboxById(
+        failedCreated.item.id,
+        'sender-four',
+        1_000,
+        '2026-07-23T02:00:04.000Z',
+      ),
     ).toBeUndefined();
   });
 
@@ -878,9 +891,12 @@ describe('per-artifact durable channel outbox', () => {
       payload: { path: 'deliverables/report.pdf' },
       now: '2026-07-23T02:01:00.000Z',
     });
-    const claim = reliability.claimNextChannelOutbox('file-sender', 2_000, {
-      now: '2026-07-23T02:01:00.100Z',
-    })!;
+    const claim = reliability.claimChannelOutboxById(
+      queued.item.id,
+      'file-sender',
+      2_000,
+      '2026-07-23T02:01:00.100Z',
+    )!;
     expect(
       reliability.markChannelOutboxUploading(claim, '2026-07-23T02:01:00.200Z'),
     ).toBe(true);
@@ -916,9 +932,12 @@ describe('per-artifact durable channel outbox', () => {
       payload: { path: 'image.png' },
       now: '2026-07-23T02:02:00.000Z',
     });
-    reliability.claimNextChannelOutbox('image-sender', 100, {
-      now: '2026-07-23T02:02:00.000Z',
-    });
+    reliability.claimChannelOutboxById(
+      queued.item.id,
+      'image-sender',
+      100,
+      '2026-07-23T02:02:00.000Z',
+    );
     expect(
       reliability.reconcileExpiredChannelOutbox('2026-07-23T02:02:00.101Z'),
     ).toEqual({ retryable: 1, uncertain: 0 });
@@ -1105,10 +1124,11 @@ describe('durable streaming card state and cleanup', () => {
       idempotencyKey: 'old-turn',
       now: '2020-01-01T00:00:00.000Z',
     }).run;
-    const turnClaim = reliability.claimNextChannelTurnRun(
+    const turnClaim = reliability.claimChannelTurnRunById(
+      turn.id,
       'old-turn-worker',
       1_000,
-      { now: '2020-01-01T00:00:00.100Z' },
+      '2020-01-01T00:00:00.100Z',
     )!;
     reliability.completeChannelTurnRun(turnClaim, {
       now: '2020-01-01T00:00:00.200Z',
@@ -1121,10 +1141,11 @@ describe('durable streaming card state and cleanup', () => {
       payload: { large: 'payload' },
       now: '2020-01-01T00:00:00.000Z',
     });
-    const outboxClaim = reliability.claimNextChannelOutbox(
+    const outboxClaim = reliability.claimChannelOutboxById(
+      outbox.item.id,
       'old-outbox-worker',
       1_000,
-      { now: '2020-01-01T00:00:00.100Z' },
+      '2020-01-01T00:00:00.100Z',
     )!;
     reliability.completeChannelOutbox(outboxClaim, {
       providerMessageId: 'old-provider-message',
@@ -1160,7 +1181,7 @@ describe('durable streaming card state and cleanup', () => {
       inboxDeleted: 0,
       turnsDeleted: 0,
     });
-    expect(reliability.getChannelInboxItem(inbox.item.id)).toMatchObject({
+    expect(readInboxItem(inbox.item)).toMatchObject({
       rawPayload: null,
       normalizedPayload: null,
     });

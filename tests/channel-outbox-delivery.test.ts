@@ -92,7 +92,7 @@ describe('channel outbox physical delivery transaction', () => {
     expect(first.status).toBe('uncertain');
     // `_close` must not put this execution into retry_wait. The index performs
     // this same check before runtime.retry and commits the application cursor.
-    expect(store.hasUncertainChannelOutbox(runtime.runId)).toBe(true);
+    expect(store.getUncertainChannelOutboxForTurn(runtime.runId)).toBeDefined();
     expect(
       runtime.interrupt('Uncertain file delivery requires manual review'),
     ).toBe(true);
@@ -134,7 +134,7 @@ describe('channel outbox physical delivery transaction', () => {
       itemId: first.itemId,
     });
     expect(physicalSends).toBe(1);
-    expect(store.hasUncertainChannelOutbox(runtime.runId)).toBe(true);
+    expect(store.getUncertainChannelOutboxForTurn(runtime.runId)).toBeDefined();
 
     const uncertain = store.getChannelOutboxItem(first.itemId)!;
     expect(

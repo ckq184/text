@@ -24,8 +24,15 @@ const {
   getSessionProviderId,
   setSessionProviderId,
   deleteSession,
-  deleteSessionsByProviderId,
+  deleteSessionsByProviderIdAroundCommit,
 } = await import('../src/db.js');
+
+// THESIS-26：生产只走 AroundCommit 包装；测试用空 commit 保留原断言面。
+const deleteSessionsByProviderId = (
+  providerId: string,
+  options?: { includeUnboundFolders?: string[] },
+) =>
+  deleteSessionsByProviderIdAroundCommit(providerId, options, () => undefined);
 
 beforeAll(() => {
   initDatabase();
