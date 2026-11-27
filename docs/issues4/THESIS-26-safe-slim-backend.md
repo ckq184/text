@@ -78,4 +78,4 @@ B3 要把对应测试改为测公共路径或随函数删除；被删函数若�
   - ④ 范围：`node scripts/check-scope.mjs` 52 路径通过；`git diff --stat 85d3663..HEAD` 见交付提交。
 - **D-S2**：按用户拍板选 ③，本包不改 `tsconfig.json`；`noUnusedLocals` 留 THESIS-28。
 - **审查**：规格符合性有条件通过（Critical 0 / Major 2 / Minor 4），代码质量有条件通过（Critical 0 / Major 1 / Minor 7）；两处 Major（保留键断言恒假、B5/B6/B7 用例缺失）已修，可修 Minor 已处置，其余登记于 `docs/审查记录.md` 与 plan §8。
-- **风险/未做**：并行 THESIS-35 与本次在 `.gatescope.json`、`docs/issues4/README.md`、`src/ipc/{watcher,message-delivery,image-delivery}.ts` 共 5 个文件冲突，合并时取"共享 deps + 去 userId"组合并重跑 IPC 测试；`src/ipc/file-delivery.ts` 的第四份 `IpcChannelOutboxDeliveryRef` 副本留后续；未推送、未合入 main。
+- **风险/未做**：并行 THESIS-35 与本次在 `.gatescope.json`、`docs/issues4/README.md`、`src/ipc/{watcher,message-delivery,image-delivery}.ts` 共 5 个文件冲突，合并时取"共享 deps + 去 userId"组合并重跑 IPC 测试；`src/ipc/file-delivery.ts` 的第四份 `IpcChannelOutboxDeliveryRef` 副本留后续；已合入 main（`0dc4133`），未推送。

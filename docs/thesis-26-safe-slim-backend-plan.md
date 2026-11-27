@@ -217,4 +217,4 @@
 ### 8.5 并行与交付
 
 - 与 THESIS-35 的 `git merge-tree` 预演冲突 5 个文件：`.gatescope.json`、`docs/issues4/README.md`、`src/ipc/{watcher,message-delivery,image-delivery}.ts`。合并时保留双方 allow/索引，IPC 三文件取"共享 deps 结构 + 35 去掉 userId 参数"的组合，并重跑 `tests/ipc-*`、`task-notification-*`。
-- 未推送、未合入 main；由用户验收后发起。
+- 已按用户指示合入 main：合并提交 `0dc4133`；未推送。
