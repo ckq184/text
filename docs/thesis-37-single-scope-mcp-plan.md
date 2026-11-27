@@ -5,6 +5,7 @@
 > 基线：`340520b`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（43.5s）。
 > 分支 / 工作树：`claude/thesis-37-single-scope-mcp` / `.claude/worktrees/thesis-37`。
 > 版本：v1.1（2026-11-27，补 §10 执行偏差与审查处置）。
+> 变基：合入前变基到含 THESIS-36 的 `fcc93aa`；对应提交 `23e4292` / `1acdb8d` / `ebe7f92` / `35a7909` / `6e608c1`，合入 `5dbf759`。
 
 ## 1. 目标与完成条件
 
