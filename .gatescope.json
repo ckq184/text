@@ -1,15 +1,14 @@
 {
-  "task": "THESIS-29 index.ts 拆分（二）：IM 斜杠命令 - 把 handleCommand、15 个 handle*Command（issue 旧口径写 17）、/recall、对话标题生成与 /spawn 从 src/index.ts 搬到 src/im-commands/**，只搬代码不改行为；宿主动作经 ImCommandRuntime 显式注入；契约测试改读新路径",
-  "base": "e3aa7dc",
+  "task": "THESIS-30 index.ts 拆分（三）：IM 投递与指示器 - 把 outbox 作用域与 durable 投递、重试发送、系统通知与主动回退、任务图片/文件发送、typing 与处理中指示器、周期性流式缓冲从 src/index.ts 搬到 src/im-delivery/**，只搬代码不改行为；宿主动作经 ImDeliveryHost 注入，失败计数改由 send 模块导出复位；契约测试改读新路径",
+  "base": "83731f6",
   "allow": [
     ".gatescope.json",
-    "CLAUDE.md",
-    "docs/thesis-29-index-split-im-commands-plan.md",
-    "docs/issues4/THESIS-29-index-split-im-commands.md",
+    "docs/thesis-30-index-split-im-delivery-plan.md",
+    "docs/issues4/THESIS-30-index-split-im-delivery.md",
     "docs/issues4/README.md",
     "docs/审查记录.md",
     "src/index.ts",
-    "src/im-commands/**",
+    "src/im-delivery/**",
     "tests/**"
   ]
 }
