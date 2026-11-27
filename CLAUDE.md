@@ -200,7 +200,7 @@ Host 模式没有 `maxConcurrentHostProcesses` 配置，也不得实现为全局
 
 ### 6.4 IM 命令
 
-当前命令由 `src/index.ts` 的 `handleCommand()` 分发：
+当前命令由 `src/im-commands/index.ts` 的 `handleCommand()` 分发：
 
 - 只读：`/list`、`/ls`、`/status`、`/where`、`/recall`、`/rc`、`/allowlist`
 - 变更：`/clear`、`/bind`、`/unbind`、`/new`、`/sw`、`/spawn`

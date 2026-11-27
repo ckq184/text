@@ -95,11 +95,23 @@ describe('group_created WebSocket producer', () => {
       body.indexOf('broadcastGroupCreated('),
     );
 
-    // 两条非 Web 创建路径都经 registerGroup。
-    const newCommandStart = source.indexOf('async function handleNewCommand(');
+    // 两条非 Web 创建路径都经 registerGroup。THESIS-29：/new 已搬到
+    // src/im-commands/change.ts，断言内容不变。
+    const newCommandSource = fs
+      .readFileSync(
+        path.join(process.cwd(), 'src/im-commands/change.ts'),
+        'utf8',
+      )
+      .replace(/\r\n/g, '\n');
+    const newCommandStart = newCommandSource.indexOf(
+      'export async function handleNewCommand(',
+    );
     expect(newCommandStart).toBeGreaterThanOrEqual(0);
     expect(
-      source.slice(newCommandStart, source.indexOf('\n}\n', newCommandStart)),
+      newCommandSource.slice(
+        newCommandStart,
+        newCommandSource.indexOf('\n}\n', newCommandStart),
+      ),
     ).toContain('registerGroup(newJid, newGroup)');
     const ipc = fs.readFileSync(
       path.join(process.cwd(), 'src/ipc/skill-registry-ops.ts'),

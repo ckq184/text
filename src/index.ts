@@ -9,7 +9,7 @@
  * - IM 路由解析与群绑定（resolveImRoute / resolveEffectiveGroup / unbindImGroup）
  * - 渠道输出口：deliverScopedChannelOutput、sendImWithRetry、各类系统通知、
  *   任务图片/文件投递与 IPC 结算
- * - IM 命令处理（handleCommand：/bind /new /allow /recall 等）
+ * - IM 命令处理已迁至 src/im-commands/**（handleCommand：/bind /new /allow /recall 等）
  * - 状态持久化与群元数据同步（loadState / saveState / registerGroup / syncGroupMetadata）
  * - 群消息主流程（processGroupMessages）与任务 IPC（processTaskIpc）
  * - Agent 运行核心（runAgent）与会话处理（processAgentConversation）
@@ -128,7 +128,6 @@ import {
   getAgentBuilderInputMessage,
   getMessageChannelTurnContext,
   getMessage,
-  getUserById,
   getMessagesSince,
   getNewMessages,
   getRouterState,
@@ -175,7 +174,6 @@ import {
   getAgentProfileForWorkspace,
   getWorkspaceInteractionMode,
   listAgentsByJid,
-  getMessagesPage,
   getImContextBinding,
   getImContextBindingByRootMessageId,
   upsertImContextBinding,
@@ -185,7 +183,6 @@ import {
   getChannelMount,
   migrateAgentProfileAutoCompactWindow,
   getChannelAccount,
-  getLegacyChannelAccount,
   listEnabledChannelAccounts,
   updateChannelAccountAuthStatus,
   updateChannelAccountStatus,
@@ -204,7 +201,6 @@ import {
 import { isCkqclawOwnerProfileRuntimeStructurallyEligible } from './ckqclaw-bootstrap.js';
 import { grantWorkspaceMemoryTurnToCurrentRunner } from './workspace-memory-capability.js';
 import {
-  buildSessionMountUpdate,
   buildDetachedWorkspaceUpdate,
   buildNativeThreadWorkspaceUpdate,
   buildWorkspaceMountUpdate,
@@ -215,7 +211,6 @@ import {
   restoreDefaultChannelMount,
   upgradeNativeContextChannelMount,
 } from './channel-mount-service.js';
-import { isThreadMapCapableChat } from './im-channel-capabilities.js';
 // feishu.js deprecated exports are no longer needed; imManager handles all connections
 import { imManager } from './im-manager.js';
 import {
@@ -288,18 +283,7 @@ import {
   registerMessageIdMapping,
   getStreamingSession,
 } from './feishu-streaming-card.js';
-import {
-  buildBindHint,
-  formatContextMessages,
-  formatWorkspaceList,
-  formatSystemStatus,
-  resolveBoundChatTarget,
-  resolveLocationInfo,
-  checkImOwnerCommand,
-  isDirectMessageJid,
-  OWNER_REQUIRED_IM_COMMANDS,
-  type WorkspaceInfo,
-} from './im-command-utils.js';
+import { isDirectMessageJid } from './im-command-utils.js';
 import {
   extractLastTaskId,
   broadcastToOwnerIMChannels as broadcastToOwnerIMChannelsPure,
@@ -339,6 +323,9 @@ import {
   setRegisteredGroups,
   setSessions,
 } from './host-state.js';
+import { handleCommand, type ImCommandRuntime } from './im-commands/index.js';
+import { readChannelAccountOwnerOpenId } from './im-commands/owner.js';
+import { generateAndApplyLLMTitle } from './im-commands/title.js';
 import {
   closeIpcWatchers,
   runIpcWatcher,
@@ -450,7 +437,6 @@ import {
   broadcastNewMessage,
   broadcastStreamEvent,
   broadcastAgentStatus,
-  broadcastTitleGenerating,
   broadcastChannelAccountStatus,
   broadcastGroupCreated,
   shutdownTerminals,
@@ -460,16 +446,7 @@ import {
   broadcastFollowUpUpdate,
 } from './web.js';
 import { verifyPairingCode } from './channel-pairing.js';
-import { sdkQuery } from './sdk-query.js';
-import { executeSessionReset } from './commands.js';
-import {
-  claimOwner,
-  claimOwnerFromMention,
-  releaseOwner,
-  addToAllowlist,
-  removeFromAllowlist,
-  persistGroupUpdate,
-} from './group-owner.js';
+import { claimOwner, releaseOwner, persistGroupUpdate } from './group-owner.js';
 import { buildRecentConversationHistoryContext } from './conversation-history.js';
 import {
   collectKnownReferenceAttachmentIndexes,
@@ -1241,6 +1218,25 @@ const recoveryGroups = new Set<string>();
 
 // Track consecutive IM health check failures per JID for safe auto-unbind
 const imHealthCheckFailCounts = new Map<string, number>();
+
+/** THESIS-29：IM 命令模块的宿主动作注入面（实例构造早于命令调用）。 */
+const imCommandRuntime: ImCommandRuntime = {
+  queue,
+  isAdminHostOnlyPolicyActive,
+  setCursors,
+  resolveRegisteredWorkspaceJid,
+  markThreadMapWorkspace,
+  persistActivationAwareGroupUpdate,
+  unbindImGroup,
+  registerGroup,
+  resetImFailureCounters: (jid) => {
+    imSendFailCounts.delete(jid);
+    imHealthCheckFailCounts.delete(jid);
+  },
+  createAutoImConversationAgent,
+  resolveEffectiveGroup,
+  processAgentConversation,
+};
 const IM_HEALTH_CHECK_FAIL_THRESHOLD = 3;
 const RELATIVE_IMAGE_EXTENSIONS = new Set([
   '.png',
@@ -2658,1144 +2654,9 @@ async function clearSessionRuntimeFiles(
   }
 }
 
-/**
- * Slash command handler for IM channels (Feishu).
- * Returns a reply string on success, or null if command not recognized.
- * @param senderImId 发送者的 IM 标识符（如飞书 open_id），由支持的 IM 通道传入
- */
-async function handleCommand(
-  chatJid: string,
-  command: string,
-  senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
-): Promise<string | null> {
-  const parts = command.split(/\s+/);
-  const cmd = parts[0].toLowerCase();
-  const rawArgs = command.slice(parts[0].length).trim();
-
-  // Owner gate for destructive IM commands. See OWNER_REQUIRED_IM_COMMANDS
-  // doc in im-command-utils.ts for the exclusion rationale (notably
-  // /owner_mention stays open as the bootstrap path for unowned groups).
-  let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-
-  // DM auto-claim: in a 1:1 IM chat the sender is unambiguously the owner, so
-  // claim them on the first owner-required command instead of forcing a
-  // separate /owner_mention (pure friction for a single-person DM). Group
-  // chats never auto-claim — isDirectMessageJid returns false for them, so the
-  // first commander can't silently grab ownership. Feishu already auto-sets
-  // owner_im_id via its DM owner-learn path, so this only kicks in for the
-  // non-Feishu channels that buildOnNewChat leaves unowned.
-  if (
-    OWNER_REQUIRED_IM_COMMANDS.has(cmd) &&
-    group &&
-    !group.owner_im_id &&
-    group.owner_claim_source !== 'transfer_reset' &&
-    senderImId &&
-    isDirectMessageJid(chatJid)
-  ) {
-    const claimed = claimOwner(group, senderImId);
-    persistGroupUpdate(chatJid, claimed, getRegisteredGroups());
-    group = claimed;
-    logger.info(
-      { chatJid, senderImId },
-      'Auto-claimed DM owner on first owner-required command',
-    );
-  }
-
-  const ownerCheck = checkImOwnerCommand(cmd, group, senderImId);
-  if (!ownerCheck.ok) {
-    return `⚠️ ${ownerCheck.reason}`;
-  }
-
-  switch (cmd) {
-    case 'clear':
-      return handleClearCommand(chatJid);
-    case 'list':
-    case 'ls':
-      return handleListCommand(chatJid);
-    case 'status':
-      return handleStatusCommand(chatJid);
-    case 'recall':
-    case 'rc':
-      return handleRecallCommand(chatJid);
-    case 'where':
-      return handleWhereCommand(chatJid);
-    case 'unbind':
-      return handleUnbindCommand(chatJid);
-    case 'bind':
-      return handleBindCommand(chatJid, rawArgs);
-    case 'new':
-      return handleNewCommand(chatJid, rawArgs);
-    case 'require_mention':
-      return handleRequireMentionCommand(chatJid, rawArgs, senderImId);
-    case 'owner_mention':
-      return handleOwnerMentionCommand(chatJid, senderImId);
-    case 'release_owner':
-      return handleReleaseOwnerCommand(chatJid);
-    case 'sw':
-    case 'spawn':
-      return handleSpawnCommand(chatJid, rawArgs, chatJid);
-    case 'allow':
-      return handleAllowCommand(chatJid, senderImId, mentions);
-    case 'disallow':
-      return handleDisallowCommand(chatJid, senderImId, mentions);
-    case 'allowlist':
-      return handleAllowlistCommand(chatJid);
-    default:
-      return null;
-  }
-}
-
-async function handleClearCommand(chatJid: string): Promise<string> {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前工作区';
-
-  const target = resolveBoundChatTarget(
-    chatJid,
-    group,
-    (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
-    getAgent,
-    findGroupNameByFolder,
-    resolveRegisteredWorkspaceJid,
-  );
-  if (!target) return '当前绑定目标不存在，请先重新绑定工作区或会话。';
-
-  try {
-    await executeSessionReset(
-      target.baseChatJid,
-      target.folder,
-      {
-        queue,
-        sessions: getSessions(),
-        broadcast: broadcastNewMessage,
-        setLastAgentTimestamp: setCursors,
-      },
-      target.agentId ?? undefined,
-    );
-    return '已清除对话上下文 ✓';
-  } catch (err) {
-    logger.error(
-      {
-        chatJid,
-        targetChatJid: target.targetChatJid,
-        targetFolder: target.folder,
-        agentId: target.agentId,
-        err,
-      },
-      'handleCommand /clear failed',
-    );
-    return '清除上下文失败，请稍后重试';
-  }
-}
-
-/**
- * Collect every Web workspace as pure WorkspaceInfo[].
- */
-function collectWorkspaces(): WorkspaceInfo[] {
-  const seen = new Set<string>();
-  const workspaces: WorkspaceInfo[] = [];
-
-  for (const [jid, g] of Object.entries(getAllRegisteredGroups())) {
-    if (!jid.startsWith('web:')) continue;
-    if (seen.has(g.folder)) continue;
-    seen.add(g.folder);
-
-    const agents = listAgentsByJid(jid)
-      .filter((a) => a.kind === 'conversation')
-      .map((a) => ({ id: a.id, name: a.name, status: a.status }));
-
-    workspaces.push({ folder: g.folder, name: g.name, agents });
-  }
-
-  return workspaces;
-}
-
-function resolveBindingTarget(rawSpec: string): {
-  target_agent_id?: string;
-  target_main_jid?: string;
-  display: string;
-} | null {
-  const spec = rawSpec.trim();
-  if (!spec) return null;
-
-  const [workspaceSpecRaw, sessionSpecRaw] = spec.split('/', 2);
-  const workspaceSpec = workspaceSpecRaw.trim().toLowerCase();
-  const sessionSpec = sessionSpecRaw?.trim().toLowerCase();
-  const workspaces = collectWorkspaces();
-  const workspace = workspaces.find(
-    (ws) =>
-      ws.folder.toLowerCase() === workspaceSpec ||
-      ws.name.trim().toLowerCase() === workspaceSpec,
-  );
-  if (!workspace) return null;
-
-  if (
-    !sessionSpec ||
-    sessionSpec === 'main' ||
-    sessionSpec === '主会话' ||
-    sessionSpec === '主对话'
-  ) {
-    const mainJid = findWebJidForFolder(workspace.folder);
-    if (!mainJid) return null;
-    return {
-      target_main_jid: mainJid,
-      display: `${workspace.name} / 主会话`,
-    };
-  }
-
-  const agent = workspace.agents.find(
-    (item) =>
-      item.id.toLowerCase().startsWith(sessionSpec) ||
-      item.name.trim().toLowerCase() === sessionSpec,
-  );
-  if (!agent) return null;
-
-  return {
-    target_agent_id: agent.id,
-    display: `${workspace.name} / ${agent.name}`,
-  };
-}
-
-/**
- * Find the primary web JID for a folder (the one used for web:xxx groups).
- */
-function findWebJidForFolder(folder: string): string | null {
-  for (const [jid, group] of Object.entries(getRegisteredGroups())) {
-    if (group.folder === folder && jid.startsWith('web:')) return jid;
-  }
-  const jids = getJidsByFolder(folder);
-  for (const jid of jids) {
-    if (jid.startsWith('web:')) return jid;
-  }
-  return null;
-}
-
-/**
- * Find the display name for a folder by looking up its web group.
- */
-function findGroupNameByFolder(folder: string): string {
-  const webJid = findWebJidForFolder(folder);
-  if (webJid) {
-    const group = getRegisteredGroups()[webJid] ?? getRegisteredGroup(webJid);
-    if (group) return group.name;
-  }
-  return folder;
-}
-
-/**
- * Fetch recent messages and format a context summary.
- */
-function getConversationContext(
-  folder: string,
-  agentId: string | null,
-  count = 5,
-  maxLen = 80,
-): string {
-  const webJid = findWebJidForFolder(folder);
-  if (!webJid) return '';
-
-  const chatJidForMsg = agentId ? `${webJid}#agent:${agentId}` : webJid;
-  const messages = getMessagesPage(chatJidForMsg, undefined, count);
-
-  if (messages.length === 0) return '\n\n📭 该对话暂无消息记录';
-
-  const formatted = formatContextMessages(messages.reverse(), maxLen);
-  return formatted || '\n\n📭 该对话暂无消息记录';
-}
-
-function handleListCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-
-  const workspaces = collectWorkspaces();
-  if (workspaces.length === 0) return '没有可用的工作区';
-
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
-
-  const currentAgentId = group.target_agent_id ?? null;
-  const currentOnMain = !currentAgentId;
-
-  // 与 handleBindCommand 同源的判定：话题群可直接绑工作区，其余聊天只能
-  // 绑具体会话——提示语不得教会被策略拒绝的用法。
-  const threadMapCapable =
-    group.binding_mode === 'thread_map' ||
-    isThreadMapCapableChat({
-      channel_type: getChannelType(chatJid),
-      chat_mode: group.feishu_chat_mode,
-      group_message_type: group.feishu_group_message_type,
-    });
-
-  return (
-    formatWorkspaceList(
-      workspaces,
-      location.folder,
-      currentAgentId,
-      currentOnMain,
-    ) +
-    '\n' +
-    buildBindHint(threadMapCapable)
-  );
-}
-
-function handleStatusCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
-
-  const queueStatus = queue.getStatus();
-  const settings = getSystemSettings();
-
-  // Check if the current group's folder is active or queued
-  const groupState = queueStatus.groups.find((g) => {
-    const rg = lookupGroup(g.jid);
-    return rg?.folder === location.folder;
-  });
-  const isActive = !!groupState?.active;
-  const queuePosition =
-    !isActive && queueStatus.waitingGroupJids.includes(chatJid)
-      ? queueStatus.waitingGroupJids.indexOf(chatJid) + 1
-      : null;
-
-  return formatSystemStatus(
-    location,
-    {
-      activeContainerCount: queueStatus.activeContainerCount,
-      activeHostProcessCount: queueStatus.activeHostProcessCount,
-      maxContainers: settings.maxConcurrentContainers,
-      waitingCount: queueStatus.waitingCount,
-      waitingGroupJids: queueStatus.waitingGroupJids,
-    },
-    isActive,
-    queuePosition,
-  );
-}
-
-function handleWhereCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
-
-  const lines = [`📍 当前绑定: ${location.locationLine}`];
-  if (location.replyPolicy) {
-    lines.push(`🔁 回复策略: ${location.replyPolicy}`);
-  }
-  return lines.join('\n');
-}
-
-function handleUnbindCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-  if (!unbindImGroup(chatJid, 'IM slash command restore default')) {
-    return '无法恢复 Bot 默认工作区，已保留当前绑定。请检查渠道账号的默认工作区设置。';
-  }
-  return '已恢复 Bot 默认工作区。';
-}
-
 function isAdminHostOnlyPolicyActive(): boolean {
   if (!getSystemSettings().adminHostOnlyMode) return false;
   return canExecuteOnHost(getActiveAccount());
-}
-
-function handleBindCommand(chatJid: string, rawSpec: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-  if (!rawSpec)
-    return '用法: /bind <workspace> 或 /bind <workspace>/<会话短ID>';
-
-  const resolved = resolveBindingTarget(rawSpec);
-  if (!resolved) {
-    return '未找到目标。先用 /list 查看工作区和会话短 ID，再执行 /bind <workspace>/<会话短ID>';
-  }
-
-  const channelType = getChannelType(chatJid);
-  const threadMapCapable =
-    group.binding_mode === 'thread_map' ||
-    isThreadMapCapableChat({
-      channel_type: channelType,
-      chat_mode: group.feishu_chat_mode,
-      group_message_type: group.feishu_group_message_type,
-    });
-  if (threadMapCapable && resolved.target_agent_id) {
-    return '飞书话题群只能绑定工作区，不能绑定单个会话。请使用 /bind <workspace>。';
-  }
-  if (!threadMapCapable && resolved.target_main_jid) {
-    return '普通群和私聊只能绑定具体会话。请使用 /bind <workspace>/<会话短ID>。';
-  }
-
-  const updated: RegisteredGroup = resolved.target_agent_id
-    ? buildSessionMountUpdate(group, resolved.target_agent_id, {
-        replyPolicy: 'source_only',
-      })
-    : buildWorkspaceMountUpdate(
-        group,
-        resolved.target_main_jid!,
-        'thread_map',
-        { replyPolicy: 'source_only' },
-      );
-  setRegisteredGroup(chatJid, updated);
-  getRegisteredGroups()[chatJid] = updated;
-  if (updated.binding_mode === 'thread_map') {
-    markThreadMapWorkspace(updated.target_main_jid);
-  }
-  imSendFailCounts.delete(chatJid);
-  imHealthCheckFailCounts.delete(chatJid);
-  return `已切换到 ${resolved.display}\n🔁 回复策略: source_only`;
-}
-
-async function handleNewCommand(
-  chatJid: string,
-  rawName: string,
-): Promise<string> {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '当前 IM 未绑定工作区';
-  const userId = group.created_by;
-  if (!userId) return '无法确定当前聊天所属用户';
-
-  const name = rawName.trim();
-  if (!name) return '用法: /new <工作区名称>';
-  if (name.length > 50) return '名称过长（最多 50 字符）';
-
-  // Create a new workspace (same pattern as routes/groups.ts POST)
-  const newJid = `web:${crypto.randomUUID()}`;
-  const folder = `flow-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const now = new Date().toISOString();
-
-  const newGroup: RegisteredGroup = {
-    name,
-    folder,
-    added_at: now,
-    executionMode:
-      isAdminHostOnlyPolicyActive() ||
-      (getActiveAccount() && !(await isDockerAvailable()))
-        ? 'host'
-        : 'container',
-    created_by: userId,
-  };
-
-  // Register the workspace
-  registerGroup(newJid, newGroup);
-  ensureChatExists(newJid);
-  updateChatName(newJid, name);
-  const threadMapCapable = isThreadMapCapableChat({
-    channel_type: getChannelType(chatJid),
-    chat_mode: group.feishu_chat_mode,
-    group_message_type: group.feishu_group_message_type,
-  });
-  let updated: RegisteredGroup;
-  let targetLabel: string;
-  if (threadMapCapable) {
-    updated = buildWorkspaceMountUpdate(group, newJid, 'thread_map', {
-      replyPolicy: 'source_only',
-    });
-    markThreadMapWorkspace(newJid);
-    targetLabel = '工作区';
-  } else {
-    const created = createAutoImConversationAgent({
-      userId,
-      sourceJid: chatJid,
-      groupFolder: folder,
-      name: group.name || '默认会话',
-    });
-    if (!created) return `工作区「${name}」已创建，但自动创建绑定会话失败。`;
-    updated = buildSessionMountUpdate(group, created.agentId, {
-      replyPolicy: 'source_only',
-    });
-    targetLabel = `会话「${group.name || '默认会话'}」`;
-  }
-  setRegisteredGroup(chatJid, updated);
-  getRegisteredGroups()[chatJid] = updated;
-  imSendFailCounts.delete(chatJid);
-  imHealthCheckFailCounts.delete(chatJid);
-
-  return `工作区「${name}」已创建，并绑定到${targetLabel}\n📁 ${folder}\n🔁 回复策略: source_only\n\n发送 /unbind 可解除绑定`;
-}
-
-function handleRequireMentionCommand(
-  chatJid: string,
-  rawArgs: string,
-  senderImId?: string,
-): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前会话';
-
-  // owner_im_id 已存在时，无论 activation_mode 是什么，非 owner 都不能改 activation_mode：
-  // 否则任意成员可以 /require_mention false 把群从 auto/when_mentioned/owner_mentioned 翻成
-  // always，相当于聊天提权。owner_im_id 未设置时仍放行（bootstrap path）。
-  if (group.owner_im_id) {
-    if (!senderImId || senderImId !== group.owner_im_id) {
-      return '⚠️ 只有工作区 owner 才能修改此设置';
-    }
-  }
-
-  const action = rawArgs.trim().toLowerCase();
-  if (group.feishu_chat_mode === 'p2p') {
-    return '飞书私聊始终直接响应，不支持 @ 激活模式。';
-  }
-  if (action === 'true') {
-    // 如果当前是 owner_mentioned 模式，切换为 when_mentioned 但保留 owner
-    // 注意：不清空 owner_im_id —— owner 是工作区认领标识，非 owner 通过
-    // 切换 activation_mode 不应该获得清掉 owner、再 /owner_mention 自我夺权的能力。
-    if (group.activation_mode === 'owner_mentioned') {
-      const updated: RegisteredGroup = {
-        ...group,
-        require_mention: true,
-        activation_mode: 'when_mentioned',
-      };
-      if (!persistActivationAwareGroupUpdate(chatJid, group, updated)) {
-        return '需要 @ 模式会为每个话题创建独立会话，请先把当前聊天绑定到工作区。';
-      }
-      return '已从「仅 owner 响应」切换为「需要 @机器人」模式，所有人 @机器人 均可触发';
-    }
-    const updated: RegisteredGroup = { ...group, require_mention: true };
-    if (!persistActivationAwareGroupUpdate(chatJid, group, updated)) {
-      return '需要 @ 模式会为每个话题创建独立会话，请先把当前聊天绑定到工作区。';
-    }
-    return '已开启：群聊中需要 @机器人 才会响应';
-  } else if (action === 'false') {
-    // 关闭 require_mention 时退出 owner_mentioned 模式，但保留 owner_im_id：
-    // owner 身份是工作区的安全锚点（owner-required 命令依据它鉴权），不能因为
-    // 切换激活策略就被任意人通过 /require_mention false 重置。
-    const updated: RegisteredGroup = {
-      ...group,
-      require_mention: false,
-      activation_mode: 'always',
-    };
-    persistActivationAwareGroupUpdate(chatJid, group, updated);
-    return '已关闭：群聊中所有消息都会响应，无需 @机器人';
-  } else if (!action) {
-    const current = group.require_mention === true;
-    return `当前 require_mention: ${current}\n\n用法:\n/require_mention true — 需要 @机器人\n/require_mention false — 全量响应`;
-  }
-  return '用法: /require_mention true|false';
-}
-
-/**
- * /owner_mention 命令：将当前发送者认领为群组 owner（owner-only 命令的鉴权锚点）。
- * 仅写入 owner_im_id，不修改 activation_mode —— 群组的激活策略（auto / always /
- * when_mentioned / owner_mentioned）保持不变。
- * 已有 owner 时（任意 activation_mode），只有当前 owner 本人可幂等地重发，
- * 其他人会被拒绝以防夺权。
- */
-function handleOwnerMentionCommand(
-  chatJid: string,
-  senderImId?: string,
-): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前会话';
-
-  if (!senderImId) {
-    return '无法识别发送者身份，请在飞书群聊中使用此命令';
-  }
-
-  if (group.owner_claim_source === 'transfer_reset') {
-    return '⚠️ 此会话刚完成凭据转移，请重新配对或在 Web 中配置 owner';
-  }
-
-  // 已有 owner 时，任意 activation_mode 下都拒绝非 owner 的认领，避免任意人通过
-  // /owner_mention 覆盖已存在的 owner_im_id（哪怕群组当前是 'auto' / 'always' /
-  // 'when_mentioned' 模式，owner_im_id 也可能由 /allow 回填或别处设置过）。
-  // 当前 sender 就是 owner 本人时允许，保持幂等。
-  if (group.owner_im_id && group.owner_im_id !== senderImId) {
-    return '⚠️ 该群组已有 owner，无法重新认领';
-  }
-
-  // 仅认领 owner，不强制切换 activation_mode：用户当前的群组激活策略（auto /
-  // always / when_mentioned）保持不变，避免 bootstrap 时被意外改成「仅 owner 响应」。
-  const updated = claimOwnerFromMention(group, senderImId);
-  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
-
-  logger.info(
-    { chatJid, senderImId, activationMode: updated.activation_mode },
-    'Owner claimed via /owner_mention command',
-  );
-
-  return `已认领工作区 owner\n\n你的 IM 标识: ${senderImId}\n后续 /clear、/bind、/spawn 等 owner-only 命令将以你为准。\n群组激活策略保持不变（当前: ${updated.activation_mode ?? 'auto'}）。`;
-}
-
-/**
- * /release_owner 命令：当前 owner 主动释放 owner 身份（reclaim path）。
- * `checkImOwnerCommand` 已在 handleCommand 顶部确保 sender === owner_im_id。
- * 同时清空 sender_allowlist（避免新 owner 被旧 owner 的白名单锁死、/allow 也
- * 无法自救），并把 owner_mentioned 模式降级为 when_mentioned（否则清掉 owner
- * 后 isGroupOwnerMessage 永远返回 false，bot 会在群里全员沉默）。
- */
-function handleReleaseOwnerCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前工作区';
-  const updated = releaseOwner(group);
-  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
-  logger.info({ chatJid }, 'Owner released via /release_owner');
-  return '✅ 已释放 owner 身份。白名单已清空，激活策略已调整为 when_mentioned（如原本是 owner-only）。下一位用户可发送 /owner_mention 重新认领。';
-}
-
-/**
- * Read the owner open_id from a Feishu channel account secret. A damaged
- * secret must not break /allow or inbound admission; the old per-user config
- * reader swallowed read/decrypt errors the same way.
- */
-function readChannelAccountOwnerOpenId(
-  accountId: string | null | undefined,
-): string | undefined {
-  if (!accountId) return undefined;
-  const account = getChannelAccount(accountId);
-  if (!account || account.provider !== 'feishu') return undefined;
-  try {
-    return loadChannelAccountSecret(account.secret_ref)?.ownerOpenId;
-  } catch (err) {
-    logger.warn(
-      { err, accountId },
-      'Failed to read channel account owner open_id',
-    );
-    return undefined;
-  }
-}
-
-/**
- * Resolve the Feishu owner open_id recorded on the channel account that owns
- * this chat. Historical unscoped groups fall back to the legacy default
- * Feishu account.
- */
-function resolveFeishuOwnerOpenIdForGroup(
-  chatJid: string,
-  group: RegisteredGroup,
-): string | undefined {
-  const accountId =
-    group.channel_account_id ??
-    parseChannelAddress(chatJid)?.channelAccountId ??
-    getLegacyChannelAccount('feishu')?.id;
-  return readChannelAccountOwnerOpenId(accountId);
-}
-
-/**
- * /allow @成员 命令：将 @提及的成员加入发言者白名单（仅 owner 可操作）。
- */
-function handleAllowCommand(
-  chatJid: string,
-  senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
-): string {
-  if (!senderImId) return '无法识别发送者身份';
-  let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前会话';
-
-  // Backfill owner_im_id if the group was registered before its channel
-  // account learned the ownerOpenId (e.g., bot added to group first, owner
-  // DM'd later). Only backfill when the sender matches that account's owner.
-  if (!group.owner_im_id && group.owner_claim_source !== 'transfer_reset') {
-    const accountOwnerOpenId = resolveFeishuOwnerOpenIdForGroup(chatJid, group);
-    if (accountOwnerOpenId && accountOwnerOpenId === senderImId) {
-      const updated = claimOwner(group, senderImId);
-      persistGroupUpdate(chatJid, updated, getRegisteredGroups());
-      group = updated;
-      logger.info(
-        { chatJid, senderImId },
-        'Backfilled owner_im_id via /allow (matched channel account ownerOpenId)',
-      );
-    }
-  }
-
-  if (!group.owner_im_id) {
-    return '尚未识别到 owner，请先向机器人发一条私信以完成身份识别';
-  }
-  if (group.owner_im_id !== senderImId) {
-    return '只有 bot owner 才能修改白名单';
-  }
-
-  const toAdd = (mentions ?? [])
-    .map((m) => m.id?.open_id)
-    .filter((id): id is string => !!id && id !== senderImId);
-
-  if (toAdd.length === 0) {
-    return '请 @提及 要加入白名单的群成员：/allow @成员';
-  }
-
-  const { group: updated, added } = addToAllowlist(group, senderImId, toAdd);
-  if (added.length === 0) {
-    return '这些成员已在白名单中';
-  }
-  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
-  logger.info(
-    { chatJid, senderImId, added },
-    'Members added to sender allowlist',
-  );
-
-  return `已将 ${added.length} 名成员加入白名单（当前共 ${updated.sender_allowlist!.length} 人）`;
-}
-
-/**
- * /disallow @成员 命令：将 @提及的成员从发言者白名单移除（仅 owner 可操作）。
- * owner 本人不能被移除。
- */
-function handleDisallowCommand(
-  chatJid: string,
-  senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
-): string {
-  if (!senderImId) return '无法识别发送者身份';
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前会话';
-
-  if (!group.owner_im_id || group.owner_im_id !== senderImId) {
-    return '只有 bot owner 才能修改白名单';
-  }
-  if (!group.sender_allowlist || group.sender_allowlist.length === 0) {
-    return '白名单为空';
-  }
-
-  const toRemove = (mentions ?? [])
-    .map((m) => m.id?.open_id)
-    .filter((id): id is string => !!id);
-
-  if (toRemove.length === 0) {
-    return '请 @提及 要从白名单移除的群成员：/disallow @成员';
-  }
-  if (toRemove.includes(senderImId)) {
-    return 'Owner 不能将自己移出白名单';
-  }
-
-  const { group: updated, removed } = removeFromAllowlist(group, toRemove);
-  if (removed === 0) {
-    // Nothing matched — skip the no-op persist (mirrors handleAllowCommand's
-    // early return when added.length === 0; avoids a redundant full-row write).
-    return `这些成员不在白名单中（当前共 ${group.sender_allowlist!.length} 人）`;
-  }
-  persistGroupUpdate(chatJid, updated, getRegisteredGroups());
-  logger.info(
-    { chatJid, senderImId, removed: toRemove },
-    'Members removed from sender allowlist',
-  );
-
-  return `已将 ${removed} 名成员从白名单移除（当前共 ${updated.sender_allowlist!.length} 人）`;
-}
-
-/**
- * /allowlist 命令：查看当前群组的发言者白名单。
- */
-function handleAllowlistCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) return '未找到当前会话';
-
-  const allowlist = group.sender_allowlist;
-  if (allowlist === undefined || allowlist === null) {
-    return '当前群组未启用白名单模式（所有人均可触发）';
-  }
-  if (allowlist.length === 0) {
-    return `白名单模式已启用，当前无人可触发。\nOwner: ${group.owner_im_id ?? '未识别（请先向机器人发一条私信）'}`;
-  }
-
-  const ownerMark = (id: string) =>
-    id === group.owner_im_id ? ' (owner)' : '';
-  const lines = allowlist.map((id, i) => `${i + 1}. ${id}${ownerMark(id)}`);
-  return `白名单（${allowlist.length} 人）：\n${lines.join('\n')}`;
-}
-
-const recallCooldowns = new Map<string, number>();
-
-async function handleRecallCommand(chatJid: string): Promise<string> {
-  logger.info({ chatJid }, '/recall command received');
-
-  const now = Date.now();
-  const lastRecall = recallCooldowns.get(chatJid) || 0;
-  if (now - lastRecall < 10000) {
-    return '⏳ 请稍后再试（冷却中）';
-  }
-  recallCooldowns.set(chatJid, now);
-
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-  if (!group) {
-    logger.warn({ chatJid }, '/recall: no registered group found');
-    return '当前 IM 未绑定工作区';
-  }
-
-  // Resolve binding target — use bound workspace/agent if present
-  let targetJid: string | undefined;
-  let targetFolder: string;
-  let targetAgentId: string | null = null;
-  let headerName: string;
-
-  if (group.target_agent_id) {
-    const agent = getAgent(group.target_agent_id);
-    const parent = agent
-      ? (getRegisteredGroups()[agent.chat_jid] ??
-        getRegisteredGroup(agent.chat_jid))
-      : null;
-    const workspaceName = parent?.name || parent?.folder || group.folder;
-    headerName = `${workspaceName} / ${agent?.name || group.target_agent_id}`;
-    targetFolder = parent?.folder || group.folder;
-    targetAgentId = group.target_agent_id;
-    targetJid = agent
-      ? `${agent.chat_jid}#agent:${group.target_agent_id}`
-      : undefined;
-  } else if (group.target_main_jid) {
-    const target =
-      getRegisteredGroups()[group.target_main_jid] ??
-      getRegisteredGroup(group.target_main_jid);
-    headerName = `${target?.name || group.target_main_jid} / 主会话`;
-    targetFolder = target?.folder || group.folder;
-    targetJid = group.target_main_jid;
-  } else {
-    headerName = `${findGroupNameByFolder(group.folder)} / 主会话`;
-    targetFolder = group.folder;
-    targetJid = findWebJidForFolder(group.folder) ?? undefined;
-  }
-
-  const header = `🧠 ${headerName}`;
-
-  if (!targetJid) {
-    logger.warn({ chatJid, targetFolder }, '/recall: no JID found for target');
-    return `${header}\n\n📭 该对话暂无消息记录`;
-  }
-
-  // Fetch recent messages for summarization
-  const messages = getMessagesPage(targetJid, undefined, 10);
-  logger.info(
-    { chatJid, targetJid, messageCount: messages.length },
-    '/recall: fetched messages',
-  );
-
-  if (messages.length === 0) return `${header}\n\n📭 该对话暂无消息记录`;
-
-  // Build chronological transcript
-  const transcript = messages
-    .reverse()
-    .map((msg) => {
-      const who = msg.is_from_me ? 'AI' : msg.sender_name || '用户';
-      const text = (msg.content || '').slice(0, 300);
-      return `${who}: ${text}`;
-    })
-    .join('\n');
-
-  logger.info(
-    { chatJid, transcriptLen: transcript.length },
-    '/recall: built transcript, calling Claude CLI',
-  );
-
-  // Try to summarize via Claude CLI
-  const summary = await summarizeWithClaude(transcript);
-  if (summary) {
-    logger.info(
-      { chatJid, summaryLen: summary.length },
-      '/recall: summary generated successfully',
-    );
-    return `${header}\n\n${summary}`;
-  }
-
-  logger.warn(
-    { chatJid },
-    '/recall: summary failed, falling back to raw messages',
-  );
-
-  // Fallback: raw context if CLI unavailable
-  const context = getConversationContext(targetFolder, targetAgentId, 10, 200);
-  if (!context) return `${header}\n\n📭 该对话暂无消息记录`;
-  return header + context;
-}
-
-/**
- * Summarize a conversation transcript using Claude Agent SDK.
- * Uses the provider configured in the web settings page.
- */
-async function summarizeWithClaude(transcript: string): Promise<string | null> {
-  const prompt = `请用简洁的中文总结以下对话的要点和进展，重点说明讨论了什么、达成了什么结论、还有什么待办事项。不要逐条翻译，而是提炼核心信息。\n\n${transcript}`;
-  const model = process.env.RECALL_MODEL || undefined;
-  return sdkQuery(prompt, { model, timeout: 30_000 });
-}
-
-/**
- * After an agent conversation's first reply finalizes, upgrade the placeholder
- * title to an LLM-generated one. Fire-and-forget; optimistically flips
- * title_source to 'auto' up-front so concurrent replies don't double-trigger.
- */
-async function generateAndApplyLLMTitle(
-  agentId: string,
-  chatJid: string,
-  virtualChatJid: string,
-): Promise<void> {
-  updateAgentContextInfo(agentId, { title_source: 'auto' });
-
-  // Notify clients that title generation has started → show loading indicator.
-  broadcastTitleGenerating(chatJid, agentId, true);
-
-  let finalName: string | undefined;
-  try {
-    const recent = getMessagesPage(virtualChatJid, undefined, 6)
-      .slice()
-      .reverse();
-    const firstUser = recent.find((m) => !m.is_from_me);
-    const firstAI = recent.find((m) => m.is_from_me);
-    if (!firstUser) return;
-
-    const userText = (firstUser.content || '').slice(0, 500);
-    const aiText = (firstAI?.content || '').slice(0, 500);
-    const prompt =
-      `根据以下对话生成一个简洁的中文标题，用于在会话列表中展示。要求：\n` +
-      `- 不超过 16 个字符\n` +
-      `- 概括用户的核心诉求\n` +
-      `- 不要加标点、引号、emoji、括号\n` +
-      `- 直接输出标题，不要解释\n\n` +
-      `用户: ${userText}\n` +
-      (aiText ? `AI: ${aiText}\n` : '');
-
-    const raw = await sdkQuery(prompt, { timeout: 20_000 });
-    if (!raw) return;
-
-    const cleaned = raw
-      .trim()
-      .split('\n')[0]
-      .replace(/^["'「『《【\[(]+|["'」』》】\])]+$/g, '')
-      .trim()
-      .slice(0, 20);
-    if (!cleaned) return;
-
-    // Re-check title_source: user may have manually renamed during the LLM window.
-    const currentAgent = getAgent(agentId);
-    if (currentAgent?.title_source !== 'auto') {
-      logger.info(
-        `[llm-title] skip applying generated title for agent=${agentId} because title_source=${currentAgent?.title_source}`,
-      );
-    } else {
-      updateAgentContextInfo(agentId, { name: cleaned });
-      updateChatName(virtualChatJid, cleaned);
-      finalName = cleaned;
-    }
-  } catch (err) {
-    logger.warn(
-      {
-        err: (err as Error).message?.slice(0, 200),
-        agentId,
-      },
-      'LLM title generation failed',
-    );
-  } finally {
-    // Always clear loading indicator, whether LLM succeeded, returned empty, or threw.
-    broadcastTitleGenerating(chatJid, agentId, false, finalName);
-  }
-}
-
-// ─── /sw & /spawn: parallel task spawning ────────────────────────
-
-interface SpawnWorkspace {
-  homeChatJid: string;
-  homeGroup: RegisteredGroup;
-  effectiveGroup: RegisteredGroup;
-}
-
-/**
- * Resolve the workspace for a /spawn command.
- * Returns a SpawnWorkspace on success, or an error message string on failure.
- */
-function resolveSpawnWorkspace(
-  baseJid: string,
-  group: RegisteredGroup,
-): SpawnWorkspace | string {
-  let homeChatJid: string;
-  let homeGroup: RegisteredGroup;
-
-  if (group.target_main_jid || group.target_agent_id) {
-    const target = resolveBoundChatTarget(
-      baseJid,
-      group,
-      (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
-      getAgent,
-      findGroupNameByFolder,
-      resolveRegisteredWorkspaceJid,
-    );
-    if (!target) {
-      return group.target_agent_id
-        ? '绑定会话所属的工作区不存在'
-        : '绑定的工作区不存在';
-    }
-    const targetGroup =
-      getRegisteredGroups()[target.baseChatJid] ??
-      getRegisteredGroup(target.baseChatJid);
-    if (!targetGroup) {
-      return group.target_agent_id
-        ? '绑定会话所属的工作区不存在'
-        : '绑定的工作区不存在';
-    }
-    homeChatJid = target.baseChatJid;
-    homeGroup = targetGroup;
-  } else if (baseJid.startsWith('web:')) {
-    homeChatJid = baseJid;
-    homeGroup = group;
-  } else {
-    // IM group not bound — use the user's home workspace
-    const userHome = getHomeGroup();
-    if (!userHome) return '未找到用户主工作区';
-    homeChatJid = `web:${userHome.folder}`;
-    // Lookup the RegisteredGroup object — prefer the web: JID, fall back to any JID for this folder
-    const homeJids = getJidsByFolder(userHome.folder);
-    const webJid = homeJids.find((j) => j.startsWith('web:')) ?? homeJids[0];
-    const resolvedHome = webJid
-      ? (getRegisteredGroups()[webJid] ?? getRegisteredGroup(webJid))
-      : undefined;
-    if (!resolvedHome) return '未找到用户主工作区';
-    homeGroup = resolvedHome;
-  }
-
-  const { effectiveGroup } = resolveEffectiveGroup(homeGroup);
-  return { homeChatJid, homeGroup, effectiveGroup };
-}
-
-async function handleSpawnCommand(
-  chatJid: string,
-  rawMessage: string,
-  sourceImJid?: string,
-): Promise<string> {
-  const message = rawMessage.trim();
-  if (!message) return '用法: /sw <任务描述>\n在当前工作区创建并行任务';
-
-  const baseJid = stripVirtualJidSuffix(chatJid);
-  const group = getRegisteredGroups()[baseJid] ?? getRegisteredGroup(baseJid);
-  if (!group) return '未找到当前工作区';
-  const userId = group.created_by;
-  if (!userId) return '无法确定当前聊天所属用户';
-
-  const resolved = resolveSpawnWorkspace(baseJid, group);
-  if (typeof resolved === 'string') return resolved;
-  const { homeChatJid, effectiveGroup } = resolved;
-
-  // 3. Determine the spawned_from_jid (where to inject results back)
-  //    For IM: resolve to the effective web JID so results enter the web message stream
-  //    For Web: use the chatJid directly (may include #agent: for agent-scoped spawn)
-  const spawnedFromJid = sourceImJid ? homeChatJid : chatJid;
-
-  const now = new Date().toISOString();
-  const agentId = crypto.randomUUID();
-  const messageId = crypto.randomUUID();
-  const user = getUserById(userId);
-  const senderName = user?.display_name || user?.username || userId;
-  const truncatedName =
-    message.length > 30 ? message.slice(0, 30) + '…' : message;
-  const agentName = `⚡ ${truncatedName}`;
-
-  // Create agent record
-  const newAgent: SubAgent = {
-    id: agentId,
-    group_folder: effectiveGroup.folder,
-    chat_jid: homeChatJid,
-    name: agentName,
-    prompt: '',
-    status: 'idle',
-    kind: 'spawn',
-    created_by: userId,
-    created_at: now,
-    completed_at: null,
-    result_summary: null,
-    last_im_jid: sourceImJid ?? null,
-    spawned_from_jid: spawnedFromJid,
-  };
-  createAgent(newAgent);
-
-  // Create IPC + session directories
-  ensureAgentDirectories(effectiveGroup.folder, agentId);
-
-  // Create virtual chat + store user's message in it
-  const virtualChatJid = `${homeChatJid}#agent:${agentId}`;
-  ensureChatExists(virtualChatJid);
-  updateChatName(virtualChatJid, agentName);
-  storeMessageDirect(
-    messageId,
-    virtualChatJid,
-    userId,
-    senderName,
-    message,
-    now,
-    false,
-    sourceImJid ? { sourceJid: sourceImJid } : undefined,
-  );
-  broadcastNewMessage(virtualChatJid, {
-    id: messageId,
-    chat_jid: virtualChatJid,
-    sender: userId,
-    sender_name: senderName,
-    content: message,
-    timestamp: now,
-    is_from_me: false,
-  });
-
-  broadcastAgentStatus(
-    homeChatJid,
-    agentId,
-    'idle',
-    agentName,
-    '',
-    undefined,
-    'spawn',
-  );
-
-  // For IM-originated /sw, mirror the command into homeChatJid so Web chat
-  // shows what was requested. Web path handles this in web.ts instead.
-  if (sourceImJid) {
-    ensureChatExists(homeChatJid);
-    // source_kind='user_command' prevents the polling loop from picking it up.
-    const cmdId = crypto.randomUUID();
-    storeMessageDirect(
-      cmdId,
-      homeChatJid,
-      userId,
-      senderName,
-      `/sw ${message}`,
-      now,
-      false,
-      {
-        meta: { sourceKind: 'user_command' },
-      },
-    );
-    broadcastNewMessage(homeChatJid, {
-      id: cmdId,
-      chat_jid: homeChatJid,
-      sender: userId,
-      sender_name: senderName,
-      content: `/sw ${message}`,
-      timestamp: now,
-      is_from_me: false,
-    });
-  }
-
-  // Enqueue task to start the agent
-  const taskId = `spawn:${agentId}:${Date.now()}`;
-  queue.enqueueTask(virtualChatJid, taskId, async () => {
-    return processAgentConversation(homeChatJid, agentId);
-  });
-
-  logger.info(
-    {
-      chatJid,
-      homeChatJid,
-      agentId,
-      userId,
-      sourceImJid,
-      folder: effectiveGroup.folder,
-    },
-    '/spawn command: agent created and enqueued',
-  );
-
-  const shortId = agentId.slice(0, 4);
-  return `⚡ 并行任务已启动 [${shortId}]: ${truncatedName}`;
 }
 
 async function setTyping(
@@ -12725,7 +11586,17 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
   const common = {
     accountId: account.id,
     scopeIncomingJids: !account.is_legacy_default,
-    onCommand: handleCommand,
+    onCommand: (
+      chatJid: string,
+      command: string,
+      senderImId?: string,
+      mentions?: Array<{
+        key?: string;
+        name?: string;
+        id?: { open_id?: string };
+      }>,
+    ) =>
+      handleCommand(imCommandRuntime, chatJid, command, senderImId, mentions),
     resolveGroupFolder: (jid: string) => resolveEffectiveFolder(jid),
     resolveEffectiveChatJid: buildResolveEffectiveChatJid(),
     onAgentMessage: buildOnAgentMessage(),

@@ -20,6 +20,23 @@ const srcSource = sourceFiles('src')
 
 function indexSlice(startMarker: string, endMarker: string): string {
   const source = fs.readFileSync(path.join(root, 'src/index.ts'), 'utf8');
+  return sliceSource(source, startMarker, endMarker);
+}
+
+function fileSlice(
+  relative: string,
+  startMarker: string,
+  endMarker: string,
+): string {
+  const source = fs.readFileSync(path.join(root, relative), 'utf8');
+  return sliceSource(source, startMarker, endMarker);
+}
+
+function sliceSource(
+  source: string,
+  startMarker: string,
+  endMarker: string,
+): string {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
   expect(start).toBeGreaterThan(-1);
@@ -86,7 +103,9 @@ describe('THESIS-22 IM config single source', () => {
   });
 
   test('/allow owner backfill reads ownerOpenId from the channel account secret', () => {
-    const allow = indexSlice(
+    // THESIS-29：/allow 与其 owner helper 已搬到 src/im-commands/owner.ts。
+    const allow = fileSlice(
+      'src/im-commands/owner.ts',
       'function readChannelAccountOwnerOpenId(',
       'function handleDisallowCommand(',
     );
