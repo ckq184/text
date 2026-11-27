@@ -140,6 +140,11 @@ const {
 
 const GROUP_JID = 'web:task-contract';
 const GROUP_FOLDER = 'task-contract';
+// The single CKQClaw account. Scheduled runs are attributed to it and host
+// execution is gated on it (getActiveAccount), not on any workspace/task
+// created_by column.
+const ACCOUNT_ID = 'task-contract-account';
+const ACCOUNT_NAME = 'Task Contract Account';
 
 function makeDeps(
   groups: Record<string, any>,
@@ -229,6 +234,18 @@ function createTask(
 
 beforeAll(() => {
   db.initDatabase();
+  const now = new Date().toISOString();
+  db.createUser({
+    id: ACCOUNT_ID,
+    username: ACCOUNT_ID,
+    password_hash: 'hash',
+    display_name: ACCOUNT_NAME,
+    role: 'admin',
+    status: 'active',
+    must_change_password: false,
+    created_at: now,
+    updated_at: now,
+  });
 });
 
 beforeEach(() => {
@@ -250,19 +267,8 @@ afterAll(() => {
 
 describe('scheduled task workspace/session contract', () => {
   test('forwards Agent effort to isolated container and host scheduled runs', async () => {
-    const ownerId = 'task-effort-owner';
+    const ownerId = ACCOUNT_ID;
     const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     db.setRegisteredGroup(GROUP_JID, {
       name: 'Task Effort Workspace',
       folder: GROUP_FOLDER,
@@ -271,8 +277,8 @@ describe('scheduled task workspace/session contract', () => {
       is_home: false,
       created_by: ownerId,
     } as any);
-    const defaultProfile = db.getOrCreateDefaultAgentProfile(ownerId);
-    const profile = db.updateAgentProfile(defaultProfile.id, ownerId, {
+    const defaultProfile = db.getOrCreateDefaultAgentProfile();
+    const profile = db.updateAgentProfile(defaultProfile.id, {
       runtimePolicy: { reasoning: { effort: 'xhigh' } },
     })!;
     db.assignWorkspaceAgentProfile(GROUP_FOLDER, profile.id);
@@ -728,8 +734,8 @@ describe('scheduled task workspace/session contract', () => {
     expect(deps.storeGroupPromptAndDeliverRun).toHaveBeenCalledWith(
       expect.objectContaining({
         chatJid: GROUP_JID,
-        senderId: 'system',
-        senderName: '定时任务',
+        senderId: ACCOUNT_ID,
+        senderName: ACCOUNT_NAME,
         text: expect.stringContaining('write a short status'),
         taskId,
         messageId: expect.stringMatching(/^scheduled-task-prompt:/),
@@ -1844,63 +1850,42 @@ describe('scheduled task workspace/session contract', () => {
     ).toMatchObject({ id: laterCreated.run.id, status: 'cancelled' });
   });
 
-  test('host task cannot bypass a disabled workspace owner', async () => {
-    const now = new Date().toISOString();
-    for (const id of ['host-workspace-owner', 'host-task-creator']) {
-      db.createUser({
-        id,
-        username: id,
-        password_hash: 'hash',
-        display_name: id,
-        role: 'admin',
-        status: 'active',
-        must_change_password: false,
-        created_at: now,
-        updated_at: now,
-      });
-    }
+  test('host task is refused once the single account is no longer active', async () => {
+    // Host execution is a live privilege of the account, re-read at spawn
+    // time: a persisted `executionMode: 'host'` row never grants it, and the
+    // task's created_by column is irrelevant.
     const hostGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
-      created_by: 'host-workspace-owner',
       executionMode: 'host' as const,
     };
     db.setRegisteredGroup(GROUP_JID, hostGroup);
-    db.updateUserFields('host-workspace-owner', {
+    db.updateUserFields(ACCOUNT_ID, {
       status: 'disabled',
       disable_reason: 'security test',
     });
-    const taskId = createTask({
-      id: 'host-owner-revoked-task',
-      execution_mode: 'host',
-      created_by: 'host-task-creator',
-    });
-    const { deps, waitForRun } = makeDeps({ [GROUP_JID]: hostGroup });
+    try {
+      const taskId = createTask({
+        id: 'host-account-revoked-task',
+        execution_mode: 'host',
+      });
+      const { deps, waitForRun } = makeDeps({ [GROUP_JID]: hostGroup });
 
-    expect(triggerTaskNow(taskId, deps).success).toBe(true);
-    await waitForRun();
+      expect(triggerTaskNow(taskId, deps).success).toBe(true);
+      await waitForRun();
 
-    expect(runHostAgentMock).not.toHaveBeenCalled();
-    expect(db.getTaskRunLogs(taskId, 1)[0]).toMatchObject({
-      status: 'error',
-      error: expect.stringContaining('账户已禁用'),
-    });
+      expect(runHostAgentMock).not.toHaveBeenCalled();
+      expect(db.getTaskRunLogs(taskId, 1)[0]).toMatchObject({
+        status: 'error',
+        error: expect.stringContaining('currently active account'),
+      });
+    } finally {
+      db.updateUserFields(ACCOUNT_ID, { status: 'active' });
+    }
   });
 
   test('script source failure falls back without false delivered state', async () => {
-    const ownerId = 'script-notification-owner';
+    const ownerId = ACCOUNT_ID;
     const sourceJid = 'feishu:script-notification-source';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     const scriptGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       jid: sourceJid,
@@ -1957,21 +1942,9 @@ describe('scheduled task workspace/session contract', () => {
     });
   });
 
-  test('an owner-revoked script abort is recorded as failed and never sends a success notification', async () => {
-    const ownerId = 'revoked-running-script-owner';
+  test('an account-revoked script abort is recorded as failed and never sends a success notification', async () => {
+    const ownerId = ACCOUNT_ID;
     const sourceJid = 'web:revoked-running-script';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     const scriptGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       jid: sourceJid,
@@ -2017,20 +1990,8 @@ describe('scheduled task workspace/session contract', () => {
   });
 
   test('persists a strict source failure before finish and fallback success consumes only that retry item', async () => {
-    const ownerId = 'script-source-crash-window-owner';
+    const ownerId = ACCOUNT_ID;
     const sourceJid = 'feishu:script-source-crash-window';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     const scriptGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       jid: sourceJid,
@@ -2158,20 +2119,8 @@ describe('scheduled task workspace/session contract', () => {
   });
 
   test('script notification failure persists retry-only fallback work', async () => {
-    const ownerId = 'script-notification-retry-owner';
+    const ownerId = ACCOUNT_ID;
     const sourceJid = 'feishu:script-notification-retry-source';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     const scriptGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       jid: sourceJid,
@@ -2295,20 +2244,8 @@ describe('scheduled task workspace/session contract', () => {
   });
 
   test('strictly acknowledged script source is excluded from fallback', async () => {
-    const ownerId = 'script-notification-ack-owner';
+    const ownerId = ACCOUNT_ID;
     const sourceJid = 'feishu:script-notification-ack-source';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     const scriptGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       jid: sourceJid,
@@ -2362,19 +2299,7 @@ describe('scheduled task workspace/session contract', () => {
   });
 
   test('successful final-error fallback cannot hide an earlier IPC retry payload', async () => {
-    const ownerId = 'isolated-ipc-before-final-owner';
-    const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
+    const ownerId = ACCOUNT_ID;
     const group = {
       ...db.getRegisteredGroup(GROUP_JID)!,
       created_by: ownerId,
@@ -2477,43 +2402,30 @@ describe('scheduled task workspace/session contract', () => {
     );
   });
 
-  test('cross-group task execution follows the target workspace, not the task creator', async () => {
-    const now = new Date().toISOString();
-    for (const id of ['xgroup-admin-creator', 'xgroup-member-owner']) {
-      db.createUser({
-        id,
-        username: id,
-        password_hash: 'hash',
-        display_name: id,
-        role: 'admin',
-        status: 'active',
-        must_change_password: false,
-        created_at: now,
-        updated_at: now,
-      });
-    }
-    const memberHomeJid = 'web:home-xgroup-member-owner';
-    const memberHomeGroup = {
+  test('cross-group task execution follows the target workspace and is attributed to the single account', async () => {
+    const targetHomeJid = 'web:home-xgroup-target';
+    const targetHomeGroup = {
       ...db.getRegisteredGroup(GROUP_JID)!,
-      jid: memberHomeJid,
-      folder: 'home-xgroup-member-owner',
-      created_by: 'xgroup-member-owner',
+      jid: targetHomeJid,
+      folder: 'home-xgroup-target',
+      // A row stamped with some other account id (legacy data) must not
+      // change how it executes or who the run is attributed to.
+      created_by: 'legacy-row-owner',
       is_home: true,
       executionMode: 'container' as const,
     };
-    db.setRegisteredGroup(memberHomeJid, memberHomeGroup);
-    // The task is created by one account (as an MCP schedule_task call with
-    // target_group_jid would produce) but targets the other account's home
-    // workspace. Home capabilities and the owner-active gate must key off the
-    // workspace's real owner, not the task creator.
+    db.setRegisteredGroup(targetHomeJid, targetHomeGroup);
+    // The task targets another workspace's Home (as an MCP schedule_task call
+    // with target_group_jid would produce). Home capabilities key off the
+    // workspace being executed in, not off the task's created_by.
     const taskId = createTask({
       id: 'xgroup-admin-task',
-      group_folder: memberHomeGroup.folder,
-      chat_jid: memberHomeJid,
+      group_folder: targetHomeGroup.folder,
+      chat_jid: targetHomeJid,
       execution_mode: 'container',
-      created_by: 'xgroup-admin-creator',
+      created_by: ACCOUNT_ID,
     });
-    const { deps, waitForRun } = makeDeps({ [memberHomeJid]: memberHomeGroup });
+    const { deps, waitForRun } = makeDeps({ [targetHomeJid]: targetHomeGroup });
 
     runContainerAgentMock.mockClear();
     expect(triggerTaskNow(taskId, deps).success).toBe(true);
@@ -2524,14 +2436,11 @@ describe('scheduled task workspace/session contract', () => {
     expect(input.isHome).toBe(true);
     expect(input.isMain).toBe(true);
 
-    // Security/execution-context fields must use the workspace's real
-    // owner (verified above), but the prompt message's sender attribution
-    // must still credit the actual task creator — otherwise the chat
-    // history/audit trail would misattribute the cross-group automation.
+    // The prompt message is credited to the scheduling account.
     expect(deps.storePromptMessage).toHaveBeenCalledWith(
-      expect.stringContaining(memberHomeJid),
-      'xgroup-admin-creator',
-      'xgroup-admin-creator',
+      expect.stringContaining(targetHomeJid),
+      ACCOUNT_ID,
+      ACCOUNT_NAME,
       expect.any(String),
       taskId,
     );
@@ -2748,19 +2657,8 @@ describe('scheduled task workspace/session contract', () => {
   });
 
   test('does not start a detached task process behind a workspace mutation gate', () => {
-    const ownerId = 'mutation-gated-script-owner';
+    const ownerId = ACCOUNT_ID;
     const now = new Date().toISOString();
-    db.createUser({
-      id: ownerId,
-      username: ownerId,
-      password_hash: 'hash',
-      display_name: ownerId,
-      role: 'admin',
-      status: 'active',
-      must_change_password: false,
-      created_at: now,
-      updated_at: now,
-    });
     db.setRegisteredGroup(GROUP_JID, {
       name: 'Task Contract Host Workspace',
       folder: GROUP_FOLDER,

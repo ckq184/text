@@ -1,8 +1,8 @@
 /**
- * Resource-level ACL for POST /:jid/stop and /:jid/interrupt.
+ * Resource-level check for POST /:jid/stop and /:jid/interrupt.
  *
- * Both routes require workspace ownership. Non-owners cannot discover or
- * control another account's workspace runner.
+ * Both routes act on any existing workspace of the signed-in account; a
+ * workspace that does not exist is 404. THESIS-34: ownership is not consulted.
  */
 import fs from 'fs';
 import os from 'os';
@@ -71,8 +71,7 @@ const webContext = await import('../src/web-context.js');
 
 const groupRoutes = groupRoutesModule.default;
 
-const OWNER_ID = 'alice';
-const OUTSIDER_ID = 'charlie';
+const ACCOUNT_ID = 'alice';
 const GROUP_JID = 'web:stop-interrupt-group';
 const GROUP_FOLDER = 'stop-interrupt-group';
 
@@ -82,7 +81,7 @@ function seedTestGroup(): void {
     folder: GROUP_FOLDER,
     added_at: new Date().toISOString(),
     executionMode: 'container',
-    created_by: OWNER_ID,
+    created_by: ACCOUNT_ID,
     is_home: false,
   } as any);
 }
@@ -123,17 +122,16 @@ afterEach(() => {
 });
 
 for (const route of ['/stop', '/interrupt'] as const) {
-  describe(`POST /:jid${route} resource-level ACL`, () => {
-    test('owner is allowed (200)', async () => {
+  describe(`POST /:jid${route} resource-level check`, () => {
+    test('an existing workspace is allowed (200)', async () => {
       seedTestGroup();
-      asRouteTestUser(OWNER_ID);
+      asRouteTestUser(ACCOUNT_ID);
       const { status } = await post(route);
       expect(status).toBe(200);
     });
 
-    test('non-owner gets 404 (group hidden by canAccessGroup)', async () => {
-      seedTestGroup();
-      asRouteTestUser(OUTSIDER_ID);
+    test('a workspace that does not exist gets 404', async () => {
+      asRouteTestUser(ACCOUNT_ID);
       const { status, body } = await post(route);
       expect(status).toBe(404);
       expect(body.error).toMatch(/not found/i);

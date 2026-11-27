@@ -44,7 +44,7 @@ import {
   getTaskRunsPendingContinuation,
   getSession,
   getTaskById,
-  getUserById,
+  getActiveAccount,
   getAgentProfileForWorkspace,
   getSessionAgentIdentity,
   logTaskRun,
@@ -86,7 +86,6 @@ import {
   TaskRunLog,
   TaskRunNotificationSummary,
 } from './types.js';
-import { checkOwnerActive } from './owner-gate.js';
 import {
   canExecuteOnHost,
   HOST_EXECUTION_FORBIDDEN_ERROR,
@@ -220,8 +219,7 @@ function scriptTaskRuntimePolicyError(
   const definitionError = getScriptTaskHostExecutionError(task, groups);
   if (definitionError) return definitionError;
   if (task.execution_type !== 'script') return null;
-  const ownerId = groups[task.chat_jid]?.created_by;
-  return canExecuteOnHost(ownerId ? getUserById(ownerId) : undefined)
+  return canExecuteOnHost(getActiveAccount())
     ? null
     : HOST_EXECUTION_FORBIDDEN_ERROR;
 }
@@ -904,15 +902,11 @@ async function runTaskInner(
   const effectiveJid = options?.taskRunId
     ? `${workspace.jid}#task:${options.taskRunId}`
     : workspace.jid;
-  const taskOwnerId = task.created_by || workspaceGroup.created_by || null;
-  // The task's creator (taskOwnerId) can legitimately differ from the
-  // workspace's actual owner for cross-group tasks (hasCrossGroupAccess in
-  // mcp-tools.ts lets Home target another workspace via target_group_jid).
-  // Every check that decides what privileges/mounts/gates apply to the
-  // *execution context* must be scoped to the workspace being executed in,
-  // not to whoever scheduled the task. taskOwnerId is kept only for
-  // display/audit attribution (who scheduled this run).
-  const workspaceOwnerId = workspaceGroup.created_by || null;
+  // The account behind every scheduled run is the single CKQClaw account,
+  // whether the task targets its own workspace or (from Home) another one.
+  // It is recorded for display/audit attribution: who scheduled this run.
+  const account = getActiveAccount();
+  const taskOwnerId = account?.id ?? null;
 
   const groupDir = path.join(GROUPS_DIR, workspace.folder);
   fs.mkdirSync(groupDir, { recursive: true });
@@ -921,46 +915,6 @@ async function runTaskInner(
     { taskId: task.id, group: workspace.folder },
     'Running scheduled task',
   );
-
-  // Owner gate before running task: a disabled/deleted owner's scheduled
-  // tasks must stop firing (billing only checks balance, not status, and is
-  // skipped for admins — so it can't cover this). See `src/owner-gate.ts`.
-  if (workspaceOwnerId) {
-    const ownerGate = checkOwnerActive(getUserById(workspaceOwnerId));
-    if (!ownerGate.allowed) {
-      logger.info(
-        {
-          taskId: task.id,
-          userId: workspaceOwnerId,
-          ownerStatus: ownerGate.status,
-        },
-        'Owner not active, blocking scheduled task',
-      );
-      safeUpdateTaskRunLog(task.id, runLogId, {
-        duration_ms: Date.now() - startTime,
-        status: 'error',
-        result: null,
-        error: '账户已禁用',
-      });
-      try {
-        const nextRun = safeComputeNextRun(task, options?.manualRun);
-        finalizeRecurringRun(
-          task,
-          nextRun,
-          'Error: 账户已禁用',
-          preserveDefinitionCursor,
-        );
-      } catch (err) {
-        logger.error(
-          { taskId: task.id, err },
-          'updateTaskAfterRun failed in owner-gate',
-        );
-      } finally {
-        runningTaskIds.delete(task.id);
-      }
-      return;
-    }
-  }
 
   // Update tasks snapshot for container to read (filtered by group)
   const isHome = !!workspaceGroup.is_home;
@@ -980,14 +934,11 @@ async function runTaskInner(
   );
 
   // Store task prompt as a user message in workspace chat so it's visible in
-  // conversation. Sender attribution/audit must use the task's actual
-  // creator (taskOwnerId), NOT workspaceOwner — otherwise a cross-group
-  // task would be misattributed in the chat history and audit trail as if
-  // the target workspace's own owner had typed the prompt. Continuation
-  // runs execute (and archive) their framed prompt.
+  // conversation, attributed to the scheduling account. Continuation runs
+  // execute (and archive) their framed prompt.
   const effectivePrompt = resolveScheduledTaskPrompt(task, options?.durableRun);
   if (deps.storePromptMessage) {
-    const taskCreator = taskOwnerId ? getUserById(taskOwnerId) : null;
+    const taskCreator = account;
     const senderName =
       taskCreator?.display_name || taskCreator?.username || '定时任务';
     deps.storePromptMessage(
@@ -1101,7 +1052,7 @@ async function runTaskInner(
     ? createTaskSessionAgentId(options.taskRunId)
     : `task-${task.id.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
   const agentProfile = resolveEffectiveAgentProfile(
-    getAgentProfileForWorkspace(workspace.folder, workspaceOwnerId),
+    getAgentProfileForWorkspace(workspace.folder),
   );
   if (
     taskSessionNeedsAgentProfileReset(
@@ -1140,12 +1091,7 @@ async function runTaskInner(
 
   try {
     const executionMode = resolveTaskExecutionMode(task, deps);
-    if (
-      executionMode === 'host' &&
-      !canExecuteOnHost(
-        workspaceOwnerId ? getUserById(workspaceOwnerId) : undefined,
-      )
-    ) {
+    if (executionMode === 'host' && !canExecuteOnHost(account)) {
       throw new Error(HOST_EXECUTION_FORBIDDEN_ERROR);
     }
     const runAgent =
@@ -1525,47 +1471,6 @@ async function runScriptTaskInner(
     return;
   }
 
-  // Owner gate before running script task: same as the Agent-task path, a
-  // disabled/deleted owner's scheduled scripts must stop firing regardless of
-  // billing toggle or role. See `src/owner-gate.ts`. Must key off the
-  // group's actual owner, not the task's creator — a cross-group script
-  // task created by an admin must still stop when the target group's real
-  // owner is disabled, not when the admin is.
-  {
-    const ownerId = deps.registeredGroups()[groupJid]?.created_by;
-    if (ownerId) {
-      const ownerGate = checkOwnerActive(getUserById(ownerId));
-      if (!ownerGate.allowed) {
-        logger.info(
-          { taskId: task.id, userId: ownerId, ownerStatus: ownerGate.status },
-          'Owner not active, blocking script task',
-        );
-        safeUpdateTaskRunLog(task.id, runLogId, {
-          duration_ms: Date.now() - startTime,
-          status: 'error',
-          result: null,
-          error: '账户已禁用',
-        });
-        runningTaskIds.delete(task.id);
-        const nextRun = safeComputeNextRun(task, manualRun);
-        try {
-          finalizeRecurringRun(
-            task,
-            nextRun,
-            'Error: 账户已禁用',
-            preserveDefinitionCursor,
-          );
-        } catch (err) {
-          logger.error(
-            { taskId: task.id, err },
-            'updateTaskAfterRun failed in script owner-gate',
-          );
-        }
-        return;
-      }
-    }
-  }
-
   const groupDir = path.join(GROUPS_DIR, task.group_folder);
   fs.mkdirSync(groupDir, { recursive: true });
 
@@ -1604,20 +1509,16 @@ async function runScriptTaskInner(
 
   try {
     // Script tasks execute directly on the host even when their source
-    // workspace is container-backed. Re-authorize against the current account status
-    // immediately before spawning the process.
-    const currentOwnerId = deps.registeredGroups()[groupJid]?.created_by;
-    if (
-      !canExecuteOnHost(
-        currentOwnerId ? getUserById(currentOwnerId) : undefined,
-      )
-    ) {
+    // workspace is container-backed. Re-check the account immediately before
+    // spawning the process.
+    const account = getActiveAccount();
+    if (!canExecuteOnHost(account)) {
       throw new Error(HOST_EXECUTION_FORBIDDEN_ERROR);
     }
     const scriptResult = await runScript(
       task.script_command,
       task.group_folder,
-      { ownerId: currentOwnerId, signal: abortSignal },
+      { ownerId: account?.id, signal: abortSignal },
     );
 
     if (scriptResult.aborted) {
@@ -1641,9 +1542,7 @@ async function runScriptTaskInner(
       await deps.sendMessage(groupJid, fullText, { source: 'scheduled_task' });
 
       if (deps.storeResultAndNotify) {
-        const groups = deps.registeredGroups();
-        const group = groups[groupJid];
-        const ownerId = task.created_by || group?.created_by;
+        const ownerId = getActiveAccount()?.id;
         if (ownerId) {
           try {
             await deps.storeResultAndNotify(groupJid, fullText, {
@@ -1889,8 +1788,8 @@ async function runGroupModeTask(
   let resultSummary = '已排队到源工作区，等待智能体执行';
 
   try {
-    // Resolve task owner for sender attribution
-    const owner = task.created_by ? getUserById(task.created_by) : null;
+    // The scheduling account, for sender attribution
+    const owner = getActiveAccount();
     const senderName = owner?.display_name || owner?.username || '定时任务';
 
     const promptText = `${SCHEDULED_GROUP_TRIGGER_FRAMING}\n\n${task.prompt}`;
@@ -3051,14 +2950,9 @@ function notifyTaskRunNeedsHuman(
   const route =
     run.definition_snapshot.delivery_route_jid ??
     run.definition_snapshot.chat_jid;
-  const groups = deps.registeredGroups();
   const workspace = task ? resolveTaskWorkspace(task, deps) : null;
   const chatJid = workspace?.jid ?? route;
-  const ownerId =
-    task?.created_by ||
-    groups[route]?.created_by ||
-    groups[chatJid]?.created_by ||
-    undefined;
+  const ownerId = getActiveAccount()?.id;
   const text = formatNeedsHumanNotice({
     taskPrompt,
     runId: run.id,

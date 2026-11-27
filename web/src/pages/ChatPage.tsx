@@ -143,7 +143,7 @@ export function ChatPage() {
             .length
         }
         isDirectActive={
-          !!directGroup?.is_my_home && directGroup.jid === currentGroup
+          !!directGroup?.is_home && directGroup.jid === currentGroup
         }
         containsActiveWorkspace={section.items.some(
           (item) => item.jid === currentGroup,
@@ -154,7 +154,7 @@ export function ChatPage() {
           navigate(`/chat/${directGroup.folder}?sessions=1`);
         }}
         onRebuild={
-          directGroup?.is_my_home && directGroup.can_modify
+          directGroup?.is_home
             ? () => openClear(directGroup.jid, section.name)
             : undefined
         }
@@ -169,7 +169,6 @@ export function ChatPage() {
             isHome={false}
             isPinned={!!workspace.pinned_at}
             isRunning={runnerStates[workspace.jid] === 'running'}
-            canModify={workspace.can_modify}
             onSelect={(jid, folder) => {
               selectGroup(jid);
               navigate(`/chat/${folder}?sessions=1`);
@@ -202,10 +201,9 @@ export function ChatPage() {
             name={workspace.name}
             folder={workspace.folder}
             isActive={currentGroup === workspace.jid}
-            isHome={!!workspace.is_my_home}
+            isHome={!!workspace.is_home}
             isPinned={!!workspace.pinned_at}
             isRunning={runnerStates[workspace.jid] === 'running'}
-            canModify={workspace.can_modify}
             onSelect={selectWorkspace}
             onRename={(jid, name) => setRenameState({ open: true, jid, name })}
             onClearHistory={openClear}

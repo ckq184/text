@@ -64,8 +64,15 @@ async function createQQ(name: string) {
   return { response, body: (await response.json()) as any };
 }
 
+/** Provider defaults are global now, so default-order tests start clean. */
+function clearQQAccounts() {
+  for (const account of db.listChannelAccounts()) {
+    if (account.provider === 'qq') db.deleteChannelAccount(account.id);
+  }
+}
+
 describe('channel account routes', () => {
-  test('CRUD never returns credentials or secret_ref and enforces owner ACL', async () => {
+  test('CRUD never returns credentials or secret_ref', async () => {
     process.env.CHANNEL_TEST_USER = 'owner-a';
     const created = await createQQ(`Bot ${Date.now()}`);
     expect(created.response.status).toBe(201);
@@ -84,18 +91,12 @@ describe('channel account routes', () => {
     ).toBe(true);
     expect(JSON.stringify(listBody)).not.toContain('test-secret-token');
 
-    process.env.CHANNEL_TEST_USER = 'owner-b';
-    const hidden = await routes.request(`/${created.body.account.id}`);
-    expect(hidden.status).toBe(404);
-    const forbiddenDelete = await routes.request(
-      `/${created.body.account.id}`,
-      {
-        method: 'DELETE',
-      },
+    const fetched = await routes.request(`/${created.body.account.id}`);
+    expect(fetched.status).toBe(200);
+    expect(JSON.stringify(await fetched.json())).not.toContain(
+      'test-secret-token',
     );
-    expect(forbiddenDelete.status).toBe(404);
 
-    process.env.CHANNEL_TEST_USER = 'owner-a';
     const toggled = await routes.request(`/${created.body.account.id}/toggle`, {
       method: 'POST',
     });
@@ -249,6 +250,7 @@ describe('channel account routes', () => {
 
   test('direct POST keeps the first provider account as default without legacy projection', async () => {
     process.env.CHANNEL_TEST_USER = 'post-defaults';
+    clearQQAccounts();
     const first = await createQQ('First QQ bot');
     expect(first.response.status).toBe(201);
 
@@ -256,7 +258,9 @@ describe('channel account routes', () => {
     const second = await createQQ('Second QQ bot');
     expect(second.response.status).toBe(201);
 
-    const accounts = db.listChannelAccountsForUser('post-defaults');
+    const accounts = db
+      .listChannelAccounts()
+      .filter((account) => account.provider === 'qq');
     expect(accounts).toHaveLength(2);
     expect(
       accounts.find((account) => account.id === first.body.account.id),
@@ -368,6 +372,7 @@ describe('channel account routes', () => {
 
   test('failed promotion restores the exact previous default among three accounts', async () => {
     process.env.CHANNEL_TEST_USER = 'three-default-owner';
+    clearQQAccounts();
     const first = await createQQ('First default');
     const second = await createQQ('Second account');
     const third = await routes.request('/', {

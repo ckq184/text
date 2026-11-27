@@ -1,15 +1,15 @@
 /**
- * Verifies that workspace-config write routes (mcp-servers + skills) require
- * owner-level permissions (canModifyGroup).
+ * Verifies that workspace-config write routes (mcp-servers + skills) resolve
+ * the workspace by existence only (THESIS-34: no ownership check).
  *
- * Coverage matrix (per Codex v4 review):
- *   - owner       → mcp-servers POST / PATCH succeed
- *   - non-owner   → all routes return 404 (group hidden by canAccessGroup)
- *   - owner       → skills PATCH (toggle) on a fake-on-disk skill succeeds
+ * Coverage matrix:
+ *   - existing workspace → mcp-servers POST succeeds
+ *   - unknown workspace  → routes return 404
+ *   - existing workspace → skills PATCH (toggle) on a fake-on-disk skill succeeds
  *
  * Skills install is NOT covered (it runs `npx skills add` and is a wrapper
  * around an external tool). The DELETE / PATCH paths exercise the same
- * resolveGroup + requireWorkspaceOwner ACL chain, which is what we're testing.
+ * workspace resolution chain, which is what we're testing.
  */
 import fs from 'fs';
 import os from 'os';
@@ -76,8 +76,7 @@ const config = await import('../src/config.js');
 
 const workspaceConfigRoutes = workspaceConfigRoutesModule.default;
 
-const OWNER_ID = 'alice';
-const OUTSIDER_ID = 'charlie';
+const ACCOUNT_ID = 'alice';
 const GROUP_JID = 'web:test-group';
 const GROUP_FOLDER = 'test-group';
 
@@ -87,7 +86,7 @@ function seedTestGroup(): void {
     folder: GROUP_FOLDER,
     added_at: new Date().toISOString(),
     executionMode: 'container',
-    created_by: OWNER_ID,
+    created_by: ACCOUNT_ID,
     is_home: false,
   } as any);
 }
@@ -201,10 +200,10 @@ function seedFakeSkill(skillId: string): void {
   );
 }
 
-describe('workspace-config ACL — MCP servers', () => {
-  test('owner can POST a new MCP server', async () => {
+describe('workspace-config — MCP servers', () => {
+  test('an existing workspace can POST a new MCP server', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await postMcp({
       id: 'mysrv',
@@ -216,9 +215,8 @@ describe('workspace-config ACL — MCP servers', () => {
     expect(body.server.id).toBe('mysrv');
   });
 
-  test('non-owner returns 404 on POST (group hidden by canAccessGroup)', async () => {
-    seedTestGroup();
-    asRouteTestUser(OUTSIDER_ID);
+  test('an unknown workspace returns 404 on POST', async () => {
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await postMcp({ id: 'srv5', command: 'echo' });
     expect(status).toBe(404);
@@ -226,21 +224,20 @@ describe('workspace-config ACL — MCP servers', () => {
   });
 });
 
-describe('workspace-config ACL — skills', () => {
-  test('owner can PATCH (disable) a fake-on-disk skill', async () => {
+describe('workspace-config — skills', () => {
+  test('an existing workspace can PATCH (disable) a fake-on-disk skill', async () => {
     seedTestGroup();
     seedFakeSkill('my-skill');
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await patchSkill('my-skill', { enabled: false });
     expect(status).toBe(200);
     expect(body.success).toBe(true);
   });
 
-  test('non-owner returns 404 on skills DELETE', async () => {
-    seedTestGroup();
+  test('an unknown workspace returns 404 on skills DELETE', async () => {
     seedFakeSkill('my-skill');
-    asRouteTestUser(OUTSIDER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await deleteSkill('my-skill');
     expect(status).toBe(404);

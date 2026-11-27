@@ -19,7 +19,7 @@ vi.mock('../src/runtime-config.js', async (importOriginal) => {
 });
 vi.mock('../src/db.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/db.js')>();
-  return { ...real, listAgentProfilesForUser: () => customProfiles };
+  return { ...real, listAgentProfiles: () => customProfiles };
 });
 vi.mock('../src/middleware/auth.ts', () => ({
   authMiddleware: async (c: any, next: any) => {

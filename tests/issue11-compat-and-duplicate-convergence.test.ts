@@ -247,7 +247,7 @@ function groupFixture(overrides: Partial<GroupInfo> = {}): GroupInfo {
 }
 
 const SEED_GROUPS: Record<string, GroupInfo> = {
-  'g:home': groupFixture({ name: '主页', folder: 'home', is_my_home: true }),
+  'g:home': groupFixture({ name: '主页', folder: 'home', is_home: true }),
   'g:one': groupFixture({ name: 'One', folder: 'one' }),
 };
 

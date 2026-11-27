@@ -199,6 +199,20 @@ function runToSuccess(
 
 beforeAll(() => {
   db.initDatabase();
+  // The single CKQClaw account: scheduled runs resolve the built-in Agent
+  // profile and the host-execution gate through it.
+  const now = new Date().toISOString();
+  db.createUser({
+    id: 'continuation-account',
+    username: 'continuation-account',
+    password_hash: 'hash',
+    display_name: 'Continuation Account',
+    role: 'admin',
+    status: 'active',
+    must_change_password: false,
+    created_at: now,
+    updated_at: now,
+  });
   process.env.CKQCLAW_TASK_CONTINUATION =
     '{"maxContinuations": 3, "backoffMs": 0}';
   resetTaskContinuationConfigCache();

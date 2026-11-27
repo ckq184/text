@@ -115,7 +115,7 @@ export function UnifiedSidebar({
             .length
         }
         isDirectActive={
-          !!directGroup?.is_my_home && directGroup.jid === currentGroup
+          !!directGroup?.is_home && directGroup.jid === currentGroup
         }
         containsActiveWorkspace={section.items.some(
           (item) => item.jid === currentGroup,
@@ -126,7 +126,7 @@ export function UnifiedSidebar({
           }
         }}
         onRebuild={
-          directGroup?.is_my_home && directGroup.can_modify
+          directGroup?.is_home
             ? () => openClear(directGroup.jid, section.name)
             : undefined
         }
@@ -148,7 +148,6 @@ export function UnifiedSidebar({
             isHome={false}
             isPinned={!!g.pinned_at}
             isRunning={runnerStates[g.jid] === 'running'}
-            canModify={g.can_modify}
             onSelect={handleGroupSelect}
             onRename={(jid, name) => setRenameState({ open: true, jid, name })}
             onClearHistory={openClear}
@@ -173,10 +172,9 @@ export function UnifiedSidebar({
             name={g.name}
             folder={g.folder}
             isActive={currentGroup === g.jid}
-            isHome={!!g.is_my_home}
+            isHome={!!g.is_home}
             isPinned={!!g.pinned_at}
             isRunning={runnerStates[g.jid] === 'running'}
-            canModify={g.can_modify}
             onSelect={handleGroupSelect}
             onRename={(jid, name) => setRenameState({ open: true, jid, name })}
             onClearHistory={openClear}

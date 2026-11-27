@@ -27,7 +27,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'home-u' },
       ],
@@ -54,7 +54,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'home-u' },
       ],
@@ -79,7 +79,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'home-u' },
       ],
@@ -105,7 +105,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'ws-x' }, // also bound to ws-x for this case
       ],
@@ -135,7 +135,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         // Note ordering: the fallback group is listed first, mimicking the
         // production case where the wrongly-picked group happens to be the
         // earliest-registered feishu group for the owner.
@@ -164,7 +164,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'ws-x' },
       ],
@@ -189,7 +189,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x' },
         { jid: 'tg:T1', folder: 'ws-x' },
       ],
@@ -218,7 +218,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F-home', folder: 'home-u' },
         { jid: 'feishu:F-wsx', folder: 'ws-x' },
       ],
@@ -246,7 +246,7 @@ describe('broadcastToOwnerIMChannels — folder-precise routing (fix F regressio
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [{ jid: 'tg:T1', folder: 'ws-x' }],
+      getGroups: () => [{ jid: 'tg:T1', folder: 'ws-x' }],
       getChannelType: fakeGetChannelType,
       resolveJidFolder: () => null,
     };
@@ -287,7 +287,7 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         {
           jid: 'feishu:F-bound',
           folder: 'home-u',
@@ -319,7 +319,7 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         {
           jid: 'feishu:F-bound',
           folder: 'home-u',
@@ -349,7 +349,7 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         {
           jid: 'feishu:F-orphan',
           folder: 'home-u',
@@ -384,7 +384,7 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         {
           jid: 'feishu:F-legacy',
           folder: 'home-u',
@@ -418,7 +418,7 @@ describe('broadcastToOwnerIMChannels — target_main_jid binding (ImBindingDialo
     const sendFn = vi.fn<(jid: string) => void>();
     const deps: BroadcastToOwnerIMChannelsDeps = {
       getConnectedChannelTypes: () => ['feishu', 'telegram'],
-      getGroupsByOwner: () => [
+      getGroups: () => [
         { jid: 'feishu:F1', folder: 'ws-x', target_main_jid: null },
         { jid: 'tg:T1', folder: 'ws-x' }, // no target_main_jid field at all
       ],

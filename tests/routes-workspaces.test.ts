@@ -48,12 +48,11 @@ const routeModule = await import('../src/routes/workspaces.js');
 const routes = routeModule.default;
 
 const OWNER_ID = 'routes-workspace-owner';
-const STRANGER_ID = 'routes-workspace-stranger';
 const OTHER_OWNER_ID = 'routes-workspace-other-owner';
 
 beforeAll(() => {
   db.initDatabase();
-  for (const id of [OWNER_ID, STRANGER_ID, OTHER_OWNER_ID]) {
+  for (const id of [OWNER_ID, OTHER_OWNER_ID]) {
     createTestUserRow(db, id);
   }
 });
@@ -140,20 +139,17 @@ describe('/api/workspaces canonical read routes', () => {
     ]);
   });
 
-  test('non-owners cannot list or inspect another account workspace', async () => {
-    asRouteTestUser(STRANGER_ID);
-    const strangerListRes = await routes.request('/', { method: 'GET' });
-    const strangerListBody = await strangerListRes.json();
-    expect(strangerListBody.workspaces).not.toContainEqual(
-      expect.objectContaining({ jid: 'web:canonical-owned' }),
-    );
-    const strangerDetailRes = await routes.request('/web:canonical-owned', {
-      method: 'GET',
-    });
-    expect(strangerDetailRes.status).toBe(404);
+  test('an unknown workspace is a 404 on the detail and sub-resource routes', async () => {
+    asRouteTestUser(OWNER_ID);
+    for (const suffix of ['', '/runtime-sessions', '/channel-mounts']) {
+      const res = await routes.request(`/web:does-not-exist${suffix}`, {
+        method: 'GET',
+      });
+      expect(res.status, suffix || '/').toBe(404);
+    }
   });
 
-  test('mount listing is filtered by visible workspaces', async () => {
+  test('mount listing covers every workspace regardless of created_by', async () => {
     db.setRegisteredGroup('web:canonical-other', {
       name: 'Other Owner Workspace',
       folder: 'canonical-other',
@@ -179,9 +175,10 @@ describe('/api/workspaces canonical read routes', () => {
         workspace_jid: 'web:canonical-owned',
       }),
     );
-    expect(body.channel_mounts).not.toContainEqual(
+    expect(body.channel_mounts).toContainEqual(
       expect.objectContaining({
         channel_jid: 'qq:c2c:canonical-other-chat',
+        workspace_jid: 'web:canonical-other',
       }),
     );
   });

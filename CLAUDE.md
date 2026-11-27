@@ -163,7 +163,7 @@ Host 模式没有 `maxConcurrentHostProcesses`。旧客户端提交该字段时�
 
 - 同一账号可以为同一 Provider 创建多个 `channel_accounts`。
 - 每个渠道 JID 和 mount 都携带 `channel_account_id`，发送时使用绑定账号的机器人身份。
-- 账号可以设置默认工作区；恢复默认绑定时先解析账号归属，不能跨账号回退。
+- 账号可以设置默认工作区；恢复默认绑定时按渠道账号解析，不能跨渠道账号回退。
 - 同一工作区可以绑定多个机器人账号和多个群聊。
 
 ### 6.2 绑定边界
@@ -260,8 +260,8 @@ Channel Reliability 的 Inbox/Turn/Outbox/Card 表由
 - 除公开接口外，HTTP 与 WebSocket 都要求有效登录会话；`/ws` 升级同时校验 Cookie Session 与 Origin。
 - 登录限流按用户名与来源 IP 计数，超过阈值返回 429。
 - 系统只剩管理员一个角色：系统配置、Host 集成、系统外观与运行状态管理操作只需有效登录会话；`GET /api/status` 同样对已登录账号开放。
-- Host 工作区由服务端强制使用 Host；启动前用 `canExecuteOnHost` 复查 owner 仍存在且为 active。
-- `canAccessGroup`、`canModifyGroup` 和 `canDeleteGroup` 保留为数据归属检查，不提供跨 owner 旁路；单账号下当前账号即工作区 owner。
+- Host 工作区由服务端强制使用 Host；启动前用 `canExecuteOnHost(getActiveAccount())` 复查唯一账号仍为 active。
+- Web 账号侧没有数据归属判断：资源存在即可达，不存在返回 404；主工作区不可删除。`created_by`、`owner_user_id`、`user_id` 只在写入时填唯一账号 id，读路径与授权不使用。非请求上下文（IM、IPC、调度器、启动）取账号用 `getActiveAccount()`。
 - IM 侧访问控制独立于 Web 会话：机器人主人、发送者白名单、响应对象、激活方式与 IM 命令的主人约束。
 - 敏感写操作必须先停止或暂停相关 Runner，并在提交失败时恢复队列。
 - API 返回资源不存在时通常使用 404，避免泄漏资源是否存在。

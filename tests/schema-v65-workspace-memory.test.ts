@@ -5,6 +5,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
+import { createTestUserRow } from './helpers/route-test-user.js';
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'schema-v65-memory-'));
 const storeDir = path.join(root, 'store');
 const groupsDir = path.join(root, 'groups');
@@ -78,6 +80,8 @@ describe('schema v65 Workspace Memory migration', () => {
     expect(db.getRouterState('schema_version')).toBe(
       String(db.CURRENT_SCHEMA_VERSION),
     );
+    // The built-in Agent is filled from the single active account.
+    createTestUserRow(db, 'new-user');
     db.ensureUserHomeGroup('new-user', 'new-user');
     expect(
       fs.existsSync(

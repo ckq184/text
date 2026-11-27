@@ -327,13 +327,13 @@ describe('Feishu first P2P DM bootstrap through the real IM manager wrapper', ()
       target_main_jid: WORKSPACE_JID,
     });
     const connected = await connectAccount();
-    db.updateChannelAccount(ACCOUNT_ID, OWNER_ID, { enabled: false });
+    db.updateChannelAccount(ACCOUNT_ID, { enabled: false });
     try {
       await connected.handler(
         p2pEvent(chatId, 'om_inactive_not_terminal', '你好'),
       );
     } finally {
-      db.updateChannelAccount(ACCOUNT_ID, OWNER_ID, { enabled: true });
+      db.updateChannelAccount(ACCOUNT_ID, { enabled: true });
     }
 
     // The route itself is perfectly valid; only the connection is inactive.
@@ -347,11 +347,11 @@ describe('Feishu first P2P DM bootstrap through the real IM manager wrapper', ()
     const chatId = 'oc_disabled_account';
     const scopedJid = `feishu:${chatId}#account:${ACCOUNT_ID}`;
     const connected = await connectAccount();
-    db.updateChannelAccount(ACCOUNT_ID, OWNER_ID, { enabled: false });
+    db.updateChannelAccount(ACCOUNT_ID, { enabled: false });
     try {
       await connected.handler(p2pEvent(chatId, 'om_disabled_account', '你好'));
     } finally {
-      db.updateChannelAccount(ACCOUNT_ID, OWNER_ID, { enabled: true });
+      db.updateChannelAccount(ACCOUNT_ID, { enabled: true });
     }
 
     const inbox = inboxOf('om_disabled_account', chatId);

@@ -25,10 +25,10 @@ import {
   commitAgentBuilderDraft,
   createAgentProfile,
   discardAgentBuilderDraft,
-  getAgentBuilderDraftForUser,
-  getAgentProfileForUser,
-  listReadyAgentBuilderDraftsForUser,
-  listAgentProfilesForUser,
+  getAgentBuilderDraft,
+  getActiveAgentProfile,
+  listReadyAgentBuilderDrafts,
+  listAgentProfiles,
   normalizeAgentProfileRuntimePolicy,
   saveAgentBuilderDraft,
   updateAgentProfile,
@@ -156,7 +156,7 @@ function changedFields(
   );
 }
 
-export function listAgentProfilesForBuilder(ownerUserId: string): {
+export function listAgentProfilesForBuilder(): {
   profiles: Array<{
     id: string;
     name: string;
@@ -173,22 +173,20 @@ export function listAgentProfilesForBuilder(ownerUserId: string): {
   }>;
 } {
   return {
-    profiles: listAgentProfilesForUser(ownerUserId).map((profile) => ({
+    profiles: listAgentProfiles().map((profile) => ({
       id: profile.id,
       name: profile.name,
       version: profile.version,
       is_default: profile.is_default,
       updated_at: profile.updated_at,
     })),
-    ready_drafts: listReadyAgentBuilderDraftsForUser(ownerUserId).map(
-      (draft) => ({
-        id: draft.id,
-        revision: draft.revision,
-        name: draft.definition.name,
-        target_agent_profile_id: draft.target_agent_profile_id,
-        updated_at: draft.updated_at,
-      }),
-    ),
+    ready_drafts: listReadyAgentBuilderDrafts().map((draft) => ({
+      id: draft.id,
+      revision: draft.revision,
+      name: draft.definition.name,
+      target_agent_profile_id: draft.target_agent_profile_id,
+      updated_at: draft.updated_at,
+    })),
   };
 }
 
@@ -236,20 +234,19 @@ export function getAgentCapabilityCatalogForBuilder(actor: AgentBuilderActor): {
   };
 }
 
-export function getAgentProfileForBuilder(
-  ownerUserId: string,
-  profileId: string,
-): { profile: AgentProfile; definition: AgentBuilderDefinition } {
-  const profile = getAgentProfileForUser(profileId, ownerUserId);
+export function getAgentProfileForBuilder(profileId: string): {
+  profile: AgentProfile;
+  definition: AgentBuilderDefinition;
+} {
+  const profile = getActiveAgentProfile(profileId);
   if (!profile) throw new Error('Agent not found');
   return { profile, definition: profileDefinition(profile) };
 }
 
 export function getAgentBuilderDraftForBuilder(
-  ownerUserId: string,
   draftId: string,
 ): AgentBuilderDraft {
-  const draft = getAgentBuilderDraftForUser(draftId, ownerUserId);
+  const draft = getAgentBuilderDraft(draftId);
   if (!draft) throw new Error('Draft not found');
   return draft;
 }
@@ -277,7 +274,7 @@ export function prepareAgentBuilderDraft(
   validateDefinitionForActor(actor, definition);
 
   const currentDraft = input.draftId
-    ? getAgentBuilderDraftForUser(input.draftId, actor.user.id)
+    ? getAgentBuilderDraft(input.draftId)
     : undefined;
   if (input.draftId && !currentDraft) throw new Error('Draft not found');
   if (currentDraft && currentDraft.state !== 'ready') {
@@ -286,7 +283,7 @@ export function prepareAgentBuilderDraft(
   const targetAgentProfileId =
     input.targetAgentProfileId ?? currentDraft?.target_agent_profile_id ?? null;
   const target = targetAgentProfileId
-    ? getAgentProfileForUser(targetAgentProfileId, actor.user.id)
+    ? getActiveAgentProfile(targetAgentProfileId)
     : undefined;
   if (targetAgentProfileId && !target)
     throw new Error('Target Agent not found');
@@ -342,7 +339,7 @@ export function prepareAgentBuilderDraft(
         definition,
       ),
       affected_workspaces: target
-        ? listWorkspaceGroupsForAgentProfile(actor.user.id, target.id).length
+        ? listWorkspaceGroupsForAgentProfile(target.id).length
         : 0,
       confirmation_required: true,
       confirmation_phrase: draft.confirmation_phrase,
@@ -378,16 +375,12 @@ export async function publishAgentBuilderDraft(
     ) {
       return null;
     }
-    const profile = getAgentProfileForUser(
+    const profile = getActiveAgentProfile(
       publishedDraft.published_agent_profile_id,
-      actor.user.id,
     );
     if (!profile) return null;
     const deps = getWebDeps();
-    const workspaces = listWorkspaceGroupsForAgentProfile(
-      actor.user.id,
-      profile.id,
-    );
+    const workspaces = listWorkspaceGroupsForAgentProfile(profile.id);
     const runtimeJids = workspaces.map((workspace) => workspace.jid);
     const needsRuntimeRepair =
       deps != null &&
@@ -418,7 +411,7 @@ export async function publishAgentBuilderDraft(
     return { draft: publishedDraft, profile, invalidated_runtime_jids: 0 };
   };
 
-  const draft = getAgentBuilderDraftForUser(draftId, actor.user.id);
+  const draft = getAgentBuilderDraft(draftId);
   if (!draft) throw new Error('Draft not found');
   if (draft.revision !== expectedDraftRevision) {
     throw new Error('Draft revision conflict');
@@ -456,10 +449,7 @@ export async function publishAgentBuilderDraft(
         // A concurrent publisher may have completed while this request waited
         // for the lock. Refresh before any state/version decision so duplicate
         // publishes return idempotently and repair a fail-closed runtime gate.
-        const currentDraft = getAgentBuilderDraftForUser(
-          draft.id,
-          actor.user.id,
-        );
+        const currentDraft = getAgentBuilderDraft(draft.id);
         if (!currentDraft) throw new Error('Draft not found');
         if (currentDraft.revision !== expectedDraftRevision) {
           throw new Error('Draft revision conflict');
@@ -474,10 +464,7 @@ export async function publishAgentBuilderDraft(
         // the gap between validation and commit.
         validateDefinitionForActor(actor, currentDraft.definition);
         const target = currentDraft.target_agent_profile_id
-          ? getAgentProfileForUser(
-              currentDraft.target_agent_profile_id,
-              actor.user.id,
-            )
+          ? getActiveAgentProfile(currentDraft.target_agent_profile_id)
           : undefined;
         if (currentDraft.target_agent_profile_id && !target) {
           throw new Error('Target Agent not found');
@@ -496,7 +483,6 @@ export async function publishAgentBuilderDraft(
         const commit = () => {
           const result = commitAgentBuilderDraft(
             currentDraft.id,
-            actor.user.id,
             expectedDraftRevision,
             (currentDraft) => {
               const definition = currentDraft.definition;
@@ -515,7 +501,7 @@ export async function publishAgentBuilderDraft(
                   runtimePolicy: definition.runtime_policy,
                 });
               }
-              const updated = updateAgentProfile(target.id, actor.user.id, {
+              const updated = updateAgentProfile(target.id, {
                 name: definition.name,
                 identityPrompt: definition.identity_prompt,
                 soulPrompt: definition.soul_prompt,
@@ -535,7 +521,7 @@ export async function publishAgentBuilderDraft(
         };
 
         const workspaces = target
-          ? listWorkspaceGroupsForAgentProfile(actor.user.id, target.id)
+          ? listWorkspaceGroupsForAgentProfile(target.id)
           : [];
         const deps = getWebDeps();
         if (deps && workspaces.length > 0) {
@@ -582,15 +568,10 @@ export async function publishAgentBuilderDraft(
 }
 
 export function discardPreparedAgentDraft(
-  ownerUserId: string,
   draftId: string,
   expectedDraftRevision: number,
 ): AgentBuilderDraft {
-  const draft = discardAgentBuilderDraft(
-    draftId,
-    ownerUserId,
-    expectedDraftRevision,
-  );
+  const draft = discardAgentBuilderDraft(draftId, expectedDraftRevision);
   if (!draft) throw new Error('Draft revision conflict or draft not found');
   return draft;
 }

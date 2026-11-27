@@ -61,7 +61,6 @@ const groupRoutes = (await import('../src/routes/groups.js')).default;
 const workspaceRoutes = (await import('../src/routes/workspaces.js')).default;
 
 const OWNER_ID = 'interaction-owner';
-const STRANGER_ID = 'interaction-stranger';
 const registeredGroups: Record<string, any> = {};
 const sessions: Record<string, string> = {};
 const stopGroup = vi.fn(async () => {});
@@ -78,7 +77,6 @@ const queue = {
 beforeAll(() => {
   db.initDatabase();
   createTestUserRow(db, OWNER_ID);
-  createTestUserRow(db, STRANGER_ID);
   webContext.setWebDeps({
     queue,
     sessions,
@@ -100,7 +98,7 @@ afterAll(() => {
 describe('workspace interaction_mode API', () => {
   test('creation persists proactive and groups/workspaces serialize it', async () => {
     asInteractionTestUser(OWNER_ID);
-    const profile = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const profile = db.getOrCreateDefaultAgentProfile();
     const createResponse = await groupRoutes.request('/', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -143,7 +141,7 @@ describe('workspace interaction_mode API', () => {
 
   test('normalizes the legacy persona API value to proactive', async () => {
     asInteractionTestUser(OWNER_ID);
-    const profile = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const profile = db.getOrCreateDefaultAgentProfile();
     const response = await groupRoutes.request('/', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -163,7 +161,7 @@ describe('workspace interaction_mode API', () => {
   test('owner mode change quiesces around commit and invalidates sessions', async () => {
     const jid = 'web:interaction-mode-switch';
     const folder = 'interaction-mode-switch';
-    const profile = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const profile = db.getOrCreateDefaultAgentProfile();
     db.setRegisteredGroup(jid, {
       name: 'Interaction Mode Switch',
       folder,
@@ -201,10 +199,10 @@ describe('workspace interaction_mode API', () => {
     expect(sessions[folder]).toBeUndefined();
   });
 
-  test('non-owner cannot change mode and AgentProfile switch preserves it', async () => {
+  test('AgentProfile switch preserves the workspace interaction mode', async () => {
     const jid = 'web:interaction-profile-switch';
     const folder = 'interaction-profile-switch';
-    const first = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const first = db.getOrCreateDefaultAgentProfile();
     const second = db.createAgentProfile({
       ownerUserId: OWNER_ID,
       name: 'Second Agent',
@@ -219,15 +217,6 @@ describe('workspace interaction_mode API', () => {
     });
     registeredGroups[jid] = db.getRegisteredGroup(jid);
     db.assignWorkspaceAgentProfile(folder, first.id, 'proactive');
-
-    asInteractionTestUser(STRANGER_ID);
-    const denied = await groupRoutes.request(`/${encodeURIComponent(jid)}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ interaction_mode: 'assistant' }),
-    });
-    expect(denied.status).toBe(404);
-    expect(db.getWorkspaceInteractionMode(folder)).toBe('proactive');
 
     asInteractionTestUser(OWNER_ID);
     const switched = await groupRoutes.request(

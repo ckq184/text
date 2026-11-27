@@ -232,26 +232,6 @@ describe('Workspace Memory v2 routes', () => {
     expect(listed.body).toMatchObject({ storeRevision: 0, items: [] });
   });
 
-  test('non-owner and admin-as-non-owner cannot read or mutate a workspace', async () => {
-    const created = await create(WORKSPACE_A, 'private workspace memory');
-    const itemId = created.body.item.id;
-
-    asMemoryRouteTestUser('mallory');
-    expect((await request(route(WORKSPACE_A))).status).toBe(404);
-    expect((await create(WORKSPACE_A, 'intrusion')).status).toBe(404);
-
-    asMemoryRouteTestUser('root-admin');
-    expect((await request(route(WORKSPACE_A, `/${itemId}`))).status).toBe(404);
-    expect(
-      (
-        await request(route(WORKSPACE_A, `/${itemId}`), 'PATCH', {
-          expectedRevision: 1,
-          content: 'admin bypass',
-        })
-      ).status,
-    ).toBe(404);
-  });
-
   test('rejects forged workspace, actor and source fields without writing', async () => {
     const forged = await request(route(WORKSPACE_A), 'POST', {
       kind: 'fact',

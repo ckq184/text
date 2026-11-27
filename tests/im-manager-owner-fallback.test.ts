@@ -141,7 +141,7 @@ describe('IM sibling routing tenant boundary', () => {
     );
     const opts = capturedOpts!;
 
-    db.updateChannelAccount('inbound-account', 'inbound-owner', {
+    db.updateChannelAccount('inbound-account', {
       enabled: false,
     });
     expect(opts.isChatAuthorized!('qq:chat')).toBe(false);
@@ -164,7 +164,7 @@ describe('IM sibling routing tenant boundary', () => {
     ).rejects.toThrow('No IM channel available');
     expect(sendMessage).not.toHaveBeenCalled();
 
-    db.updateChannelAccount('inbound-account', 'inbound-owner', {
+    db.updateChannelAccount('inbound-account', {
       enabled: true,
     });
     db.updateUserFields('inbound-owner', { status: 'disabled' });

@@ -1,6 +1,6 @@
 /**
  * Integration test for the inline `POST /api/messages` route in src/web.ts,
- * focused on its `/clear` interception + ACL.
+ * focused on its `/clear` interception.
  *
  * This route is declared inline on the module-level Hono `app` (not a sub-
  * router), so it cannot be reached the way the other route tests reach their
@@ -9,11 +9,10 @@
  * `app` without starting the HTTP/WebSocket servers or polling intervals, then
  * drive it via `app.request(...)`.
  *
- * Coverage (the `/clear` owner-only tightening introduced for #518):
+ * Coverage (THESIS-34: no ownership check; the signed-in account may /clear):
  *   - invalid body                → 400
  *   - unknown group               → 404
- *   - non-owner + /clear          → 403 (Access denied)
- *   - owner + /clear              → 200 {cleared:true}; resets session
+ *   - /clear                      → 200 {cleared:true}; resets session
  *                                   (queue.stopGroup called, context_reset row written)
  *
  * The normal (non-/clear) message happy-path is intentionally out of scope: it
@@ -86,12 +85,11 @@ vi.mock('../src/middleware/auth.ts', async (importOriginal) => {
 const web = await import('../src/web.js');
 const db = await import('../src/db.js');
 
-const OWNER_ID = 'alice';
-const OUTSIDER_ID = 'charlie';
+const ACCOUNT_ID = 'alice';
 const GROUP_JID = 'web:messages-acl-group';
 const GROUP_FOLDER = 'messages-acl-group';
 
-// Record queue.stopGroup calls so the owner path can assert a real reset.
+// Record queue.stopGroup calls so the /clear path can assert a real reset.
 const stopGroupCalls: Array<{ jid: string; opts?: { force?: boolean } }> = [];
 const promoteFollowUpCalls: Array<{
   chatJid: string;
@@ -161,7 +159,7 @@ function seedTestGroup(): void {
     folder: GROUP_FOLDER,
     added_at: new Date().toISOString(),
     executionMode: 'container',
-    created_by: OWNER_ID,
+    created_by: ACCOUNT_ID,
     is_home: false,
   } as any);
 }
@@ -219,14 +217,14 @@ afterEach(() => {
 describe('POST /api/messages — validation & lookup', () => {
   test('invalid body returns 400', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const { status, body } = await postMessage({ content: '/clear' }); // no chatJid
     expect(status).toBe(400);
     expect(body.error).toMatch(/invalid/i);
   });
 
   test('unknown group returns 404', async () => {
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const { status, body } = await postMessage({
       chatJid: 'web:does-not-exist',
       content: '/clear',
@@ -236,22 +234,10 @@ describe('POST /api/messages — validation & lookup', () => {
   });
 });
 
-describe('POST /api/messages — /clear interception ACL', () => {
-  test('non-owner is denied (403 Access denied)', async () => {
+describe('POST /api/messages — /clear interception', () => {
+  test('/clear resets the session (200)', async () => {
     seedTestGroup();
-    asRouteTestUser(OUTSIDER_ID);
-    const { status, body } = await postMessage({
-      chatJid: GROUP_JID,
-      content: '/clear',
-    });
-    expect(status).toBe(403);
-    expect(body.error).toMatch(/access denied/i);
-    expect(stopGroupCalls).toHaveLength(0);
-  });
-
-  test('owner can /clear (200, session reset)', async () => {
-    seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const { status, body } = await postMessage({
       chatJid: GROUP_JID,
       content: '/clear',
@@ -268,9 +254,9 @@ describe('POST /api/messages — /clear interception ACL', () => {
     expect(msgs.some((m) => m.content === 'context_reset')).toBe(true);
   });
 
-  test('owner with leading/trailing whitespace still triggers /clear', async () => {
+  test('leading/trailing whitespace still triggers /clear', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const { status, body } = await postMessage({
       chatJid: GROUP_JID,
       content: '  /clear  ',
@@ -283,7 +269,7 @@ describe('POST /api/messages — /clear interception ACL', () => {
 describe('POST /api/messages — active-run steering', () => {
   test('keeps steer durable and requests a controlled interrupt', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     activeQueryId = 'run-active';
 
     const { status, body } = await postMessage({
@@ -318,7 +304,7 @@ describe('POST /api/messages — active-run steering', () => {
 
   test('queued send-now and direct steer target the same current run', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     activeQueryId = 'run-original';
 
     const queued = await postMessage({
@@ -362,7 +348,7 @@ describe('POST /api/messages — active-run steering', () => {
 
   test('routes queued edit and reorder operations', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const edit = await postFollowUpAction('queued-message', {
       chatJid: GROUP_JID,

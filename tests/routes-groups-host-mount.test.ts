@@ -3,7 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { asRouteTestUser } from './helpers/route-test-user.js';
+import {
+  asRouteTestUser,
+  createTestUserRow,
+} from './helpers/route-test-user.js';
 
 const SHARED_TMP =
   process.env.CKQCLAW_HOST_MOUNT_ROUTE_TEST_DIR ??
@@ -57,6 +60,7 @@ const groupRoutes = (await import('../src/routes/groups.js')).default;
 const db = await import('../src/db.js');
 const webContext = await import('../src/web-context.js');
 
+const ACCOUNT_ID = 'route-admin';
 const allowedRoot = path.join(SHARED_TMP, 'allowed');
 const outsideRoot = path.join(SHARED_TMP, 'outside');
 const webDepsCache: Record<string, unknown> = {};
@@ -104,6 +108,9 @@ beforeAll(() => {
     }),
   );
   db.initDatabase();
+  // The single CKQClaw account: workspace creation resolves the built-in
+  // Agent, which fills its ownership column from the active account.
+  createTestUserRow(db, ACCOUNT_ID);
   webContext.setWebDeps({
     getRegisteredGroups: () => webDepsCache,
     ensureTerminalContainerStarted,
@@ -111,16 +118,19 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  asRouteTestUser('route-admin', 'active');
+  db.updateUserFields(ACCOUNT_ID, { status: 'active' });
+  asRouteTestUser(ACCOUNT_ID, 'active');
   ensureTerminalContainerStarted.mockClear();
 });
 
 describe('POST /api/groups additional_mounts authorization', () => {
-  test('rejects mounts for an inactive admin', async () => {
+  test('rejects mounts when the unique account is inactive', async () => {
     const source = path.join(allowedRoot, uniqueName('inactive-source'));
     fs.mkdirSync(source);
     const name = uniqueName('inactive-admin');
-    asRouteTestUser('inactive-admin', 'disabled');
+    // The unique account is disabled, both in the database and in the session.
+    db.updateUserFields(ACCOUNT_ID, { status: 'disabled' });
+    asRouteTestUser(ACCOUNT_ID, 'disabled');
 
     const { response, body } = await createWorkspace({
       name,

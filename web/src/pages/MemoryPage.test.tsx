@@ -88,7 +88,6 @@ function configureGetMock() {
             status: 'active',
             is_home: true,
             interaction_mode: 'assistant',
-            can_modify: true,
             updated_at: '2026-07-28T09:00:00.000Z',
             agent_profile: {
               id: 'agent-1',
@@ -197,7 +196,6 @@ const alphaWorkspace = {
   status: 'active',
   is_home: true,
   interaction_mode: 'assistant',
-  can_modify: true,
   updated_at: '2026-07-28T09:00:00.000Z',
   agent_profile: {
     id: 'agent-1',

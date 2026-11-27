@@ -265,7 +265,6 @@ describe('channel binding product contract', () => {
     const restored = buildRestoreDefaultChannelMountUpdate(
       'feishu:chat#account:feishu-a',
       source,
-      'owner-a',
       {
         getAccount: (id) => (id === account.id ? account : undefined),
         getDefaultAccount: () => undefined,
@@ -291,7 +290,7 @@ describe('channel binding product contract', () => {
     });
   });
 
-  test('falls back from an invalid account default to the owner home workspace', () => {
+  test('falls back from an invalid account default to the Home workspace', () => {
     const account = makeAccount('qq-a', 'qq', 'web:deleted');
     const home = {
       ...makeWorkspace('Home', 'home-a'),
@@ -305,7 +304,6 @@ describe('channel binding product contract', () => {
         ...makeWorkspace('QQ', 'qq'),
         created_by: 'owner-a',
       },
-      'owner-a',
       {
         getAccount: () => account,
         getDefaultAccount: () => undefined,
@@ -333,7 +331,6 @@ describe('channel binding product contract', () => {
     const restored = buildRestoreDefaultChannelMountUpdate(
       'wechat:user-a',
       source,
-      'owner-a',
       {
         getAccount: () => undefined,
         getDefaultAccount: () => undefined,
@@ -349,21 +346,15 @@ describe('channel binding product contract', () => {
     expect(source.target_agent_id).toBe('keep-this-session');
   });
 
-  test('rejects an account id owned by another user', () => {
-    const foreign = {
-      ...makeAccount('qq-foreign', 'qq', 'web:foreign'),
-      owner_user_id: 'owner-b',
-    };
+  test('rejects a chat whose stored account differs from the account encoded in its JID', () => {
     const restored = buildRestoreDefaultChannelMountUpdate(
-      'qq:chat#account:qq-foreign',
+      'qq:chat#account:qq-encoded',
       {
-        ...makeWorkspace('Foreign chat', 'foreign-chat'),
-        created_by: 'owner-a',
-        channel_account_id: foreign.id,
+        ...makeWorkspace('Mismatched chat', 'mismatched-chat'),
+        channel_account_id: 'qq-stored',
       },
-      'owner-a',
       {
-        getAccount: () => foreign,
+        getAccount: () => undefined,
         getDefaultAccount: () => undefined,
         getGroup: () => undefined,
         getHome: () => undefined,

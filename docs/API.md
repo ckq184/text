@@ -7,9 +7,9 @@
 
 - API 默认前缀为 `/api`，WebSocket 为 `/ws`。
 - 除明确标记 Public 的接口外，均需要有效的 CKQClaw Cookie Session。
-- 资源接口还会执行登录会话、owner 与 Host 执行边界等检查，见
-  [个人版访问边界](ACL-MATRIX.md)。
-- 无权访问的资源通常以 `404` 返回，避免泄漏资源是否存在。
+- 资源接口还会执行登录会话与 Host 执行边界等检查，见
+  [个人版访问边界](ACL-MATRIX.md)。Web 账号侧没有数据归属判断，资源存在即可达。
+- 不存在的资源以 `404` 返回。
 - Secret 写入后加密保存；读取 API 只返回脱敏值或“是否已配置”状态。
 
 ## 路由模块
@@ -61,7 +61,7 @@ Public：
 - `GET|POST /api/groups`
 - `PATCH|DELETE /api/groups/:jid`
 - `GET /api/groups/:jid/delete-impact`，删除前影响面检查（渠道绑定与会话绑定），
-  要求与删除相同的权限，且仅接受 `web:` 工作区
+  与删除使用同一边界，且仅接受 `web:` 工作区；Home 工作区返回 `404`
 - `PATCH /api/groups/:jid/agent-profile`
 - `POST /api/groups/:jid/stop`
 - `POST /api/groups/:jid/interrupt`
@@ -82,7 +82,7 @@ Public：
 - `POST /api/follow-ups/:messageId/action`
 
 `POST /api/messages` 可以携带 Web 附件和 Runtime Session 标识。`/clear` 会进入与
-`reset-session` 相同的 owner 级破坏性检查。
+`reset-session` 相同的破坏性处理（停止运行器、清理会话）。
 
 `POST /api/groups` 和 `PATCH /api/groups/:jid` 接受 `interaction_mode`
 （`assistant` 或 `proactive`），两者的响应体都会回显当前值。该字段存放在
@@ -91,7 +91,7 @@ Workspace↔AgentProfile 绑定行上，因此：仅 `web:` 前缀工作区可�
 它与 `execution_mode` 共享同一道 quiesce 边界，暖 Runner 只能观察到旧契约或新
 契约；停机失败返回 503 并带 `persisted` 标记。
 
-Home Workspace 固定归属当前用户的内置 CKQClaw。尝试通过
+Home Workspace 固定绑定内置 CKQClaw。尝试通过
 `PATCH /api/groups/:jid/agent-profile` 将 Home 迁移到自定义 Agent 时返回：
 
 ```json
@@ -123,8 +123,8 @@ HTTP 状态为 409；请求不会停止现有 Runner，也不会修改绑定。
 `host_path` 是 CKQClaw/Docker 守护进程所在服务器上的绝对目录，不是浏览器
 所在设备的目录；`container_path` 是 `/workspace/extra/` 下的相对路径。来源目录
 必须通过 `config/mount-allowlist.json`，目标不能重复、嵌套、穿越或覆盖运行时
-保留目录。非管理员账号、停用账号和 host 模式请求都会被拒绝。owner、allowlist、
-真实路径与目录类型会在每次容器启动前重新校验，因此账号被降权、目录被删除、
+保留目录。非管理员账号、停用账号和 host 模式请求都会被拒绝。账号状态、allowlist、
+真实路径与目录类型会在每次容器启动前重新校验，因此账号被停用、目录被删除、
 符号链接被替换或策略收紧后，旧配置不会继续生效。管理界面使用
 `GET /api/browse/directories?purpose=mount` 浏览服务器目录；未配置有效 allowlist
 时该入口 fail-closed。
@@ -203,8 +203,8 @@ Session 或 Memory，也不会绑定/复制 Home Workspace。用户必须在创�
 - `GET /api/workspaces/:jid/channel-mounts`
 
 这些接口是 `registered_groups` 兼容存储之上的只读产品投影。其中
-`/:jid/runtime-sessions` 与 `/:jid/channel-mounts` 是治理/运维清单（仅工作区
-owner/管理员可查，403 拒绝非治理视角），当前 Web UI 未调用这两个独立清单接口
+`/:jid/runtime-sessions` 与 `/:jid/channel-mounts` 是治理/运维清单（工作区
+不存在返回 404），当前 Web UI 未调用这两个独立清单接口
 （`GET /:jid` 详情已内联同样的数据），保留给运维与外部调用方使用。
 
 ### CKQClaw Owner Profile
@@ -212,8 +212,8 @@ owner/管理员可查，403 拒绝非治理视角），当前 Web UI 未调用�
 - `GET /api/workspaces/:jid/owner-profile`
 - `PATCH /api/workspaces/:jid/owner-profile`
 
-只允许该用户不可删除的 Home Workspace、内置默认 CKQClaw AgentProfile 和实际
-owner。无权访问、自定义 Agent 或非 Home 目标统一返回 404。
+只允许不可删除的 Home Workspace 与内置默认 CKQClaw AgentProfile。自定义 Agent
+或非 Home 目标统一返回 404。
 
 PATCH 使用 action 联合类型：
 
@@ -253,7 +253,7 @@ owner 明确拒绝首次设置时可提交
 - `GET|POST /api/groups/:jid/workspace-config/mcp-servers`
 - `PATCH|DELETE /api/groups/:jid/workspace-config/mcp-servers/:id`
 
-读操作要求访问工作区，写操作要求工作区 owner。
+读写都只要求工作区存在，不存在返回 404。
 
 ## 渠道账号
 
@@ -270,8 +270,8 @@ owner 明确拒绝首次设置时可提交
 - `POST /api/channel-accounts/:id/disconnect`
 - `POST /api/channel-accounts/:id/logout`
 
-账号严格按 `owner_user_id` 隔离。同一 Provider 可以有多个账号，每个账号可以选择
-默认工作区。
+同一 Provider 可以有多个渠道账号（多个机器人身份），每个账号可以选择默认工作区。
+列表与读写不按 `owner_user_id` 过滤，该列只在创建时写入唯一账号 id。
 
 ## Provider 与系统配置
 
@@ -299,7 +299,7 @@ Provider：
   strict schema 返回 400（升级后旧客户端需刷新页面；前端从未提交该字段）
 - `GET|PUT /api/config/host-integration`，需登录；包含
   `adminHostOnlyMode`。从 `false` 切到 `true` 时会停稳工作区运行器，并把
-  active owner 拥有的工作区和定时任务持久迁移为 Host
+  已有的工作区和定时任务持久迁移为 Host
 - `GET /api/config/external-resources`
 - `GET /api/config/external-resources/rule`
 - `GET|PUT /api/config/appearance`
@@ -327,7 +327,7 @@ Provider：
 - `POST /api/tasks/runs/:runId/cancel`
 - `POST /api/tasks/ai`
 - `POST /api/tasks/purge`，回收站任务批量永久删除（revision CAS；script 任务
-  需登录且通过工作区归属检查；存在活跃 run 时返回 409 `TASK_HAS_ACTIVE_RUN`）
+  需登录；存在活跃 run 时返回 409 `TASK_HAS_ACTIVE_RUN`）
 
 写入使用 revision 或 idempotency key 防止并发覆盖和重复运行。运行状态与通知状态
 分开持久化；通知失败不会重新执行任务主体。

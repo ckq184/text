@@ -104,7 +104,6 @@ describe('Feishu owner discovery is per channel account', () => {
 
     expect(
       db.backfillEmptyAllowlistsForChannelAccount(
-        'feishu-owner-user',
         first.id,
         'ou_owner_for_first_bot',
       ),
@@ -177,7 +176,7 @@ describe('Feishu owner discovery is per channel account', () => {
       'const ownerOpenId = secret.ownerOpenId ?? senderOpenId',
     );
     expect(reload).toMatch(
-      /backfillEmptyAllowlistsForChannelAccount\(\s*account\.owner_user_id,\s*account\.id,\s*ownerOpenId,\s*\)/,
+      /backfillEmptyAllowlistsForChannelAccount\(\s*account\.id,\s*ownerOpenId,\s*\)/,
     );
     expect(reload).not.toContain('saveUserFeishuConfig');
     expect(reload).not.toContain('saveFeishuOwnerOpenId');

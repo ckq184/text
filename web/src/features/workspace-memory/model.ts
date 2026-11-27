@@ -16,7 +16,6 @@ export interface WorkspaceSummary {
   status: string;
   is_home: boolean;
   interaction_mode: 'assistant' | 'proactive';
-  can_modify: boolean;
   updated_at: string;
   agent_profile?: {
     id: string;

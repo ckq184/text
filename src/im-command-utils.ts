@@ -327,7 +327,7 @@ export function checkImOwnerCommand(
 /**
  * Decide whether a chat JID is a 1:1 direct message (vs a group chat).
  *
- * Used by the IM owner-gate to auto-claim the sender as owner on the first
+ * Used by the IM owner-command check to auto-claim the sender as owner on the first
  * owner-required command in a DM — in a 1:1 chat the sender is unambiguously
  * the owner, so forcing `/owner_mention` first is pure friction. Group chats
  * must NEVER auto-claim (the first commander isn't necessarily the owner), so

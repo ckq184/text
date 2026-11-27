@@ -7,8 +7,6 @@ export interface GroupInfo {
   interaction_mode: InteractionMode;
   kind?: 'home' | 'main' | 'feishu' | 'web';
   is_home?: boolean;
-  is_my_home?: boolean;
-  can_modify?: boolean;
   editable?: boolean;
   deletable?: boolean;
   lastMessage?: string;

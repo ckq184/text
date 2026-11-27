@@ -1,8 +1,6 @@
 import { Hono } from 'hono';
 import type { Variables } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { canAccessGroup, groupAccessDeniedResponse } from '../web-context.js';
-import type { AuthUser } from '../types.js';
 import type { RegisteredGroup } from '../types.js';
 import { getRegisteredGroup } from '../db.js';
 import { logger } from '../logger.js';
@@ -245,11 +243,6 @@ fileRoutes.get('/:jid/files', authMiddleware, (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   try {
     const result = listFiles(group.folder, subPath, getFileRootOverride(group));
     const files = result.files.map((entry) => ({
@@ -270,11 +263,6 @@ fileRoutes.post('/:jid/files', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
   }
 
   const rootOverride = getFileRootOverride(group);
@@ -381,10 +369,6 @@ fileRoutes.post('/:jid/files/open-directory', authMiddleware, async (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
   try {
     const body = await c.req.json().catch(() => ({}));
     const targetPath = typeof body.path === 'string' ? body.path : '';
@@ -432,11 +416,6 @@ fileRoutes.get('/:jid/files/download/:path', authMiddleware, (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
   }
 
   try {
@@ -527,11 +506,6 @@ fileRoutes.get('/:jid/files/preview/:path', authMiddleware, (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
   }
 
   try {
@@ -664,11 +638,6 @@ fileRoutes.get('/:jid/files/content/:path', authMiddleware, (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   try {
     const rootOverride = getFileRootOverride(group);
     const relativePath = Buffer.from(encodedPath, 'base64url').toString(
@@ -719,11 +688,6 @@ fileRoutes.put('/:jid/files/content/:path', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
   }
 
   try {
@@ -862,11 +826,6 @@ fileRoutes.delete('/:jid/files/:path', authMiddleware, (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   try {
     const rootOverride = getFileRootOverride(group);
     // 解码 base64url 路径
@@ -901,11 +860,6 @@ fileRoutes.post('/:jid/directories', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
   }
 
   try {

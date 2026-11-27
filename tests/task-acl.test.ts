@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
   canIpcActorAccessGroup,
   canIpcActorManageTask,
-  type TaskAclActor,
   type TaskAclDeps,
 } from '../src/task-acl.js';
 import type { RegisteredGroup } from '../src/types.js';
@@ -19,82 +18,34 @@ function group(
   };
 }
 
-const ADMIN: TaskAclActor = { id: 'u-admin', status: 'active' };
-const MEMBER: TaskAclActor = {
-  id: 'u-member',
-  status: 'active',
-};
+function deps(groups: Record<string, RegisteredGroup>): TaskAclDeps {
+  return { lookupGroup: (jid) => groups[jid] };
+}
 
 /**
- * Ownership-only `canAccessGroup`, matching src/web-context.ts: no admin
- * bypass. The point of these tests is that the IPC surface must not reintroduce
- * one on top of it.
+ * THESIS-34：IPC/MCP 面与 REST 面对同一行给出同一结论——目标存在即可达。
+ * 归属列（created_by）不参与判断，Home 也没有额外旁路。
  */
-function ownershipOnlyCanAccessGroup(
-  user: { id: string },
-  g: RegisteredGroup & { jid: string },
-): boolean {
-  return g.created_by === user.id;
-}
-
-function deps(
-  groups: Record<string, RegisteredGroup>,
-  actor: TaskAclActor | undefined,
-): TaskAclDeps {
-  return {
-    lookupGroup: (jid) => groups[jid],
-    resolveActor: () => actor,
-    canAccessGroup: ownershipOnlyCanAccessGroup,
-  };
-}
-
 describe('canIpcActorAccessGroup', () => {
-  test('allows the agent own workspace folder without needing an actor', () => {
+  test('allows a registered workspace', () => {
     const groups = { 'web:mine': group('mine') };
-    expect(
-      canIpcActorAccessGroup('mine', 'web:mine', deps(groups, undefined)),
-    ).toBe(true);
+    expect(canIpcActorAccessGroup('web:mine', deps(groups))).toBe(true);
   });
 
-  test('allows another workspace owned by the same user', () => {
+  test('does not consult created_by: a row owned by another account is reachable', () => {
     const groups = {
-      'web:other': group('other', { created_by: 'u-member' }),
+      'web:legacy': group('legacy', { created_by: 'retired-account' }),
     };
-    expect(
-      canIpcActorAccessGroup('mine', 'web:other', deps(groups, MEMBER)),
-    ).toBe(true);
+    expect(canIpcActorAccessGroup('web:legacy', deps(groups))).toBe(true);
   });
 
-  test('denies a workspace owned by a different user even for an admin actor', () => {
-    // Regression guard: admin home used to bypass this check entirely, which
-    // let an LLM-driven admin workspace plant schedules in other tenants.
-    const groups = {
-      'web:victim': group('victim', { created_by: 'u-victim' }),
-    };
-    expect(
-      canIpcActorAccessGroup('adminhome', 'web:victim', deps(groups, ADMIN)),
-    ).toBe(false);
+  test('allows a workspace row that has no created_by at all', () => {
+    const groups = { 'web:ownerless': group('ownerless') };
+    expect(canIpcActorAccessGroup('web:ownerless', deps(groups))).toBe(true);
   });
 
   test('denies an unregistered target', () => {
-    expect(canIpcActorAccessGroup('mine', 'web:ghost', deps({}, ADMIN))).toBe(
-      false,
-    );
-  });
-
-  test('denies when the workspace owner cannot be resolved', () => {
-    const groups = { 'web:other': group('other', { created_by: 'u-member' }) };
-    expect(
-      canIpcActorAccessGroup('mine', 'web:other', deps(groups, undefined)),
-    ).toBe(false);
-  });
-
-  test('denies a disabled owner', () => {
-    const groups = { 'web:other': group('other', { created_by: 'u-member' }) };
-    const disabled: TaskAclActor = { ...MEMBER, status: 'disabled' };
-    expect(
-      canIpcActorAccessGroup('mine', 'web:other', deps(groups, disabled)),
-    ).toBe(false);
+    expect(canIpcActorAccessGroup('web:ghost', deps({}))).toBe(false);
   });
 });
 
@@ -104,38 +55,31 @@ describe('canIpcActorManageTask', () => {
     chat_jid,
   });
 
-  test('allows a task belonging to the agent own workspace', () => {
+  test('allows a task belonging to the agent own workspace, even without a chat row', () => {
     expect(
-      canIpcActorManageTask(
-        'mine',
-        task('mine', 'feishu:oc_x'),
-        deps({}, undefined),
-      ),
+      canIpcActorManageTask('mine', task('mine', 'feishu:oc_x'), deps({})),
     ).toBe(true);
   });
 
   test('resolves cross-workspace tasks through their bound chat', () => {
     const groups = {
-      'feishu:oc_other': group('other', { created_by: 'u-member' }),
+      'feishu:oc_other': group('other', { created_by: 'retired-account' }),
     };
     expect(
       canIpcActorManageTask(
         'mine',
         task('other', 'feishu:oc_other'),
-        deps(groups, MEMBER),
+        deps(groups),
       ),
     ).toBe(true);
   });
 
-  test('denies another tenant task even for an admin actor', () => {
-    const groups = {
-      'feishu:oc_victim': group('victim', { created_by: 'u-victim' }),
-    };
+  test('denies a cross-workspace task whose bound chat no longer exists', () => {
     expect(
       canIpcActorManageTask(
         'adminhome',
-        task('victim', 'feishu:oc_victim'),
-        deps(groups, ADMIN),
+        task('victim', 'feishu:oc_gone'),
+        deps({}),
       ),
     ).toBe(false);
   });

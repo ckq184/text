@@ -154,7 +154,8 @@ import {
   recordTaskRunNotificationReceipt,
   finalizeTaskRunNotificationIfPending,
   type TaskRunNotificationReceipt,
-  getUserHomeGroup,
+  getActiveAccount,
+  getHomeGroup,
   forceActiveAdminRuntimesToHost,
   initDatabase,
   listUsers,
@@ -193,7 +194,6 @@ import {
   getAgentProfileForWorkspace,
   getWorkspaceInteractionMode,
   listAgentsByJid,
-  getGroupsByOwner,
   getMessagesPage,
   getImContextBinding,
   getImContextBindingByRootMessageId,
@@ -379,11 +379,7 @@ import {
   resolveIpcDeliveryTargetGroup,
   resolveIpcImRoute,
 } from './ipc-delivery-routing.js';
-import {
-  invalidateSessionCache,
-  getWebDeps,
-  canAccessGroup,
-} from './web-context.js';
+import { invalidateSessionCache, getWebDeps } from './web-context.js';
 import { resolveEffectiveAgentProfile } from './agent-profile-runtime.js';
 import {
   agentBuilderTurnScope,
@@ -541,8 +537,6 @@ import { logger } from './logger.js';
 // card event contract is machine-testable (index.ts boots main() on import).
 import { feedStreamEventToCard } from './stream-card-feeder.js';
 export { feedStreamEventToCard } from './stream-card-feeder.js';
-import { resolveTaskOwner } from './task-utils.js';
-import { checkOwnerActive } from './owner-gate.js';
 import {
   canExecuteOnHost,
   HOST_EXECUTION_FORBIDDEN_ERROR,
@@ -768,23 +762,6 @@ function completeOutOfBandMessage(jid: string, candidate: MessageCursor): void {
     advanceCursors(jid, candidate);
     flushDeferredOutOfBandMessages(jid);
     flushAcknowledgedIpcForJid(jid);
-  }
-}
-
-function completeOutOfBandMessages(
-  jid: string,
-  messages: Array<{ timestamp: string; id: string }>,
-): void {
-  const ordered = [...messages].sort((a, b) =>
-    a.timestamp === b.timestamp
-      ? a.id.localeCompare(b.id)
-      : a.timestamp.localeCompare(b.timestamp),
-  );
-  for (const message of ordered) {
-    completeOutOfBandMessage(jid, {
-      timestamp: message.timestamp,
-      id: message.id,
-    });
   }
 }
 
@@ -1481,7 +1458,7 @@ function unbindImGroup(jid: string, reason: string): boolean {
   const agentId = group.target_agent_id;
   const targetMainJid = group.target_main_jid;
   const wasThreadMap = group.binding_mode === 'thread_map';
-  const restored = restoreDefaultChannelMount(jid, group, group.created_by);
+  const restored = restoreDefaultChannelMount(jid, group);
   if (restored.status !== 'resolved') {
     logger.warn({ jid, reason: restored.reason }, `${reason}: restore failed`);
     return false;
@@ -2919,20 +2896,18 @@ async function handleClearCommand(chatJid: string): Promise<string> {
 }
 
 /**
- * Collect all accessible workspaces for a user as pure WorkspaceInfo[].
+ * Collect every Web workspace as pure WorkspaceInfo[].
  */
-function collectWorkspaces(userId: string): WorkspaceInfo[] {
-  const ownedGroups = getGroupsByOwner(userId);
-
+function collectWorkspaces(): WorkspaceInfo[] {
   const seen = new Set<string>();
   const workspaces: WorkspaceInfo[] = [];
 
-  for (const g of ownedGroups) {
-    if (!g.jid.startsWith('web:')) continue;
+  for (const [jid, g] of Object.entries(getAllRegisteredGroups())) {
+    if (!jid.startsWith('web:')) continue;
     if (seen.has(g.folder)) continue;
     seen.add(g.folder);
 
-    const agents = listAgentsByJid(g.jid)
+    const agents = listAgentsByJid(jid)
       .filter((a) => a.kind === 'conversation')
       .map((a) => ({ id: a.id, name: a.name, status: a.status }));
 
@@ -2942,10 +2917,7 @@ function collectWorkspaces(userId: string): WorkspaceInfo[] {
   return workspaces;
 }
 
-function resolveBindingTarget(
-  userId: string,
-  rawSpec: string,
-): {
+function resolveBindingTarget(rawSpec: string): {
   target_agent_id?: string;
   target_main_jid?: string;
   display: string;
@@ -2956,7 +2928,7 @@ function resolveBindingTarget(
   const [workspaceSpecRaw, sessionSpecRaw] = spec.split('/', 2);
   const workspaceSpec = workspaceSpecRaw.trim().toLowerCase();
   const sessionSpec = sessionSpecRaw?.trim().toLowerCase();
-  const workspaces = collectWorkspaces(userId);
+  const workspaces = collectWorkspaces();
   const workspace = workspaces.find(
     (ws) =>
       ws.folder.toLowerCase() === workspaceSpec ||
@@ -3042,10 +3014,7 @@ function handleListCommand(chatJid: string): string {
   const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
-  const userId = group.created_by;
-  if (!userId) return '无法确定用户身份';
-
-  const workspaces = collectWorkspaces(userId);
+  const workspaces = collectWorkspaces();
   if (workspaces.length === 0) return '没有可用的工作区';
 
   const lookupGroup = (jid: string) =>
@@ -3152,20 +3121,18 @@ function handleUnbindCommand(chatJid: string): string {
   return '已恢复 Bot 默认工作区。';
 }
 
-function isAdminHostOnlyOwner(ownerId: string | null | undefined): boolean {
-  if (!ownerId || !getSystemSettings().adminHostOnlyMode) return false;
-  return canExecuteOnHost(getUserById(ownerId));
+function isAdminHostOnlyPolicyActive(): boolean {
+  if (!getSystemSettings().adminHostOnlyMode) return false;
+  return canExecuteOnHost(getActiveAccount());
 }
 
 function handleBindCommand(chatJid: string, rawSpec: string): string {
   const group = registeredGroups[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
-  const userId = group.created_by;
-  if (!userId) return '无法确定当前聊天所属用户';
   if (!rawSpec)
     return '用法: /bind <workspace> 或 /bind <workspace>/<会话短ID>';
 
-  const resolved = resolveBindingTarget(userId, rawSpec);
+  const resolved = resolveBindingTarget(rawSpec);
   if (!resolved) {
     return '未找到目标。先用 /list 查看工作区和会话短 ID，再执行 /bind <workspace>/<会话短ID>';
   }
@@ -3228,8 +3195,8 @@ async function handleNewCommand(
     folder,
     added_at: now,
     executionMode:
-      isAdminHostOnlyOwner(userId) ||
-      (getUserById(userId) && !(await isDockerAvailable()))
+      isAdminHostOnlyPolicyActive() ||
+      (getActiveAccount() && !(await isDockerAvailable()))
         ? 'host'
         : 'container',
     created_by: userId,
@@ -3415,18 +3382,17 @@ function readChannelAccountOwnerOpenId(
 
 /**
  * Resolve the Feishu owner open_id recorded on the channel account that owns
- * this chat. Historical unscoped groups fall back to the user's legacy default
+ * this chat. Historical unscoped groups fall back to the legacy default
  * Feishu account.
  */
 function resolveFeishuOwnerOpenIdForGroup(
   chatJid: string,
   group: RegisteredGroup,
-  ownerUserId: string,
 ): string | undefined {
   const accountId =
     group.channel_account_id ??
     parseChannelAddress(chatJid)?.channelAccountId ??
-    getLegacyChannelAccount(ownerUserId, 'feishu')?.id;
+    getLegacyChannelAccount('feishu')?.id;
   return readChannelAccountOwnerOpenId(accountId);
 }
 
@@ -3445,16 +3411,8 @@ function handleAllowCommand(
   // Backfill owner_im_id if the group was registered before its channel
   // account learned the ownerOpenId (e.g., bot added to group first, owner
   // DM'd later). Only backfill when the sender matches that account's owner.
-  if (
-    !group.owner_im_id &&
-    group.owner_claim_source !== 'transfer_reset' &&
-    group.created_by
-  ) {
-    const accountOwnerOpenId = resolveFeishuOwnerOpenIdForGroup(
-      chatJid,
-      group,
-      group.created_by,
-    );
+  if (!group.owner_im_id && group.owner_claim_source !== 'transfer_reset') {
+    const accountOwnerOpenId = resolveFeishuOwnerOpenIdForGroup(chatJid, group);
     if (accountOwnerOpenId && accountOwnerOpenId === senderImId) {
       const updated = claimOwner(group, senderImId);
       persistGroupUpdate(chatJid, updated, registeredGroups);
@@ -3758,7 +3716,6 @@ interface SpawnWorkspace {
 function resolveSpawnWorkspace(
   baseJid: string,
   group: RegisteredGroup,
-  userId: string,
 ): SpawnWorkspace | string {
   let homeChatJid: string;
   let homeGroup: RegisteredGroup;
@@ -3792,7 +3749,7 @@ function resolveSpawnWorkspace(
     homeGroup = group;
   } else {
     // IM group not bound — use the user's home workspace
-    const userHome = getUserHomeGroup(userId);
+    const userHome = getHomeGroup();
     if (!userHome) return '未找到用户主工作区';
     homeChatJid = `web:${userHome.folder}`;
     // Lookup the RegisteredGroup object — prefer the web: JID, fall back to any JID for this folder
@@ -3823,7 +3780,7 @@ async function handleSpawnCommand(
   const userId = group.created_by;
   if (!userId) return '无法确定当前聊天所属用户';
 
-  const resolved = resolveSpawnWorkspace(baseJid, group, userId);
+  const resolved = resolveSpawnWorkspace(baseJid, group);
   if (typeof resolved === 'string') return resolved;
   const { homeChatJid, effectiveGroup } = resolved;
 
@@ -4332,7 +4289,7 @@ function registerGroup(jid: string, group: RegisteredGroup): void {
     throw new Error(`registerGroup: invalid folder name: ${group.folder}`);
   }
 
-  if (isAdminHostOnlyOwner(group.created_by)) {
+  if (isAdminHostOnlyPolicyActive()) {
     group = { ...group, executionMode: 'host' };
   }
 
@@ -4352,12 +4309,9 @@ function registerGroup(jid: string, group: RegisteredGroup): void {
         'registerGroup: additional mounts require container execution mode',
       );
     }
-    const currentOwner = group.created_by
-      ? getUserById(group.created_by)
-      : undefined;
-    if (!canExecuteOnHost(currentOwner)) {
+    if (!canExecuteOnHost(getActiveAccount())) {
       throw new Error(
-        'registerGroup: host directory mounts require a currently active owner',
+        'registerGroup: host directory mounts require a currently active account',
       );
     }
     const validated = validateAdditionalMountsStrict(
@@ -4876,10 +4830,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   }
 
   const agentProfile = resolveEffectiveAgentProfile(
-    getAgentProfileForWorkspace(
-      effectiveGroup.folder,
-      effectiveGroup.created_by,
-    ),
+    getAgentProfileForWorkspace(effectiveGroup.folder),
   );
   const interactionMode = resolveRuntimeInteractionMode(
     getWorkspaceInteractionMode(effectiveGroup.folder),
@@ -5851,27 +5802,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     flushAcknowledgedIpcForJid(chatJid);
     cursorCommittedInputTurns.add(inputTurnId);
   };
-
-  if (effectiveGroup.created_by) {
-    const owner = getUserById(effectiveGroup.created_by);
-    // Defense-in-depth: drop messages whose owner is no longer active
-    // (disabled or deleted). See `src/owner-gate.ts` for rationale.
-    const ownerGate = checkOwnerActive(owner);
-    if (!ownerGate.allowed) {
-      completeOutOfBandMessages(chatJid, missedMessages);
-      cursorCommittedInputTurns.add(lastProcessed.id);
-      await clearProcessingIndicatorForInput(lastProcessed.id);
-      logger.info(
-        {
-          chatJid,
-          userId: effectiveGroup.created_by,
-          ownerStatus: ownerGate.status,
-        },
-        'Dropping message: group owner is not active',
-      );
-      return true;
-    }
-  }
 
   let output:
     | { status: 'success' | 'error' | 'closed'; error?: string }
@@ -8015,7 +7945,7 @@ async function runAgent(
   const agentId = turnOptions?.agentId;
   const isHome = !!group.is_home;
   const resolvedAgentProfile = resolveEffectiveAgentProfile(
-    agentProfile ?? getAgentProfileForWorkspace(group.folder, group.created_by),
+    agentProfile ?? getAgentProfileForWorkspace(group.folder),
   );
   const interactionMode =
     turnOptions?.interactionMode ??
@@ -8177,29 +8107,21 @@ async function runAgent(
     let output: ContainerOutput;
 
     if (executionMode === 'host') {
-      // Re-read the owner at the last possible point before spawning a host
+      // Re-read the account at the last possible point before spawning a host
       // process. A persisted host workspace is not an authorization grant:
       // account status changes take effect immediately without rewriting it.
-      const currentOwner = group.created_by
-        ? getUserById(group.created_by)
-        : undefined;
-      if (!canExecuteOnHost(currentOwner)) {
+      if (!canExecuteOnHost(getActiveAccount())) {
         if (agentId) {
           // B 侧：上抛由 processAgentConversation 的 catch 收口（原语义）。
           logger.warn(
-            {
-              chatJid,
-              agentId,
-              groupFolder: group.folder,
-              ownerId: group.created_by,
-            },
-            'Blocked host conversation execution for inactive owner',
+            { chatJid, agentId, groupFolder: group.folder },
+            'Blocked host conversation execution for inactive account',
           );
           throw new Error(HOST_EXECUTION_FORBIDDEN_ERROR);
         }
         logger.warn(
-          { chatJid, groupFolder: group.folder, ownerId: group.created_by },
-          'Blocked host workspace execution for inactive owner',
+          { chatJid, groupFolder: group.folder },
+          'Blocked host workspace execution for inactive account',
         );
         return { status: 'error', error: HOST_EXECUTION_FORBIDDEN_ERROR };
       }
@@ -8649,7 +8571,11 @@ function broadcastToOwnerIMChannels(
     {
       getConnectedChannelTypes:
         imManager.getConnectedChannelTypes.bind(imManager),
-      getGroupsByOwner,
+      getGroups: () =>
+        Object.entries(getAllRegisteredGroups()).map(([jid, group]) => ({
+          ...group,
+          jid,
+        })),
       getChannelType,
       resolveJidFolder: (jid: string) => {
         // Follow ImBindingDialog's target_main_jid binding to the bound
@@ -8852,7 +8778,7 @@ const ipcFileDeliveryDeps = {
 // （getRegisteredGroups 为 getter——registeredGroups 有整体重赋值）。
 const ipcSkillRegistryDeps = {
   getRegisteredGroups: () => registeredGroups,
-  isAdminHostOnlyOwner,
+  isAdminHostOnlyPolicyActive,
   registerGroup,
   SAFE_REQUEST_ID_RE,
 };
@@ -8887,7 +8813,7 @@ async function processTaskIpc(
     getRegisteredGroups: () => registeredGroups,
     writeTaskResult,
     SAFE_REQUEST_ID_RE,
-    isAdminHostOnlyOwner,
+    isAdminHostOnlyPolicyActive,
     ipcFileDeliveryDeps,
     ipcSkillRegistryDeps,
     ipcFeishuCapabilityDeps,
@@ -8932,32 +8858,6 @@ async function processAgentConversation(
   const sinceCursor = lastAgentTimestamp[virtualChatJid] || EMPTY_CURSOR;
   let missedMessages = getMessagesSince(virtualChatJid, sinceCursor);
 
-  // Owner gate (single chokepoint for all 5 call sites: normal dispatch,
-  // IM-restart recovery, unconsumed-IPC recovery, /spawn). The main message
-  // loop's owner gate is bypassed for target_agent_id groups (they `continue`
-  // before it), so conversation-agent traffic only reaches this gate. When the
-  // owner is disabled/deleted, advance the cursor past the pending messages so
-  // they aren't replayed, then drop. See `src/owner-gate.ts` for rationale.
-  if (effectiveGroup.created_by) {
-    const ownerGate = checkOwnerActive(getUserById(effectiveGroup.created_by));
-    if (!ownerGate.allowed) {
-      completeOutOfBandMessages(virtualChatJid, missedMessages);
-      await clearStandaloneProcessingIndicatorsForMessages(
-        virtualChatJid,
-        missedMessages,
-      );
-      logger.info(
-        {
-          chatJid,
-          agentId,
-          userId: effectiveGroup.created_by,
-          ownerStatus: ownerGate.status,
-        },
-        'Dropping agent conversation: owner is not active',
-      );
-      return;
-    }
-  }
   if (missedMessages.length === 0) {
     // Spawn agents are fire-and-forget: if no messages are found (race condition
     // or cursor already advanced), mark as error so they don't stay idle forever.
@@ -8998,10 +8898,7 @@ async function processAgentConversation(
   broadcastAgentStatus(chatJid, agentId, 'running', agent.name, agent.prompt);
 
   const agentProfile = resolveEffectiveAgentProfile(
-    getAgentProfileForWorkspace(
-      effectiveGroup.folder,
-      effectiveGroup.created_by,
-    ),
+    getAgentProfileForWorkspace(effectiveGroup.folder),
   );
   const interactionMode = resolveRuntimeInteractionMode(
     getWorkspaceInteractionMode(effectiveGroup.folder),
@@ -11209,29 +11106,6 @@ async function startMessageLoop(): Promise<void> {
           // to conversation agents at IM ingestion time (feishu.ts)
           if (group.target_agent_id) continue;
 
-          // Owner gate: drop messages from groups whose owner is
-          // disabled/deleted (see `src/owner-gate.ts`).
-          if (group.created_by) {
-            const owner = getUserById(group.created_by);
-            const ownerGate = checkOwnerActive(owner);
-            if (!ownerGate.allowed) {
-              completeOutOfBandMessages(chatJid, groupMessages);
-              await clearStandaloneProcessingIndicatorsForMessages(
-                chatJid,
-                groupMessages,
-              );
-              logger.info(
-                {
-                  chatJid,
-                  userId: group.created_by,
-                  ownerStatus: ownerGate.status,
-                },
-                'Dropping message: group owner is not active',
-              );
-              continue;
-            }
-          }
-
           // Pull all messages since lastAgentTimestamp to preserve full context.
           const allPending = getMessagesSince(
             chatJid,
@@ -11793,7 +11667,7 @@ function buildOnNewChat(
       // we should claim ownership but preserve the user's chosen folder.
       if (!existing.created_by) {
         existing.created_by = userId;
-        if (isAdminHostOnlyOwner(userId)) {
+        if (isAdminHostOnlyPolicyActive()) {
           existing.executionMode = 'host';
         }
         setRegisteredGroup(chatJid, existing);
@@ -11844,7 +11718,7 @@ function buildOnNewChat(
           Object.assign(existing, releaseOwner(existing), {
             folder: homeFolder,
             created_by: userId,
-            executionMode: isAdminHostOnlyOwner(userId) ? 'host' : 'container',
+            executionMode: isAdminHostOnlyPolicyActive() ? 'host' : 'container',
             // Trust belongs to the previous CKQClaw user's channel binding,
             // not merely to the provider chat id. Never carry that trust into
             // the new user's Agent Builder authorization boundary.
@@ -12137,7 +12011,7 @@ function buildOnPairAttempt(
     ) {
       return false;
     }
-    const pairingUserHome = getUserHomeGroup(result.userId);
+    const pairingUserHome = getHomeGroup();
     if (!pairingUserHome) return false;
     buildOnNewChat(result.userId, pairingUserHome.folder)(jid, chatName);
     const group = registeredGroups[jid] ?? getRegisteredGroup(jid);
@@ -12975,7 +12849,7 @@ function resolveChannelAccountWorkspace(account: ChannelAccount): {
 } | null {
   return resolveChannelAccountFallbackWorkspace(account, {
     getGroup: getRegisteredGroup,
-    getHome: getUserHomeGroup,
+    getHome: getHomeGroup,
   });
 }
 
@@ -13079,7 +12953,6 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
               saveChannelAccountSecret(account.secret_ref, secret);
             }
             for (const jid of backfillEmptyAllowlistsForChannelAccount(
-              account.owner_user_id,
               account.id,
               ownerOpenId,
             )) {
@@ -13871,7 +13744,7 @@ async function main(): Promise<void> {
       }
 
       if (!options.ownerId) return;
-      const ownerHome = getUserHomeGroup(options.ownerId);
+      const ownerHome = getHomeGroup();
       const broadcastFolder = options.workspaceFolder ?? ownerHome?.folder;
       if (!broadcastFolder) {
         return {

@@ -20,14 +20,7 @@ import type {
   InteractionMode,
 } from '../types.js';
 import { DATA_DIR, GROUPS_DIR, isDockerAvailable } from '../config.js';
-import {
-  canAccessGroup,
-  canModifyGroup,
-  canDeleteGroup,
-  MAX_GROUP_NAME_LEN,
-  getWebDeps,
-  groupAccessDeniedResponse,
-} from '../web-context.js';
+import { MAX_GROUP_NAME_LEN, getWebDeps } from '../web-context.js';
 import {
   clearSessionChannelOwner,
   getRegisteredGroup,
@@ -61,12 +54,12 @@ import {
   listImContextBindingsByWorkspace,
   getMessage,
   deleteMessage,
-  getUserPinnedGroups,
+  getPinnedGroups,
   pinGroup,
   unpinGroup,
   assignWorkspaceAgentProfile,
   deleteWorkspaceAgentProfile,
-  getAgentProfileForUser,
+  getActiveAgentProfile,
   peekAgentProfileForWorkspace,
   getOrCreateDefaultAgentProfile,
   getWorkspaceAgentProfileId,
@@ -292,8 +285,6 @@ interface GroupPayloadItem {
   interaction_mode?: InteractionMode;
   custom_cwd?: string;
   is_home?: boolean;
-  is_my_home?: boolean;
-  can_modify?: boolean;
   pinned_at?: string;
   activation_mode?:
     | 'auto'
@@ -311,7 +302,7 @@ interface GroupPayloadItem {
   agent_profile_avatar_url?: string | null;
 }
 
-function buildGroupsPayload(user: AuthUser): Record<string, GroupPayloadItem> {
+function buildGroupsPayload(): Record<string, GroupPayloadItem> {
   const groups = getAllRegisteredGroups();
   const chats = new Map(getAllChats().map((chat) => [chat.jid, chat]));
   const homeFolders = new Set(
@@ -332,14 +323,6 @@ function buildGroupsPayload(user: AuthUser): Record<string, GroupPayloadItem> {
     // These are merged into the home conversation in UI and message APIs.
     if (!isWeb && !isHome && homeFolders.has(group.folder)) continue;
 
-    // Hide other users' home groups from the chat sidebar.
-    // Each user only sees their own home container.
-    if (isHome && group.created_by !== user.id) continue;
-
-    // Workspaces are private to their creator. IM rows without created_by use
-    // the legacy sibling-home fallback inside canAccessGroup.
-    if (!canAccessGroup({ id: user.id }, { ...group, jid })) continue;
-
     visibleEntries.push([jid, group]);
   }
 
@@ -347,8 +330,7 @@ function buildGroupsPayload(user: AuthUser): Record<string, GroupPayloadItem> {
   const visibleJids = visibleEntries.map(([jid]) => jid);
   const latestByJid = getLatestMessagePreviewPerChat(visibleJids);
 
-  // Fetch user's pinned groups
-  const pins = getUserPinnedGroups(user.id);
+  const pins = getPinnedGroups();
 
   for (const [jid, group] of visibleEntries) {
     const isHome = !!group.is_home;
@@ -358,7 +340,7 @@ function buildGroupsPayload(user: AuthUser): Record<string, GroupPayloadItem> {
     // 只读投影：列表 GET 不允许因为某个工作区绑定缺失而顺手开写事务修复
     // （那属于启动 backfill 和运行时解析的职责）。
     const agentProfile = isWeb
-      ? peekAgentProfileForWorkspace(group.folder, group.created_by)
+      ? peekAgentProfileForWorkspace(group.folder)
       : undefined;
 
     result[jid] = {
@@ -379,8 +361,6 @@ function buildGroupsPayload(user: AuthUser): Record<string, GroupPayloadItem> {
         : undefined,
       custom_cwd: group.customCwd,
       is_home: isHome || undefined,
-      is_my_home: (isHome && group.created_by === user.id) || undefined,
-      can_modify: canModifyGroup(user, { ...group, jid }),
       pinned_at: pins[jid] || undefined,
       activation_mode: group.activation_mode ?? 'auto',
       conversation_source: group.conversation_source ?? 'manual',
@@ -507,8 +487,7 @@ function stageWorkspaceResetForGroup(folder: string): StagedWorkspaceReset {
 
 // GET /api/groups - 获取群组列表
 groupRoutes.get('/', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
-  const groups = buildGroupsPayload(user);
+  const groups = buildGroupsPayload();
   return c.json({
     groups,
     admin_host_only_mode: getSystemSettings().adminHostOnlyMode,
@@ -571,8 +550,8 @@ groupRoutes.post('/', authMiddleware, async (c) => {
   const initGitUrl = validation.data.init_git_url;
   const requestedAdditionalMounts = validation.data.additional_mounts ?? [];
   const agentProfile = validation.data.agent_profile_id
-    ? getAgentProfileForUser(validation.data.agent_profile_id, authUser.id)
-    : getOrCreateDefaultAgentProfile(authUser.id);
+    ? getActiveAgentProfile(validation.data.agent_profile_id)
+    : getOrCreateDefaultAgentProfile();
   if (!agentProfile) {
     return c.json({ error: '智能体配置不存在' }, 404);
   }
@@ -933,10 +912,7 @@ groupRoutes.post('/', authMiddleware, async (c) => {
           // The target may have been archived while the request performed its
           // filesystem/network validation. Recheck under the same lock used by
           // Agent DELETE/PATCH and workspace migration.
-          const lockedProfile = getAgentProfileForUser(
-            agentProfile.id,
-            authUser.id,
-          );
+          const lockedProfile = getActiveAgentProfile(agentProfile.id);
           if (!lockedProfile) return undefined;
           const currentOwner = getUserById(authUser.id);
           if (
@@ -1012,9 +988,8 @@ groupRoutes.post('/', authMiddleware, async (c) => {
     return c.json({ error: '该智能体配置已失效；请选择其他智能体' }, 409);
   }
 
-  // Mirror buildGroupsPayload ACL shape so the frontend doesn't need to
-  // refetch /api/groups just to learn the writer can edit Skills/MCP.
-  const groupWithJid = { ...group, jid };
+  // Same shape as buildGroupsPayload entries so the frontend can append the
+  // created workspace to its list without refetching /api/groups.
   const responseGroup: GroupPayloadItem = {
     name: group.name,
     folder: group.folder,
@@ -1027,8 +1002,6 @@ groupRoutes.post('/', authMiddleware, async (c) => {
     execution_mode: group.executionMode || 'container',
     interaction_mode: interactionMode,
     custom_cwd: group.customCwd,
-    is_my_home: undefined,
-    can_modify: canModifyGroup(authUser, groupWithJid),
     activation_mode: group.activation_mode ?? 'auto',
     conversation_source: group.conversation_source ?? 'manual',
     conversation_nav_mode: group.conversation_nav_mode ?? 'horizontal',
@@ -1106,28 +1079,17 @@ groupRoutes.patch('/:jid', authMiddleware, async (c) => {
     );
   }
 
-  // Pin/unpin only requires canAccessGroup (it's a per-user preference)
   const isPinOnly =
     is_pinned !== undefined &&
     !name &&
     activation_mode === undefined &&
     execution_mode === undefined &&
     interaction_mode === undefined;
-  if (isPinOnly) {
-    if (!canAccessGroup({ id: authUser.id }, { ...existing, jid })) {
-      return c.json({ error: 'Group not found' }, 404);
-    }
-  } else {
-    // Name/skills changes require canModifyGroup (owner only)
-    if (!canModifyGroup({ id: authUser.id }, { ...existing, jid })) {
-      return c.json({ error: 'Group not found' }, 404);
-    }
-    if (interaction_mode !== undefined && !jid.startsWith('web:')) {
-      return c.json(
-        { error: 'Only web workspaces can change interaction mode' },
-        403,
-      );
-    }
+  if (!isPinOnly && interaction_mode !== undefined && !jid.startsWith('web:')) {
+    return c.json(
+      { error: 'Only web workspaces can change interaction mode' },
+      403,
+    );
   }
 
   // Handle pin/unpin (per-user, separate table)
@@ -1170,7 +1132,7 @@ groupRoutes.patch('/:jid', authMiddleware, async (c) => {
     // field omitted from the object gets silently nulled. The old explicit list
     // dropped owner_im_id / sender_allowlist / conversation_source /
     // conversation_nav_mode / binding_mode / feishu_chat_mode /
-    // feishu_group_message_type on EVERY rename — wiping the IM owner-gate's
+    // feishu_group_message_type on EVERY rename — wiping the IM owner gate's
     // security anchor and corrupting feishu_thread workspaces. Only override
     // what this PATCH actually changes.
     const updated: RegisteredGroup = {
@@ -1334,10 +1296,6 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
   const existing = getRegisteredGroup(jid);
   if (!existing) return c.json({ error: 'Group not found' }, 404);
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canModifyGroup({ id: authUser.id }, { ...existing, jid })) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
   if (!jid.startsWith('web:')) {
     return c.json(
       { error: 'Only web workspaces can switch AgentProfile' },
@@ -1351,13 +1309,10 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
     return zodBadRequest(c, validation.error, 'body-plain');
   }
 
-  const profile = getAgentProfileForUser(
-    validation.data.agent_profile_id,
-    authUser.id,
-  );
+  const profile = getActiveAgentProfile(validation.data.agent_profile_id);
   if (!profile) return c.json({ error: '智能体配置不存在' }, 404);
   if (existing.is_home) {
-    const defaultProfile = getOrCreateDefaultAgentProfile(authUser.id);
+    const defaultProfile = getOrCreateDefaultAgentProfile();
     if (profile.id !== defaultProfile.id) {
       return c.json(
         {
@@ -1383,14 +1338,14 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
   for (;;) {
     const observedOldProfileId =
       getWorkspaceAgentProfileId(existing.folder) ??
-      getOrCreateDefaultAgentProfile(authUser.id).id;
+      getOrCreateDefaultAgentProfile().id;
     try {
       const outcome = await withAgentProfileLocks(
         [observedOldProfileId, profile.id],
         async () => {
           // DELETE may have archived the target while this request waited for
           // the locks. Never publish a mapping to a no-longer-active Agent.
-          const lockedTarget = getAgentProfileForUser(profile.id, authUser.id);
+          const lockedTarget = getActiveAgentProfile(profile.id);
           if (!lockedTarget) return { kind: 'target_missing' as const };
 
           // This route does not share a lock with workspace DELETE. Re-read the
@@ -1398,17 +1353,13 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
           // deleted or reassigned while we waited cannot be migrated from a
           // stale entry snapshot.
           const lockedWorkspace = getRegisteredGroup(jid);
-          if (
-            !lockedWorkspace ||
-            lockedWorkspace.folder !== existing.folder ||
-            !canModifyGroup({ id: authUser.id }, { ...lockedWorkspace, jid })
-          ) {
+          if (!lockedWorkspace || lockedWorkspace.folder !== existing.folder) {
             return { kind: 'workspace_missing' as const };
           }
 
           const lockedOldProfileId =
             getWorkspaceAgentProfileId(lockedWorkspace.folder) ??
-            getOrCreateDefaultAgentProfile(authUser.id).id;
+            getOrCreateDefaultAgentProfile().id;
           if (lockedOldProfileId !== observedOldProfileId) {
             return { kind: 'retry' as const };
           }
@@ -1426,11 +1377,7 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
               const commitWorkspace = getRegisteredGroup(jid);
               if (
                 !commitWorkspace ||
-                commitWorkspace.folder !== existing.folder ||
-                !canModifyGroup(
-                  { id: authUser.id },
-                  { ...commitWorkspace, jid },
-                )
+                commitWorkspace.folder !== existing.folder
               ) {
                 // Throw before any assignment. A false return would be
                 // indistinguishable from a successful commit to the generic
@@ -1508,7 +1455,7 @@ groupRoutes.patch('/:jid/agent-profile', authMiddleware, async (c) => {
 });
 
 // POST /api/groups/:jid/reset-owner — operator break-glass for a stuck IM owner.
-// The IM owner-gate keys destructive commands on owner_im_id === sender. If the
+// The IM owner gate keys destructive commands on owner_im_id === sender. If the
 // recorded owner leaves the group / switches account, nobody matches and
 // /release_owner (owner-only) can't fire either, so owner-only commands lock up
 // permanently. The operator can force-release here; the next user reclaims
@@ -1541,8 +1488,8 @@ groupRoutes.get('/:jid/delete-impact', authMiddleware, (c) => {
   const existing = getRegisteredGroup(jid);
   if (!existing) return c.json({ error: 'Group not found' }, 404);
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canDeleteGroup({ id: authUser.id }, existing)) {
+  // The Home workspace is the account's entry point and can never be deleted.
+  if (existing.is_home) {
     return c.json({ error: 'Group not found' }, 404);
   }
   if (!jid.startsWith('web:')) {
@@ -1564,7 +1511,8 @@ groupRoutes.delete('/:jid', authMiddleware, async (c) => {
   if (!existing) return c.json({ error: 'Group not found' }, 404);
 
   const authUser = c.get('user') as AuthUser;
-  if (!canDeleteGroup({ id: authUser.id }, existing)) {
+  // The Home workspace is the account's entry point and can never be deleted.
+  if (existing.is_home) {
     return c.json({ error: 'Group not found' }, 404);
   }
 
@@ -1676,7 +1624,6 @@ groupRoutes.delete('/:jid', authMiddleware, async (c) => {
         const restored = resolveDefaultChannelMountForWorkspaceDeletion(
           channelJid,
           channelGroup,
-          channelGroup.created_by ?? authUser.id,
           excludedWorkspaceJids,
         );
         if (restored.status === 'resolved') {
@@ -1756,14 +1703,6 @@ groupRoutes.post('/:jid/stop', authMiddleware, async (c) => {
   const jid = c.req.param('jid');
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  if (!canModifyGroup({ id: authUser.id }, { ...group, jid })) {
-    return c.json({ error: 'Only the workspace owner can stop it' }, 403);
-  }
-
   try {
     await deps.queue.stopGroup(jid);
     return c.json({ success: true });
@@ -1785,14 +1724,6 @@ groupRoutes.post('/:jid/interrupt', authMiddleware, async (c) => {
   const baseJid = agentSep >= 0 ? jid.slice(0, agentSep) : jid;
   const group = getRegisteredGroup(baseJid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  if (!canModifyGroup({ id: authUser.id }, { ...group, jid: baseJid })) {
-    return c.json({ error: 'Only the workspace owner can interrupt it' }, 403);
-  }
-
   const interrupted = deps.queue.interruptQuery(jid);
   if (interrupted) {
     // ── 立即 abort 飞书流式卡片 ──
@@ -1844,11 +1775,6 @@ groupRoutes.post('/:jid/reset-session', authMiddleware, async (c) => {
   const jid = c.req.param('jid');
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canModifyGroup({ id: authUser.id }, { ...group, jid })) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-
   // Read optional agentId from request body
   let agentId: string | undefined;
   try {
@@ -1988,11 +1914,6 @@ groupRoutes.post('/:jid/clear-history', authMiddleware, async (c) => {
   const jid = c.req.param('jid');
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canModifyGroup({ id: authUser.id }, { ...group, jid })) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-
   // Collect all JIDs sharing the same folder (e.g., web:main + feishu groups)
   const siblingJids = getJidsByFolder(group.folder);
   const workspaceJids = siblingJids.filter((candidate) =>
@@ -2180,11 +2101,6 @@ groupRoutes.get('/:jid/messages', authMiddleware, async (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   const before = c.req.query('before');
   const after = c.req.query('after');
   const agentIdParam = c.req.query('agentId');
@@ -2212,10 +2128,9 @@ groupRoutes.get('/:jid/messages', authMiddleware, async (c) => {
     return c.json({ messages, hasMore });
   }
 
-  // is_home 群组合并查询：将同一 owner、同 folder 下的 Web 与 IM 消息合并展示。
-  // 已绑定到其它工作区的 IM 会话必须排除：它的 folder/created_by 仍停留在渠道
-  // 账号归属人，若只按 folder + owner 合并，别的工作区的对话会出现在账号归属人
-  // 的 Home 历史里。
+  // is_home 群组合并查询：将同 folder 下的 Web 与 IM 消息合并展示。
+  // 已绑定到其它工作区的 IM 会话必须排除：它的 folder 仍停留在渠道账号的默认
+  // 目录，若只按 folder 合并，别的工作区的对话会出现在 Home 历史里。
   const queryJids = [jid];
   if (group.is_home) {
     const siblingJids = getJidsByFolder(group.folder);
@@ -2223,9 +2138,6 @@ groupRoutes.get('/:jid/messages', authMiddleware, async (c) => {
       if (siblingJid === jid) continue;
       const siblingGroup = getRegisteredGroup(siblingJid);
       if (!siblingGroup) continue;
-      const ownerMatch =
-        group.created_by && siblingGroup.created_by === group.created_by;
-      if (!ownerMatch) continue;
       const attributionDeps = {
         getRegisteredGroup,
         getAgent,
@@ -2275,11 +2187,6 @@ groupRoutes.delete('/:jid/messages/:messageId', authMiddleware, (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   const msg = getMessage(jid, messageId);
   if (!msg) {
     return c.json({ error: 'Message not found' }, 404);
@@ -2299,21 +2206,9 @@ groupRoutes.get('/:jid/env', authMiddleware, (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
 
-  const user = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: user.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
   // `customEnv` 含第三方 token（GitHub / 自定义 API key 等），
   // toPublicContainerEnvConfig 会把 anthropic/openai 字段做 mask，但
-  // customEnv 仍是明文返回；只有工作区 owner 能读自己的私密 env。
-  if (!canModifyGroup({ id: user.id }, { ...group, jid })) {
-    return c.json(
-      { error: 'Forbidden: only the workspace owner can read env' },
-      403,
-    );
-  }
-
+  // customEnv 仍是明文返回；该接口只对登录会话开放。
   const config = getContainerEnvConfig(group.folder);
   return c.json(toPublicContainerEnvConfig(config));
 });
@@ -2324,20 +2219,8 @@ groupRoutes.put('/:jid/env', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
 
-  const envUser = c.get('user') as AuthUser;
-  if (!canAccessGroup({ id: envUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-
-  // owner-only。envvar 包含 anthropicAuthToken 等会让 agent 全部流量被
-  // 劫持的字段，跨用户共享工作区里的非 owner 不能改 owner 的 token。
-  if (!canModifyGroup({ id: envUser.id }, { ...group, jid })) {
-    return c.json(
-      { error: 'Forbidden: only the workspace owner can modify env' },
-      403,
-    );
-  }
-
+  // envvar 包含 anthropicAuthToken 等会让 agent 全部流量被劫持的字段，
+  // 只对登录会话开放。
   const body = await c.req.json().catch(() => ({}));
   const validation = ContainerEnvSchema.safeParse(body);
   if (!validation.success) {

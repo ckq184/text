@@ -123,7 +123,7 @@ export function CreateTaskForm({ onSubmit, onClose }: CreateTaskFormProps) {
     ([jid]) => groups[jid]?.execution_mode === 'host',
   );
   const defaultWorkspaceMode = Object.values(groups).find(
-    (group) => group.is_my_home,
+    (group) => group.is_home,
   )?.execution_mode;
 
   useEffect(() => {

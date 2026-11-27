@@ -1,68 +1,39 @@
-import type { RegisteredGroup, UserStatus } from './types.js';
+import type { RegisteredGroup } from './types.js';
 
 /**
- * Scheduled-task authorization for the IPC/MCP surface.
+ * Scheduled-task reachability for the IPC/MCP surface.
  *
- * The REST surface (`src/routes/tasks.ts`) resolves task ACL through
- * `canAccessGroup`, which deliberately has no admin bypass — CLAUDE.md
- * section 8 states that workspace and channel resources are isolated by
- * `created_by`. This surface must reach the same verdict for the same row,
- * otherwise one rule contradicts itself depending on which entrypoint asks.
+ * The REST surface (`src/routes/tasks.ts`) answers any request for an
+ * existing task, so this surface reaches the same verdict for the same row:
+ * a target the Agent can address is simply a target that exists. There is no
+ * per-account ownership — a single-account install has one owner for every
+ * row — and `registered_groups.created_by` is not consulted.
  *
  * `isHome` intentionally does not appear here. A Home workspace Agent is an
  * LLM exposed to untrusted content, and a schedule's `prompt` is replayed on a
- * timer under the Bot's identity in the target chat and billed to the target
- * workspace. A global bypass would let injected content plant, rewrite or
- * immediately run cron jobs in another tenant's workspace.
- *
- * Privilege checks that are not about workspace scope — script tasks and host
- * execution mode requiring the Home workspace — stay at the call sites; they gate *what*
- * may be scheduled, not *whose* workspace it lands in.
+ * timer under the Bot's identity in the target chat. The Home-only privileges
+ * (script tasks, cross-group delivery) are capability boundaries, not
+ * workspace scope: they stay at the call sites and gate *what* may be
+ * scheduled, not *which* existing workspace it lands in.
  */
-
-export interface TaskAclActor {
-  id: string;
-  status: UserStatus;
-}
 
 export interface TaskAclDeps {
   /** Resolve a registered group by JID. */
   lookupGroup: (jid: string) => RegisteredGroup | undefined;
-  /** The workspace owner behind this IPC root, if one is resolvable. */
-  resolveActor: () => TaskAclActor | undefined;
-  /** Injected so this module stays pure and unit-testable. */
-  canAccessGroup: (
-    user: { id: string },
-    group: RegisteredGroup & { jid: string },
-  ) => boolean;
 }
 
-/**
- * Two paths are allowed:
- *  - the target is the agent's own workspace folder, which is definitionally
- *    inside its scope; or
- *  - the workspace owner behind this IPC root also owns the target group.
- */
+/** The target group exists. */
 export function canIpcActorAccessGroup(
-  sourceFolder: string,
   targetJid: string,
   deps: TaskAclDeps,
 ): boolean {
-  const targetGroup = deps.lookupGroup(targetJid);
-  if (!targetGroup) return false;
-  if (targetGroup.folder === sourceFolder) return true;
-  const actor = deps.resolveActor();
-  if (!actor || actor.status !== 'active') return false;
-  return deps.canAccessGroup(
-    { id: actor.id },
-    { ...targetGroup, jid: targetJid },
-  );
+  return deps.lookupGroup(targetJid) !== undefined;
 }
 
 /**
- * Same verdict for an existing task, addressed through its bound chat. Mirrors
- * the REST `canViewTask` shape, which resolves the group from `task.chat_jid`,
- * so both surfaces agree on a given row.
+ * Same verdict for an existing task, addressed through its bound chat. A task
+ * that belongs to the Agent's own folder is addressable even when its chat
+ * row is gone: the folder is the Agent's own scope.
  */
 export function canIpcActorManageTask(
   sourceFolder: string,
@@ -70,5 +41,5 @@ export function canIpcActorManageTask(
   deps: TaskAclDeps,
 ): boolean {
   if (task.group_folder === sourceFolder) return true;
-  return canIpcActorAccessGroup(sourceFolder, task.chat_jid, deps);
+  return canIpcActorAccessGroup(task.chat_jid, deps);
 }

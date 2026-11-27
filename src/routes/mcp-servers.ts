@@ -5,7 +5,7 @@ import fs from 'fs/promises';
 import type { Variables } from '../web-context.js';
 import type { AuthUser } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { getAllUsers, listAgentProfilesForUser } from '../db.js';
+import { listAgentProfiles } from '../db.js';
 import { getEffectiveExternalDir } from '../runtime-config.js';
 import { loadHostClaudeMcpServers } from '../mcp-context.js';
 import {
@@ -188,11 +188,10 @@ function isMcpMemberAccess(value: unknown): value is McpMemberAccess {
 }
 
 function mcpMutationImpact(
-  userId: string,
   scope: ManagedMcpScope,
   ids?: string[],
 ): CapabilityMutationImpact {
-  return { kind: 'mcp', ownerUserId: userId, scope, ids };
+  return { kind: 'mcp', scope, ids };
 }
 
 function runtimeMutationFailure(error: unknown, action: string) {
@@ -216,13 +215,12 @@ function runtimeMutationFailure(error: unknown, action: string) {
 }
 
 async function repairPreviousMcpCleanup(
-  userId: string,
   scope: ManagedMcpScope,
   ids: string[] | undefined,
   action: string,
 ): Promise<number> {
   return repairCapabilityRuntimeSafetyBlock(
-    mcpMutationImpact(userId, scope, ids),
+    mcpMutationImpact(scope, ids),
     action,
   );
 }
@@ -289,24 +287,19 @@ function toMcpServerSummary(
 }
 
 function referencedByCustomMcpProfiles(
-  userId: string,
   id: string,
   scope: ManagedMcpScope,
 ): string[] {
-  const userIds =
-    scope === 'system' ? getAllUsers().map((user) => user.id) : [userId];
-  return userIds.flatMap((ownerId) =>
-    listAgentProfilesForUser(ownerId)
-      .filter((profile) => {
-        if (profile.runtime_policy.mcp.mode !== 'custom') return false;
-        return profile.runtime_policy.mcp.ids.some((reference) =>
-          scope === 'system'
-            ? reference === `system:${id}`
-            : reference === id || reference === `user:${id}`,
-        );
-      })
-      .map((profile) => profile.name),
-  );
+  return listAgentProfiles()
+    .filter((profile) => {
+      if (profile.runtime_policy.mcp.mode !== 'custom') return false;
+      return profile.runtime_policy.mcp.ids.some((reference) =>
+        scope === 'system'
+          ? reference === `system:${id}`
+          : reference === id || reference === `user:${id}`,
+      );
+    })
+    .map((profile) => profile.name);
 }
 
 // GET / — list all MCP servers for the current user
@@ -418,7 +411,7 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
   }
 
   try {
-    await repairPreviousMcpCleanup(authUser.id, scope, [id], 'Create MCP');
+    await repairPreviousMcpCleanup(scope, [id], 'Create MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP creation cleanup');
     if (failure) return c.json(failure, 503);
@@ -503,7 +496,7 @@ mcpServersRoutes.post('/', authMiddleware, async (c) => {
   try {
     invalidatedRuntimeJids = (
       await mutateCapabilityAroundRuntimeQuiesce(
-        mcpMutationImpact(authUser.id, scope, [id]),
+        mcpMutationImpact(scope, [id]),
         `MCP ${scope}:${id} created`,
         () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
       )
@@ -580,7 +573,7 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
   }
 
   try {
-    await repairPreviousMcpCleanup(authUser.id, scope, [id], 'Update MCP');
+    await repairPreviousMcpCleanup(scope, [id], 'Update MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP update cleanup');
     if (failure) return c.json(failure, 503);
@@ -639,11 +632,7 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
       return c.json({ error: 'enabled must be a boolean' }, 400);
     }
     if (!enabled) {
-      const referencedByProfiles = referencedByCustomMcpProfiles(
-        authUser.id,
-        id,
-        scope,
-      );
+      const referencedByProfiles = referencedByCustomMcpProfiles(id, scope);
       if (referencedByProfiles.length > 0) {
         return c.json(
           {
@@ -701,7 +690,7 @@ mcpServersRoutes.patch('/:id', authMiddleware, async (c) => {
   try {
     invalidatedRuntimeJids = (
       await mutateCapabilityAroundRuntimeQuiesce(
-        mcpMutationImpact(authUser.id, scope, [id]),
+        mcpMutationImpact(scope, [id]),
         `MCP ${scope}:${id} updated`,
         () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
       )
@@ -736,7 +725,6 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
   let repairedRuntimeJids = 0;
   try {
     repairedRuntimeJids = await repairPreviousMcpCleanup(
-      authUser.id,
       scope,
       [id],
       'Delete MCP',
@@ -759,11 +747,7 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
     return c.json({ error: 'Server not found' }, 404);
   }
 
-  const referencedByProfiles = referencedByCustomMcpProfiles(
-    authUser.id,
-    id,
-    scope,
-  );
+  const referencedByProfiles = referencedByCustomMcpProfiles(id, scope);
   if (referencedByProfiles.length > 0) {
     return c.json(
       {
@@ -778,7 +762,7 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
   delete store.secrets.servers[id];
   try {
     const result = await mutateCapabilityAroundRuntimeQuiesce(
-      mcpMutationImpact(authUser.id, scope, [id]),
+      mcpMutationImpact(scope, [id]),
       `MCP ${scope}:${id} deleted`,
       () => writeMcpServersFile(ownerId, store.definitions, store.secrets),
     );
@@ -803,12 +787,7 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
     return c.json({ error: 'Only admin can sync host MCP servers' }, 403);
   }
   try {
-    await repairPreviousMcpCleanup(
-      authUser.id,
-      'user',
-      undefined,
-      'Import host MCP',
-    );
+    await repairPreviousMcpCleanup('user', undefined, 'Import host MCP');
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'Host MCP import cleanup');
     if (failure) return c.json(failure, 503);
@@ -904,7 +883,7 @@ mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
 
   try {
     const result = await mutateCapabilityAroundRuntimeQuiesce(
-      mcpMutationImpact(authUser.id, 'user'),
+      mcpMutationImpact('user'),
       'Host MCP copies imported into managed user scope',
       () => writeMcpServersFile(authUser.id, store.definitions, store.secrets),
     );

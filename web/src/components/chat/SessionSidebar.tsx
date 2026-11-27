@@ -26,7 +26,6 @@ const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 interface SessionSidebarProps {
   sessions: AgentInfo[];
   activeSessionId: string | null;
-  canModify?: boolean;
   isTopicWorkspace?: boolean;
   title?: string;
   mainLabel?: string;
@@ -103,7 +102,6 @@ function isNativeManagedSession(session: AgentInfo): boolean {
 export function SessionSidebar({
   sessions,
   activeSessionId,
-  canModify = false,
   isTopicWorkspace = false,
   title,
   mainLabel = '当前对话',
@@ -170,7 +168,7 @@ export function SessionSidebar({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {canModify && onCreateSession && (
+            {onCreateSession && (
               <button
                 onClick={onCreateSession}
                 disabled={isCreatingSession}
@@ -242,7 +240,6 @@ export function SessionSidebar({
           meta={mainMeta}
           active={activeSessionId === null}
           isMain
-          canModify={canModify}
           onSelect={() => onSelectSession(null)}
           onBind={onBindSession ? () => onBindSession(null) : undefined}
         />
@@ -285,7 +282,6 @@ export function SessionSidebar({
                     running={session.status === 'running'}
                     titleGenerating={session.title_generating}
                     linkedCount={session.linked_im_groups?.length ?? 0}
-                    canModify={canModify}
                     readonlyTitle={nativeManaged}
                     onSelect={() => onSelectSession(session.id)}
                     onBind={
@@ -361,7 +357,6 @@ function SessionRow({
   running = false,
   titleGenerating = false,
   linkedCount = 0,
-  canModify,
   readonlyTitle = false,
   onSelect,
   onBind,
@@ -375,7 +370,6 @@ function SessionRow({
   running?: boolean;
   titleGenerating?: boolean;
   linkedCount?: number;
-  canModify: boolean;
   readonlyTitle?: boolean;
   onSelect: () => void;
   onBind?: () => void;
@@ -383,10 +377,7 @@ function SessionRow({
   onDelete?: () => void;
 }) {
   const showMenu =
-    canModify &&
-    (onBind ||
-      (!isMain && !readonlyTitle && onRename) ||
-      (!isMain && onDelete));
+    onBind || (!isMain && !readonlyTitle && onRename) || (!isMain && onDelete);
 
   return (
     <div

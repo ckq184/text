@@ -263,7 +263,7 @@ describe('/api/agent-profiles routes', () => {
 
   test('creates, patches, inherits, and validates Agent effort', async () => {
     const defaultProfile = db
-      .listAgentProfilesForUser('routes-agent-user')
+      .listAgentProfiles()
       .find((profile) => profile.is_default);
     expect(defaultProfile).toBeDefined();
     const defaultPatchRes = await routes.request(`/${defaultProfile!.id}`, {
@@ -683,8 +683,7 @@ describe('/api/agent-profiles routes', () => {
     });
     expect(patched.version).toBe(profile.version + 1);
     expect(
-      db.getAgentProfileForUser(profile.id, 'routes-agent-user')?.runtime_policy
-        .skills.host,
+      db.getActiveAgentProfile(profile.id)?.runtime_policy.skills.host,
     ).toEqual({ mode: 'inherit', ids: [] });
   });
 
@@ -708,7 +707,7 @@ describe('/api/agent-profiles routes', () => {
     });
 
     const defaultProfile = db
-      .listAgentProfilesForUser('routes-agent-user')
+      .listAgentProfiles()
       .find((profile) => profile.is_default)!;
     const patchRes = await routes.request(`/${defaultProfile.id}`, {
       method: 'PATCH',
@@ -747,7 +746,7 @@ describe('/api/agent-profiles routes', () => {
   });
 
   test('does not delete the default AgentProfile', async () => {
-    const [defaultProfile] = db.listAgentProfilesForUser('routes-agent-user');
+    const [defaultProfile] = db.listAgentProfiles();
     const res = await routes.request(`/${defaultProfile.id}`, {
       method: 'DELETE',
     });
@@ -784,7 +783,7 @@ describe('/api/agent-profiles routes', () => {
   });
 
   test('GET /:id/workspaces includes session and channel mount governance data', async () => {
-    const [defaultProfile] = db.listAgentProfilesForUser('routes-agent-user');
+    const [defaultProfile] = db.listAgentProfiles();
     db.setRegisteredGroup('web:routes-agent-workspace', {
       name: 'Routes Agent Workspace',
       folder: 'routes-agent-workspace',
@@ -886,9 +885,7 @@ describe('/api/agent-profiles routes', () => {
       persisted: false,
       retryable: true,
     });
-    expect(
-      db.getAgentProfileForUser(profile.id, 'routes-agent-user'),
-    ).toMatchObject({
+    expect(db.getActiveAgentProfile(profile.id)).toMatchObject({
       identity_prompt: 'old identity',
       version: profile.version,
     });
@@ -967,9 +964,7 @@ describe('/api/agent-profiles routes', () => {
         version: profile.version + 1,
       },
     });
-    expect(
-      db.getAgentProfileForUser(profile.id, 'routes-agent-user'),
-    ).toMatchObject({
+    expect(db.getActiveAgentProfile(profile.id)).toMatchObject({
       identity_prompt: 'new post-commit identity',
       version: profile.version + 1,
     });
@@ -988,9 +983,7 @@ describe('/api/agent-profiles routes', () => {
       success: true,
       runtime_cleanup_pending: false,
     });
-    expect(
-      db.getAgentProfileForUser(profile.id, 'routes-agent-user'),
-    ).toMatchObject({
+    expect(db.getActiveAgentProfile(profile.id)).toMatchObject({
       identity_prompt: 'new post-commit identity',
       version: profile.version + 1,
     });
@@ -1336,7 +1329,7 @@ describe('/api/agent-profiles routes', () => {
       name: 'Restore Safety Agent',
       identityPrompt: 'Restore v1',
     });
-    const updated = db.updateAgentProfile(profile.id, 'routes-agent-user', {
+    const updated = db.updateAgentProfile(profile.id, {
       identityPrompt: 'Restore v2',
     })!;
     const workspaceJid = 'web:prompt-restore-safety';
@@ -1442,9 +1435,7 @@ describe('/api/agent-profiles routes', () => {
     await publisher;
     const deleteResponse = await deleteResponsePromise;
     expect(deleteResponse.status).toBe(409);
-    expect(
-      db.getAgentProfileForUser(profile.id, 'routes-agent-user'),
-    ).toBeDefined();
+    expect(db.getActiveAgentProfile(profile.id)).toBeDefined();
     expect(db.getWorkspaceAgentProfileId(folder)).toBe(profile.id);
   });
 });
@@ -1460,7 +1451,7 @@ describe('retired Agent Profile AI endpoints (THESIS-25)', () => {
   });
 
   test('POST /:id/refine-prompt returns 404', async () => {
-    const [profile] = db.listAgentProfilesForUser('routes-agent-user');
+    const [profile] = db.listAgentProfiles();
     const res = await routes.request(`/${profile.id}/refine-prompt`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

@@ -8,7 +8,7 @@ import {
   deleteMessagesForChatJid,
   deleteSession,
   finalizeTaskRunNotificationIfPending,
-  getUserHomeGroup,
+  getHomeGroup,
   type TaskRunNotificationReceipt,
 } from '../db.js';
 import { resolveBroadcastFolder } from '../task-routing.js';
@@ -479,9 +479,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     // and ownerHome is locked by a unit test. Reverting this line to
     // `ownerHome?.folder || sourceGroup` (the pre-fix F behavior) must
     // break the helper's test, not silently pass CI.
-    const ownerHomeFolderCandidate = sourceGroupEntry?.created_by
-      ? getUserHomeGroup(sourceGroupEntry.created_by)?.folder
-      : null;
+    const ownerHomeFolderCandidate = getHomeGroup()?.folder ?? null;
     const broadcastFolder = resolveBroadcastFolder(
       sourceGroup,
       ownerHomeFolderCandidate,

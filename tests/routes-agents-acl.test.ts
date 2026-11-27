@@ -1,10 +1,11 @@
 /**
- * Verifies workspace session CRUD (create / rename / delete) requires
- * workspace ownership (canModifyGroup).
+ * Verifies workspace session CRUD (create / rename / delete) and the IM
+ * binding API resolve the workspace by existence only (THESIS-34: no
+ * ownership check).
  *
  * Coverage matrix:
- *   - owner        → POST creates a session (200)
- *   - non-owner → routes return 404 (group hidden by canAccessGroup)
+ *   - existing workspace → POST creates a session (200)
+ *   - unknown workspace  → routes return 404
  *
  * Mirrors tests/routes-workspace-config-acl.test.ts. web.js's broadcast is
  * mocked so the success path doesn't pull in the full Hono app / WebSocket.
@@ -76,8 +77,7 @@ const webContext = await import('../src/web-context.js');
 
 const agentRoutes = agentRoutesModule.default;
 
-const OWNER_ID = 'alice';
-const OUTSIDER_ID = 'charlie';
+const ACCOUNT_ID = 'alice';
 const GROUP_JID = 'web:agents-acl-group';
 const GROUP_FOLDER = 'agents-acl-group';
 
@@ -87,7 +87,7 @@ function seedTestGroup(): void {
     folder: GROUP_FOLDER,
     added_at: new Date().toISOString(),
     executionMode: 'container',
-    created_by: OWNER_ID,
+    created_by: ACCOUNT_ID,
     is_home: false,
   } as any);
 }
@@ -163,10 +163,10 @@ async function getAgents(): Promise<{ status: number; body: any }> {
   return { status: res.status, body: await res.json().catch(() => ({})) };
 }
 
-describe('session create ACL (formal /sessions API)', () => {
-  test('owner can POST (create) a conversation session', async () => {
+describe('session create (formal /sessions API)', () => {
+  test('an existing workspace can POST (create) a conversation session', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await postSession({ name: 'My conversation' });
     expect(status).toBe(200);
@@ -176,9 +176,8 @@ describe('session create ACL (formal /sessions API)', () => {
     expect(body.agent?.id).toBe(body.session?.id);
   });
 
-  test('non-member returns 404 on POST (group hidden)', async () => {
-    seedTestGroup();
-    asRouteTestUser(OUTSIDER_ID);
+  test('an unknown workspace returns 404 on POST', async () => {
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await postSession({ name: 'Nope' });
     expect(status).toBe(404);
@@ -187,9 +186,9 @@ describe('session create ACL (formal /sessions API)', () => {
 });
 
 describe('formal sessions API', () => {
-  test('owner can POST /sessions (create) a conversation session', async () => {
+  test('an existing workspace can POST /sessions (create) a conversation session', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const { status, body } = await postSession({ name: 'Session API' });
     expect(status).toBe(200);
@@ -200,7 +199,7 @@ describe('formal sessions API', () => {
 
   test('thread-mapped workspaces still allow independent Web sessions', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     db.setRegisteredGroup(GROUP_JID, {
       ...db.getRegisteredGroup(GROUP_JID)!,
       conversation_source: 'native_thread',
@@ -232,7 +231,7 @@ describe('formal sessions API', () => {
     // formal sessions API must keep allowing independent Web sessions next
     // to feishu_thread-sourced native topics.
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     db.setRegisteredGroup(GROUP_JID, {
       ...db.getRegisteredGroup(GROUP_JID)!,
       conversation_source: 'feishu_thread',
@@ -250,7 +249,7 @@ describe('formal sessions API', () => {
 
   test('DELETE /sessions/:id is blocked by channel_mounts session binding', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
 
     const created = await postSession({ name: 'Bound session' });
     const sessionId = created.body.session.id as string;
@@ -258,7 +257,7 @@ describe('formal sessions API', () => {
       name: 'Bound QQ direct chat',
       folder: 'owner-home',
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       target_agent_id: sessionId,
     } as any);
 
@@ -271,7 +270,7 @@ describe('formal sessions API', () => {
 
   test('native-thread sessions have read-only titles and cannot be deleted directly', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const sessionId = `native-session-${Date.now()}`;
     db.createAgent({
       id: sessionId,
@@ -281,7 +280,7 @@ describe('formal sessions API', () => {
       prompt: '',
       status: 'idle',
       kind: 'conversation',
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       created_at: new Date().toISOString(),
       completed_at: null,
       result_summary: null,
@@ -301,7 +300,7 @@ describe('formal sessions API', () => {
   });
 });
 
-describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
+describe('agents IM-binding API (mirrors CRUD)', () => {
   async function req(
     pathSuffix: string,
     method: string,
@@ -318,9 +317,8 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
     return { status: res.status, body: await res.json().catch(() => ({})) };
   }
 
-  test('non-member returns 404 on PUT /im-binding (group hidden)', async () => {
-    seedTestGroup();
-    asRouteTestUser(OUTSIDER_ID);
+  test('an unknown workspace returns 404 on PUT /im-binding', async () => {
+    asRouteTestUser(ACCOUNT_ID);
     const { status, body } = await req('/im-binding', 'PUT', {
       im_jid: 'feishu:x',
     });
@@ -330,18 +328,18 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('IM candidates expose account identity and keep same-chat bots distinct', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const first = db.createChannelAccount({
       id: `account-a-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: 'Support bot',
       secret_ref: `channel-account:account-a-${suffix}`,
     });
     const second = db.createChannelAccount({
       id: `account-b-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: 'Review bot',
       secret_ref: `channel-account:account-b-${suffix}`,
@@ -351,7 +349,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
         name: 'Shared external chat',
         folder: GROUP_FOLDER,
         added_at: new Date().toISOString(),
-        created_by: OWNER_ID,
+        created_by: ACCOUNT_ID,
         channel_account_id: account.id,
       });
     }
@@ -380,7 +378,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('manual discovery registers a bot-visible chat before it sends any message', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const discoveredJid = `feishu:discovered-${suffix}`;
     const syncUserImGroups = vi.fn(async () => {
@@ -388,7 +386,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
         name: '新加入但尚未发言的群',
         folder: GROUP_FOLDER,
         added_at: new Date().toISOString(),
-        created_by: OWNER_ID,
+        created_by: ACCOUNT_ID,
       });
       return { feishuAccounts: 1 };
     });
@@ -401,7 +399,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       const sync = await req('/im-groups/sync', 'POST');
       expect(sync.status).toBe(200);
       expect(sync.body).toMatchObject({ success: true, feishuAccounts: 1 });
-      expect(syncUserImGroups).toHaveBeenCalledWith(OWNER_ID);
+      expect(syncUserImGroups).toHaveBeenCalledWith(ACCOUNT_ID);
 
       const listed = await req('/im-groups', 'GET');
       expect(listed.status).toBe(200);
@@ -422,14 +420,14 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('IM candidates are ordered by current binding, recent discovery, unbound, then bound elsewhere', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const otherWorkspace = `web:other-${suffix}`;
     db.setRegisteredGroup(otherWorkspace, {
       name: 'Other workspace',
       folder: `other-${suffix}`,
       added_at: '2025-01-01T00:00:00.000Z',
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
     });
     const rows = [
       {
@@ -456,7 +454,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
         name: row.jid,
         folder: GROUP_FOLDER,
         added_at: row.added_at,
-        created_by: OWNER_ID,
+        created_by: ACCOUNT_ID,
         target_main_jid: row.target_main_jid,
       });
     }
@@ -471,14 +469,14 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('live Feishu topic metadata is persisted and reused by cached reads', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const imJid = `feishu:topic-${suffix}`;
     db.setRegisteredGroup(imJid, {
       name: 'Old topic name',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
     });
     const getChannelChatInfo = vi.fn().mockResolvedValue({
       name: '地址',
@@ -536,11 +534,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('a direct chat can bind to the workspace main session', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `qq-workspace-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: `QQ main-session bot ${suffix}`,
       secret_ref: `channel-account:qq-workspace-${suffix}`,
@@ -551,7 +549,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'QQ direct chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'none',
     });
@@ -568,11 +566,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('workspace binding rejects a direct chat', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `qq-direct-workspace-reject-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: `QQ direct workspace reject bot ${suffix}`,
       secret_ref: `channel-account:qq-direct-workspace-reject-${suffix}`,
@@ -583,7 +581,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'QQ direct chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
     });
 
@@ -597,13 +595,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('session binding rejects a group chat', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Direct-only session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `qq-group-session-reject-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: `QQ session reject bot ${suffix}`,
       secret_ref: `channel-account:qq-group-session-reject-${suffix}`,
@@ -614,7 +612,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'QQ group chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
     });
 
@@ -630,11 +628,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('ordinary Feishu mention mode binds as thread_map and returns to one shared context in always mode', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-mention-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: 'Feishu bot',
       secret_ref: `channel-account:feishu-mention-${suffix}`,
@@ -645,7 +643,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Ordinary Feishu group',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       feishu_chat_mode: 'group',
       feishu_group_message_type: 'chat',
@@ -690,11 +688,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('Feishu response audience changes independently from mention activation', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-audience-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: 'Feishu audience bot',
       secret_ref: `channel-account:feishu-audience-${suffix}`,
@@ -705,7 +703,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Feishu audience group',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       feishu_chat_mode: 'group',
       feishu_group_message_type: 'chat',
@@ -777,11 +775,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('Feishu private chats reject mention activation at the binding API', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-direct-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: 'Feishu direct bot',
       secret_ref: `channel-account:feishu-direct-${suffix}`,
@@ -792,7 +790,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Feishu private chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       feishu_chat_mode: 'p2p',
     });
@@ -818,11 +816,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('a concurrent write during checkThreadCapableBinding is not clobbered by the pre-await snapshot', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `qq-toctou-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: `QQ TOCTOU bot ${suffix}`,
       secret_ref: `channel-account:qq-toctou-${suffix}`,
@@ -833,7 +831,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'QQ direct chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'none',
     });
@@ -877,13 +875,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
     }
   });
 
-  test('a concurrent ownership transfer during checkThreadCapableBinding is rejected, not silently applied', async () => {
+  test('a concurrent channel-account change during checkThreadCapableBinding is rejected, not silently applied', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `qq-reauth-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: `QQ reauth bot ${suffix}`,
       secret_ref: `channel-account:qq-reauth-${suffix}`,
@@ -894,23 +892,21 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'QQ direct chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'none',
     });
 
-    // The pre-await canModifyGroup/hasConsistentChannelAccount checks only
-    // proved authorization against the row as it existed BEFORE the await.
-    // Simulate the row's ownership transferring to a different user (e.g.
-    // credential transfer, delete+recreate) during that await, and confirm
-    // the fresh re-read is re-authorized rather than committing a mutation
-    // that crosses the original authorization boundary.
+    // The pre-await hasConsistentChannelAccount check only proved the account
+    // against the row as it existed BEFORE the await. Simulate the row losing
+    // its channel account (e.g. credential transfer, delete+recreate) during
+    // that await, and confirm the fresh re-read is re-checked rather than
+    // committing a mutation that crosses the original account boundary.
     webContext.setWebDeps({
       getChannelChatInfo: async () => {
         const current = db.getRegisteredGroup(imJid)!;
         db.setRegisteredGroup(imJid, {
           ...current,
-          created_by: OUTSIDER_ID,
           channel_account_id: undefined,
         });
         return null;
@@ -922,13 +918,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       const { status, body } = await req('/sessions/main/im-binding', 'PUT', {
         im_jid: imJid,
       });
-      expect(status).toBe(403);
-      expect(body.error).toMatch(/forbidden/i);
+      expect(status).toBe(400);
+      expect(body.error).toMatch(/channel account/i);
       // The mutation must not have been applied — the row still reflects
       // only the concurrent write, not this request's intended bind.
       const after = db.getRegisteredGroup(imJid);
       expect(after?.target_main_jid).not.toBe(GROUP_JID);
-      expect(after?.created_by).toBe(OUTSIDER_ID);
+      expect(after?.channel_account_id).toBeUndefined();
     } finally {
       webContext.setWebDeps(
         null as unknown as Parameters<typeof webContext.setWebDeps>[0],
@@ -938,13 +934,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('native thread containers reject a fixed session target', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Fixed session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-forum-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: 'Forum bot',
       secret_ref: `channel-account:feishu-forum-${suffix}`,
@@ -955,7 +951,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Feishu topic group',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'thread',
       feishu_chat_mode: 'topic',
@@ -981,13 +977,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
     // fixed single session, breaking that thread's session isolation from
     // its siblings.
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Racing session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-race-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: `Forum race bot ${suffix}`,
       secret_ref: `channel-account:feishu-race-${suffix}`,
@@ -998,7 +994,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Feishu group (about to upgrade)',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'none',
       feishu_chat_mode: 'group',
@@ -1037,13 +1033,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('a session deleted during live metadata lookup cannot receive a stale binding', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Soon deleted session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `deleted-target-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'qq',
       name: 'Deleted target bot',
       secret_ref: `channel-account:deleted-target-${suffix}`,
@@ -1054,7 +1050,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Race source',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
     });
     webContext.setWebDeps({
@@ -1086,11 +1082,11 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
     // 'main'), where threadCapable decides thread_map vs single_session
     // routing mode rather than an outright rejection.
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `feishu-race-ws-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'feishu',
       name: `Forum race workspace bot ${suffix}`,
       secret_ref: `channel-account:feishu-race-ws-${suffix}`,
@@ -1101,7 +1097,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Feishu group (about to upgrade, workspace bind)',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       native_context_type: 'none',
       feishu_chat_mode: 'group',
@@ -1138,13 +1134,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('deleting a session binding restores the account default workspace', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Temporary session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `wechat-default-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'wechat',
       name: 'WeChat account',
       secret_ref: `channel-account:wechat-default-${suffix}`,
@@ -1155,7 +1151,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'WeChat chat',
       folder: GROUP_FOLDER,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       channel_account_id: account.id,
       target_agent_id: sessionId,
       activation_mode: 'when_mentioned',
@@ -1183,13 +1179,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('unbinding one of multiple chats keeps the agent fallback route on a remaining chat', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const created = await postSession({ name: 'Multi-channel session' });
     const sessionId = created.body.session.id as string;
     const suffix = Date.now().toString(36);
     const account = db.createChannelAccount({
       id: `multi-route-${suffix}`,
-      owner_user_id: OWNER_ID,
+      owner_user_id: ACCOUNT_ID,
       provider: 'wechat',
       name: 'Multi-route account',
       secret_ref: `channel-account:multi-route-${suffix}`,
@@ -1202,7 +1198,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
         name: `WeChat chat ${index + 1}`,
         folder: GROUP_FOLDER,
         added_at: new Date(Date.now() + index * 1000).toISOString(),
-        created_by: OWNER_ID,
+        created_by: ACCOUNT_ID,
         channel_account_id: account.id,
         target_agent_id: sessionId,
       });
@@ -1219,7 +1215,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
   });
 
   test('multiple native-context containers can share one workspace', () => {
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const workspaceJid = `web:native-upgrade-${suffix}`;
     const firstJid = `feishu:forum-upgrade-a-${suffix}`;
@@ -1228,13 +1224,13 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
       name: 'Native upgrade workspace',
       folder: `native-upgrade-${suffix}`,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
     });
     const base = {
       name: 'Forum',
       folder: `native-upgrade-${suffix}`,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
       target_main_jid: workspaceJid,
       binding_mode: 'single_context' as const,
       native_context_type: 'thread' as const,
@@ -1265,21 +1261,21 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
 
   test('REST restore detaches native navigation only after the last source leaves', async () => {
     seedTestGroup();
-    asRouteTestUser(OWNER_ID);
+    asRouteTestUser(ACCOUNT_ID);
     const suffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const defaultWorkspaceJid = `web:native-default-${suffix}`;
     db.setRegisteredGroup(defaultWorkspaceJid, {
       name: 'Native default workspace',
       folder: `native-default-${suffix}`,
       added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
+      created_by: ACCOUNT_ID,
     });
 
     const sourceJids: string[] = [];
     for (const name of ['first', 'second']) {
       const account = db.createChannelAccount({
         id: `native-restore-${name}-${suffix}`,
-        owner_user_id: OWNER_ID,
+        owner_user_id: ACCOUNT_ID,
         provider: 'feishu',
         name: `${name} bot`,
         secret_ref: `channel-account:native-restore-${name}-${suffix}`,
@@ -1291,7 +1287,7 @@ describe('agents IM-binding ACL (owner-only, mirrors CRUD)', () => {
         name: `${name} native container`,
         folder: GROUP_FOLDER,
         added_at: new Date().toISOString(),
-        created_by: OWNER_ID,
+        created_by: ACCOUNT_ID,
         channel_account_id: account.id,
         native_context_type: 'thread',
         feishu_chat_mode: 'topic',

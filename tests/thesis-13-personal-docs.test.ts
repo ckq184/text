@@ -41,10 +41,11 @@ describe('THESIS-13 personal product positioning', () => {
 describe('THESIS-13 personal access-boundary document', () => {
   const acl = read('docs/ACL-MATRIX.md');
 
-  test('is retitled and keeps the two retained layers', () => {
+  test('is retitled and keeps the three layers', () => {
     expect(acl).toMatch(/^# CKQClaw 个人版访问边界$/m);
     expect(acl).toContain('第一层：登录会话');
-    expect(acl).toContain('第二层：IM 侧访问控制');
+    expect(acl).toContain('第二层：宿主机执行');
+    expect(acl).toContain('第三层：IM 侧访问控制');
   });
 
   test('drops removed permission identifiers, routes and surfaces', () => {
@@ -72,14 +73,12 @@ describe('THESIS-13 personal access-boundary document', () => {
     expect(acl).not.toMatch(/^##+ .*(用户管理|邀请|审计)/m);
   });
 
-  test('documents the retained session, ownership and IM boundaries', () => {
+  test('documents the retained session, host-execution and IM boundaries', () => {
     for (const token of [
       'authMiddleware',
       'isHome',
       'canExecuteOnHost',
-      'canAccessGroup',
-      'canModifyGroup',
-      'canDeleteGroup',
+      'getActiveAccount',
       'task-acl',
       'owner_im_id',
       'audience_mode',
@@ -90,6 +89,28 @@ describe('THESIS-13 personal access-boundary document', () => {
     ]) {
       expect(acl, token).toContain(token);
     }
+  });
+
+  test('no longer documents per-account ownership checks (THESIS-34)', () => {
+    for (const file of [
+      'docs/ACL-MATRIX.md',
+      'CLAUDE.md',
+      'README.md',
+      'docs/API.md',
+    ]) {
+      const text = read(file);
+      for (const token of [
+        'canAccessGroup',
+        'canModifyGroup',
+        'canDeleteGroup',
+        'is_my_home',
+        'can_modify',
+      ]) {
+        expect(text, `${file}: ${token}`).not.toContain(token);
+      }
+    }
+    expect(acl).toContain('工作区存在即可达');
+    expect(acl).not.toMatch(/^##+ .*数据归属/m);
   });
 
   test('keeps the retained deep-defense boundaries', () => {

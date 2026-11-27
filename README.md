@@ -95,10 +95,10 @@ CKQClaw 采用本地优先和显式集成的思路：数据库、工作区元数
 
 ### 渠道与自动化
 
-- 支持将消息渠道绑定到指定 Workspace 或 Session，并按工作区、群聊、话题和 owner 规则进行访问判断。
+- 支持将消息渠道绑定到指定 Workspace 或 Session，并按工作区、群聊、话题和 IM owner 规则进行访问判断。
 - 支持飞书、QQ、微信等消息入口。
 - Scheduler 支持 Cron、固定间隔和一次性任务，提供立即运行、暂停、取消、运行历史和结果投递。
-- 后台任务、Subagent 和渠道回复都沿用同一套 Workspace、Session、owner 与访问上下文。
+- 后台任务、Subagent 和渠道回复都沿用同一套 Workspace、Session 与访问上下文。
 
 ## 工作原理
 
@@ -193,7 +193,7 @@ Agent 容器镜像默认使用 `ckq184/ckqclaw-agent:latest`，可以通过 `CKQ
 - Backend 由 Node.js 运行，负责认证、API、WebSocket、队列、调度、渠道连接、Provider 和 SQLite 持久化。
 - Docker 只隔离 Agent 执行环境，不替代 Backend 的授权层。
 - Web Client 不直接读取文件、数据库或凭据；文件与宿主能力一律经 Backend API 提供。
-- 登录会话、工作区归属和 Host 执行策略在服务端共同判定，不能因为已登录就自动越过执行边界。
+- 登录会话、Host 执行策略和 IM 侧访问控制在服务端分层判定，不能因为已登录就自动越过执行边界。
 - Memory、Skills、MCP 和 Scheduler 任务都继承 Agent、Workspace 与 Session 上下文。
 
 更多访问边界见 [`docs/ACL-MATRIX.md`](docs/ACL-MATRIX.md)，安全问题请参考 [`SECURITY.md`](SECURITY.md)。
@@ -226,7 +226,7 @@ CKQClaw 当前处于持续开发阶段。仓库已经包含：
 ## 文档
 
 - [`docs/API.md`](docs/API.md) — HTTP API、认证和主要资源接口
-- [`docs/ACL-MATRIX.md`](docs/ACL-MATRIX.md) — 个人版访问边界：登录会话与 IM 侧访问控制
+- [`docs/ACL-MATRIX.md`](docs/ACL-MATRIX.md) — 个人版访问边界：登录会话、宿主机执行与 IM 侧访问控制
 - [`docs/workspace-memory-v2.md`](docs/workspace-memory-v2.md) — Workspace Memory 的数据模型、版本与交互边界
 - [`docs/runtime-migration.md`](docs/runtime-migration.md) — 从旧运行时到 Pi Agent Runtime 的迁移记录
 - [`docs/PROMPT-SKILL-RUNTIME-TEST-PLAN.md`](docs/PROMPT-SKILL-RUNTIME-TEST-PLAN.md) — Prompt、Skill、Runtime 与 Agent Builder 验证计划

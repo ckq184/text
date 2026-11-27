@@ -42,10 +42,10 @@ export async function processIpcBuilderOps(
   switch (data.type) {
     case 'agent_profile_list': {
       try {
-        const actor = requireAgentBuilderActor();
+        requireAgentBuilderActor();
         writeTaskResult(tasksDir, data.type, data.requestId, {
           success: true,
-          ...listAgentProfilesForBuilder(actor.user.id),
+          ...listAgentProfilesForBuilder(),
         });
       } catch (error) {
         writeTaskResult(tasksDir, data.type, data.requestId, {
@@ -58,11 +58,11 @@ export async function processIpcBuilderOps(
 
     case 'agent_profile_get': {
       try {
-        const actor = requireAgentBuilderActor();
+        requireAgentBuilderActor();
         if (!data.profileId) throw new Error('profileId is required');
         writeTaskResult(tasksDir, data.type, data.requestId, {
           success: true,
-          ...getAgentProfileForBuilder(actor.user.id, data.profileId),
+          ...getAgentProfileForBuilder(data.profileId),
         });
       } catch (error) {
         writeTaskResult(tasksDir, data.type, data.requestId, {
@@ -75,11 +75,11 @@ export async function processIpcBuilderOps(
 
     case 'agent_profile_draft_get': {
       try {
-        const actor = requireAgentBuilderActor();
+        requireAgentBuilderActor();
         if (!data.draftId) throw new Error('draftId is required');
         writeTaskResult(tasksDir, data.type, data.requestId, {
           success: true,
-          draft: getAgentBuilderDraftForBuilder(actor.user.id, data.draftId),
+          draft: getAgentBuilderDraftForBuilder(data.draftId),
         });
       } catch (error) {
         writeTaskResult(tasksDir, data.type, data.requestId, {
@@ -156,14 +156,13 @@ export async function processIpcBuilderOps(
 
     case 'agent_profile_discard': {
       try {
-        const actor = requireAgentBuilderActor();
+        requireAgentBuilderActor();
         if (!data.draftId || data.expectedDraftRevision === undefined) {
           throw new Error('draftId and expectedDraftRevision are required');
         }
         writeTaskResult(tasksDir, data.type, data.requestId, {
           success: true,
           draft: discardPreparedAgentDraft(
-            actor.user.id,
             data.draftId,
             data.expectedDraftRevision,
           ),

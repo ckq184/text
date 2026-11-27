@@ -56,8 +56,6 @@ const workspaceRoutes = (await import('../src/routes/workspaces.js')).default;
 const memoryRoutes = (await import('../src/routes/memory.js')).default;
 
 const OWNER_ID = 'route-owner';
-const OTHER_ID = 'route-other';
-const ADMIN_ID = 'route-admin';
 let homeJid: string;
 let skipHomeJid: string;
 
@@ -109,8 +107,6 @@ async function genericMemoryRequest(
 beforeAll(() => {
   db.initDatabase();
   createTestUserRow(db, OWNER_ID);
-  createTestUserRow(db, OTHER_ID);
-  createTestUserRow(db, ADMIN_ID);
   homeJid = db.ensureUserHomeGroup(OWNER_ID, OWNER_ID);
 
   skipHomeJid = 'web:route-owner-skip-home';
@@ -123,7 +119,7 @@ beforeAll(() => {
   });
   db.assignWorkspaceAgentProfile(
     'route-owner-skip-home',
-    db.getOrCreateDefaultAgentProfile(OWNER_ID).id,
+    db.getOrCreateDefaultAgentProfile().id,
   );
 });
 
@@ -261,24 +257,8 @@ describe('/api/workspaces/:jid/owner-profile', () => {
     });
   });
 
-  test('other users and admin-as-non-owner receive indistinguishable 404s', async () => {
-    for (const id of [OTHER_ID, ADMIN_ID]) {
-      asOwnerProfileRouteUser(id);
-      expect((await ownerProfileRequest(homeJid)).status).toBe(404);
-      expect(
-        (
-          await ownerProfileRequest(homeJid, 'PATCH', {
-            action: 'set',
-            preferredAddress: '越权称呼',
-            expectedRevision: 3,
-          })
-        ).status,
-      ).toBe(404);
-    }
-  });
-
   test('non-Home and custom-profile Home workspaces fail closed', async () => {
-    const defaultProfile = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const defaultProfile = db.getOrCreateDefaultAgentProfile();
     db.setRegisteredGroup('web:route-owner-non-home', {
       name: 'Non Home',
       folder: 'route-owner-non-home',

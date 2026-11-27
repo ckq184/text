@@ -51,7 +51,7 @@ export function useImBindings() {
   // Derive homeJid as a stable value — no callback, no dependency cycle
   const homeJid = useMemo((): string | null => {
     for (const [jid, group] of Object.entries(groups)) {
-      if (group.is_my_home) return jid;
+      if (group.is_home) return jid;
     }
     return null;
   }, [groups]);

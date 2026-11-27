@@ -236,7 +236,6 @@ describe('CKQClaw Owner Profile actual sender identity', () => {
     const lookup = (jid: string) =>
       jid === 'feishu:shared-home#account:bot-a'
         ? {
-            created_by: 'owner-1',
             owner_im_id: 'ou_owner',
             owner_claim_source: 'configured',
           }
@@ -256,19 +255,20 @@ describe('CKQClaw Owner Profile actual sender identity', () => {
         lookup,
       ),
     ).toBe(false);
+    // The account id only matters for Web turns; an IM turn is decided by the
+    // chat's own IM owner and claim source.
     expect(
       isAgentBuilderOwnerInput(
         { sender: 'ou_owner', source_jid: sourceJid },
-        'different-owner',
+        'another-account-id',
         lookup,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       isAgentBuilderOwnerInput(
         { sender: 'ou_owner', source_jid: sourceJid },
         'owner-1',
         () => ({
-          created_by: 'owner-1',
           owner_im_id: 'ou_owner',
           owner_claim_source: 'explicit',
         }),
@@ -279,7 +279,7 @@ describe('CKQClaw Owner Profile actual sender identity', () => {
 
 describe('CKQClaw Owner Profile home-anchored sender identity', () => {
   const registered = (jid: string) =>
-    jid.startsWith('feishu:') ? { created_by: 'owner-1' } : undefined;
+    jid.startsWith('feishu:') ? {} : undefined;
   const homeFeishuOwner = (provider: string) =>
     provider === 'feishu' ? ['ou_owner'] : [];
 
@@ -316,14 +316,17 @@ describe('CKQClaw Owner Profile home-anchored sender identity', () => {
         homeFeishuOwner,
       ),
     ).toBe(false);
+  });
+
+  test('does not consult created_by on the source registration', () => {
     expect(
       isOwnerProfileOwnerInput(
         { sender: 'ou_owner', source_jid: 'feishu:legacy-topic' },
         'owner-1',
-        () => ({ created_by: 'different-owner' }),
+        () => ({ created_by: 'another-account-id' }),
         homeFeishuOwner,
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('anchored identities never cross providers', () => {
@@ -331,7 +334,7 @@ describe('CKQClaw Owner Profile home-anchored sender identity', () => {
       isOwnerProfileOwnerInput(
         { sender: 'qq:ou_owner', source_jid: 'qq:c2c:ou_owner' },
         'owner-1',
-        () => ({ created_by: 'owner-1' }),
+        () => ({}),
         homeFeishuOwner,
       ),
     ).toBe(false);

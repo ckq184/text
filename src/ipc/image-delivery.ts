@@ -231,12 +231,10 @@ export async function processIpcSendImage(
       let regularImageDelivered: boolean | null = null;
       let durableScopedImage = false;
       if (isTaskIpcImage) {
-        const imgRoutingDecision = resolveTaskRoutingDecision(
-          data,
-          ipcTaskId,
-          !!sourceGroupEntry?.created_by,
-          { getTaskById, getChannelType },
-        );
+        const imgRoutingDecision = resolveTaskRoutingDecision(data, ipcTaskId, {
+          getTaskById,
+          getChannelType,
+        });
         if (imgRoutingDecision.mode === 'direct') {
           taskImageTargetJids = [imgRoutingDecision.taskChatJid];
         } else if (

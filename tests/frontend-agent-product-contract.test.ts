@@ -123,7 +123,7 @@ describe('Agent-first frontend product contracts', () => {
 
   it('keeps the default CKQClaw Agent first and retains its internal home context', () => {
     const home = workspace('web:main', 'agent-ckqclaw', 'CKQClaw');
-    home.is_my_home = true;
+    home.is_home = true;
 
     const sections = groupWorkspacesByAgent(
       [
@@ -140,27 +140,27 @@ describe('Agent-first frontend product contracts', () => {
     ]);
     expect(sections[0]).toMatchObject({
       isDefault: true,
-      items: [{ jid: 'web:main', is_my_home: true }, { jid: 'web:project' }],
+      items: [{ jid: 'web:main', is_home: true }, { jid: 'web:project' }],
     });
   });
 
   it('keeps the home context separate from additional Agent workspaces for navigation', () => {
     const home = workspace('web:main', 'agent-ckqclaw', 'CKQClaw');
-    home.is_my_home = true;
+    home.is_home = true;
     const [section] = groupWorkspacesByAgent(
       [workspace('web:project', 'agent-ckqclaw', 'CKQClaw'), home],
       'agent-ckqclaw',
     );
 
     expect(getAgentNavigationTargets(section)).toMatchObject({
-      directGroup: { jid: 'web:main', is_my_home: true },
+      directGroup: { jid: 'web:main', is_home: true },
       workspaces: [{ jid: 'web:project' }],
     });
   });
 
   it('presents the home context as the named main workspace of the primary Agent', () => {
     const home = workspace('web:main', 'agent-ckqclaw', 'CKQClaw');
-    home.is_my_home = true;
+    home.is_home = true;
     const [section] = groupWorkspacesByAgent(
       [workspace('web:project', 'agent-ckqclaw', 'CKQClaw'), home],
       'agent-ckqclaw',

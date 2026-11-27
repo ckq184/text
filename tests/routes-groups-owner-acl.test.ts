@@ -24,7 +24,10 @@ import {
   test,
   vi,
 } from 'vitest';
-import { asRouteTestUser } from './helpers/route-test-user.js';
+import {
+  asRouteTestUser,
+  createTestUserRow,
+} from './helpers/route-test-user.js';
 
 const SHARED_TMP =
   process.env.CKQCLAW_TEST_DATA_DIR ??
@@ -94,6 +97,9 @@ beforeAll(() => {
   fs.mkdirSync(path.join(tmpDataDir, 'db'), { recursive: true });
   fs.mkdirSync(path.join(tmpDataDir, 'groups'), { recursive: true });
   db.initDatabase();
+  // The single account must exist before any runtime path resolves the
+  // built-in Agent profile (its owner column is filled from it).
+  createTestUserRow(db, OWNER_ID);
   // Routes guard on getWebDeps(); they only touch getRegisteredGroups().
   // Back the stub with a single persistent object (not a fresh {} per call) so
   // reset-owner's persistGroupUpdate cache-sync writes to a stable map, matching
@@ -646,7 +652,7 @@ describe('PATCH /:jid/agent-profile two-phase runtime quiesce', () => {
   test('rejects moving Home Workspace to a custom Agent before runtime teardown', async () => {
     const jid = 'web:agent-migration-home';
     const folder = 'agent-migration-home';
-    const builtIn = db.getOrCreateDefaultAgentProfile(OWNER_ID);
+    const builtIn = db.getOrCreateDefaultAgentProfile();
     const custom = db.createAgentProfile({
       ownerUserId: OWNER_ID,
       name: 'Isolated Home Target',
@@ -1154,7 +1160,7 @@ describe('POST / workspace Agent membership publication lock', () => {
       async () => {
         patchEntered();
         await patchGate;
-        db.updateAgentProfile(target.id, ADMIN_ID, {
+        db.updateAgentProfile(target.id, {
           name: 'Create Target New',
         });
       },
@@ -1308,7 +1314,7 @@ describe('POST / workspace Agent membership publication lock', () => {
   });
 });
 
-describe('GET/PUT /:jid/env owner boundary', () => {
+describe('GET/PUT /:jid/env', () => {
   const JID = 'web:env-owner-group';
   const FOLDER = 'env-owner-group';
 
@@ -1335,7 +1341,7 @@ describe('GET/PUT /:jid/env owner boundary', () => {
     }
   });
 
-  test('member owner can read and write own customEnv without a permission grant', async () => {
+  test('the signed-in account can read and write customEnv without a permission grant', async () => {
     asRouteTestUser(OWNER_ID);
 
     const put = await groupRoutes.request(`/${encodeURIComponent(JID)}/env`, {
@@ -1355,21 +1361,5 @@ describe('GET/PUT /:jid/env owner boundary', () => {
     expect(body.customEnv).toMatchObject({
       PROJECT_FLAG: 'owner-visible',
     });
-  });
-
-  test('non-owner member cannot read or write the env', async () => {
-    asRouteTestUser('bob');
-
-    const get = await groupRoutes.request(`/${encodeURIComponent(JID)}/env`);
-    expect(get.status).toBe(404);
-
-    const put = await groupRoutes.request(`/${encodeURIComponent(JID)}/env`, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        customEnv: { PROJECT_FLAG: 'not-owner' },
-      }),
-    });
-    expect(put.status).toBe(404);
   });
 });

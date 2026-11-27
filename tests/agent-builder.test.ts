@@ -124,9 +124,7 @@ describe('conversational Agent Builder', () => {
       /^确认发布 AGENT-[0-9A-F]{8}$/,
     );
     expect(prepared.draft.state).toBe('ready');
-    expect(
-      builder.listAgentProfilesForBuilder(userId).ready_drafts,
-    ).toContainEqual(
+    expect(builder.listAgentProfilesForBuilder().ready_drafts).toContainEqual(
       expect.objectContaining({
         id: prepared.draft.id,
         revision: prepared.draft.revision,
@@ -134,8 +132,7 @@ describe('conversational Agent Builder', () => {
       }),
     );
     expect(
-      builder.getAgentBuilderDraftForBuilder(userId, prepared.draft.id)
-        .definition.name,
+      builder.getAgentBuilderDraftForBuilder(prepared.draft.id).definition.name,
     ).toBe('Code Review');
 
     await expect(
@@ -166,7 +163,7 @@ describe('conversational Agent Builder', () => {
     });
     expect(published.draft.state).toBe('published');
     expect(
-      builder.listAgentProfilesForBuilder(userId).ready_drafts,
+      builder.listAgentProfilesForBuilder().ready_drafts,
     ).not.toContainEqual(expect.objectContaining({ id: prepared.draft.id }));
   });
 
@@ -260,7 +257,7 @@ describe('conversational Agent Builder', () => {
     expect(first.profile.version).toBe(second.profile.version);
     expect(
       db
-        .listAgentProfilesForUser(userId)
+        .listAgentProfiles()
         .filter((profile) => profile.name === 'Concurrent Review Agent'),
     ).toHaveLength(1);
   });
@@ -319,7 +316,7 @@ describe('conversational Agent Builder', () => {
       ),
     ).rejects.toThrow('published but runtime cleanup failed');
     expect(runtimeSafetyBlocked).toBe(true);
-    expect(db.getAgentProfileForUser(existing.id, userId)?.name).toBe(
+    expect(db.getActiveAgentProfile(existing.id)?.name).toBe(
       'Runtime Review Agent v2',
     );
 

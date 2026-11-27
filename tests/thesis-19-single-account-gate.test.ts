@@ -69,11 +69,14 @@ beforeAll(async () => {
     password_hash: await auth.hashPassword(originalLoginPhrase),
     display_name: 'THESIS-19 User',
     role: 'admin',
-    status: 'disabled',
+    // createUser resolves the built-in Agent through the unique *active*
+    // account, so the row starts active and is disabled right after.
+    status: 'active',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     must_change_password: false,
   });
+  db.updateUserFields(existingId, { status: 'disabled' });
   const now = new Date();
   db.createUserSession({
     id: 'thesis19-session',

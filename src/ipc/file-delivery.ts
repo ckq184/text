@@ -246,12 +246,10 @@ export async function processIpcSendFile(
 
       const fileRoutingDecision = ipcAgentId
         ? { mode: 'none' as const }
-        : resolveTaskRoutingDecision(
-            data,
-            ipcTaskId,
-            !!sourceGroupEntry?.created_by,
-            { getTaskById, getChannelType },
-          );
+        : resolveTaskRoutingDecision(data, ipcTaskId, {
+            getTaskById,
+            getChannelType,
+          });
       const regularFileImRoute =
         fileRoutingDecision.mode === 'none'
           ? resolveImRoute({

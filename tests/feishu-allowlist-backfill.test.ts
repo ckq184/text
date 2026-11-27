@@ -30,8 +30,7 @@ const {
   setRegisteredGroup,
   getRegisteredGroup,
   deleteRegisteredGroup,
-  findEmptyAllowlistFeishuGroupsForUser,
-  backfillEmptyAllowlistsForUser,
+  backfillEmptyAllowlistsForChannelAccount,
   clearSenderAllowlist,
   getChannelMount,
   getAgentChannelMount,
@@ -49,8 +48,9 @@ afterAll(() => {
   }
 });
 
-const USER_A = 'user-a';
-const USER_B = 'user-b';
+// Backfill is scoped by channel account (one Bot = one account), not by user.
+const ACCOUNT_A = 'account-a';
+const ACCOUNT_B = 'account-b';
 const OWNER_A = 'ou_aaaaaaaaaaaaaaaaaaaaaa';
 const OWNER_B = 'ou_bbbbbbbbbbbbbbbbbbbbbb';
 
@@ -62,7 +62,7 @@ beforeEach(() => {
     'feishu:already-set',
     'feishu:unrestricted',
     'feishu:transfer-reset',
-    'feishu:other-user-locked',
+    'feishu:other-account-locked',
     'feishu:owner-projection',
     'web:owner-projection-workspace',
     'telegram:also-locked',
@@ -74,74 +74,26 @@ beforeEach(() => {
 
 function makeGroup(
   jid: string,
-  userId: string,
+  accountId: string,
   allowlist: string[] | null | undefined,
   ownerClaimSource?: 'transfer_reset',
 ) {
   setRegisteredGroup(jid, {
     name: jid,
-    folder: `home-${userId}`,
+    folder: `home-${accountId}`,
     added_at: new Date().toISOString(),
-    created_by: userId,
+    channel_account_id: accountId,
     sender_allowlist: allowlist,
     owner_claim_source: ownerClaimSource,
   });
 }
 
-describe('findEmptyAllowlistFeishuGroupsForUser', () => {
-  test('returns empty array when user has no Feishu groups', () => {
-    expect(findEmptyAllowlistFeishuGroupsForUser(USER_A)).toEqual([]);
-  });
-
-  test('returns groups with an empty allowlist or missing owner identity', () => {
-    makeGroup('feishu:locked-1', USER_A, []);
-    makeGroup('feishu:locked-2', USER_A, []);
-    makeGroup('feishu:already-set', USER_A, [OWNER_A]);
-    makeGroup('feishu:unrestricted', USER_A, null);
-
-    const result = findEmptyAllowlistFeishuGroupsForUser(USER_A);
-    expect(result.sort()).toEqual([
-      'feishu:already-set',
-      'feishu:locked-1',
-      'feishu:locked-2',
-      'feishu:unrestricted',
-    ]);
-  });
-
-  test("does not include other users' locked groups", () => {
-    makeGroup('feishu:locked-1', USER_A, []);
-    makeGroup('feishu:other-user-locked', USER_B, []);
-
-    expect(findEmptyAllowlistFeishuGroupsForUser(USER_A)).toEqual([
-      'feishu:locked-1',
-    ]);
-    expect(findEmptyAllowlistFeishuGroupsForUser(USER_B)).toEqual([
-      'feishu:other-user-locked',
-    ]);
-  });
-
-  test('does not include non-Feishu channels even if locked', () => {
-    makeGroup('feishu:locked-1', USER_A, []);
-    makeGroup('telegram:also-locked', USER_A, []);
-    makeGroup('wechat:also-locked', USER_A, []);
-
-    expect(findEmptyAllowlistFeishuGroupsForUser(USER_A)).toEqual([
-      'feishu:locked-1',
-    ]);
-  });
-
-  test('does not include credential-transfer quarantine', () => {
-    makeGroup('feishu:transfer-reset', USER_A, [], 'transfer_reset');
-    expect(findEmptyAllowlistFeishuGroupsForUser(USER_A)).toEqual([]);
-  });
-});
-
-describe('backfillEmptyAllowlistsForUser', () => {
+describe('backfillEmptyAllowlistsForChannelAccount', () => {
   test('updates locked groups to [ownerOpenId] and returns their jids', () => {
-    makeGroup('feishu:locked-1', USER_A, []);
-    makeGroup('feishu:locked-2', USER_A, []);
+    makeGroup('feishu:locked-1', ACCOUNT_A, []);
+    makeGroup('feishu:locked-2', ACCOUNT_A, []);
 
-    const result = backfillEmptyAllowlistsForUser(USER_A, OWNER_A);
+    const result = backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A);
 
     expect(result.sort()).toEqual(['feishu:locked-1', 'feishu:locked-2']);
     expect(getRegisteredGroup('feishu:locked-1')?.sender_allowlist).toEqual([
@@ -158,10 +110,13 @@ describe('backfillEmptyAllowlistsForUser', () => {
   });
 
   test('backfills a missing owner without replacing non-empty allowlist policy', () => {
-    makeGroup('feishu:already-set', USER_A, [OWNER_A]);
-    makeGroup('feishu:unrestricted', USER_A, null);
+    makeGroup('feishu:already-set', ACCOUNT_A, [OWNER_A]);
+    makeGroup('feishu:unrestricted', ACCOUNT_A, null);
 
-    const result = backfillEmptyAllowlistsForUser(USER_A, 'ou_new');
+    const result = backfillEmptyAllowlistsForChannelAccount(
+      ACCOUNT_A,
+      'ou_new',
+    );
     expect(result.sort()).toEqual([
       'feishu:already-set',
       'feishu:unrestricted',
@@ -185,13 +140,12 @@ describe('backfillEmptyAllowlistsForUser', () => {
       name: 'Owner projection workspace',
       folder: 'owner-projection-workspace',
       added_at: new Date().toISOString(),
-      created_by: USER_A,
     });
     setRegisteredGroup('feishu:owner-projection', {
       name: 'Owner projection chat',
-      folder: 'home-user-a',
+      folder: 'home-account-a',
       added_at: new Date().toISOString(),
-      created_by: USER_A,
+      channel_account_id: ACCOUNT_A,
       target_main_jid: 'web:owner-projection-workspace',
       audience_mode: 'owner_only',
       sender_allowlist: [],
@@ -202,9 +156,9 @@ describe('backfillEmptyAllowlistsForUser', () => {
       getAgentChannelMount('feishu:owner-projection')?.owner_im_id,
     ).toBeNull();
 
-    expect(backfillEmptyAllowlistsForUser(USER_A, OWNER_A)).toContain(
-      'feishu:owner-projection',
-    );
+    expect(
+      backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A),
+    ).toContain('feishu:owner-projection');
     expect(getChannelMount('feishu:owner-projection')?.owner_im_id).toBe(
       OWNER_A,
     );
@@ -213,25 +167,43 @@ describe('backfillEmptyAllowlistsForUser', () => {
     );
   });
 
-  test("does not affect another user's locked groups", () => {
-    makeGroup('feishu:locked-1', USER_A, []);
-    makeGroup('feishu:other-user-locked', USER_B, []);
+  test("does not affect another channel account's locked groups", () => {
+    makeGroup('feishu:locked-1', ACCOUNT_A, []);
+    makeGroup('feishu:other-account-locked', ACCOUNT_B, []);
 
-    backfillEmptyAllowlistsForUser(USER_A, OWNER_A);
+    backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A);
 
     expect(getRegisteredGroup('feishu:locked-1')?.sender_allowlist).toEqual([
       OWNER_A,
     ]);
-    // USER_B's group still locked
+    // ACCOUNT_B's group still locked
     expect(
-      getRegisteredGroup('feishu:other-user-locked')?.sender_allowlist,
+      getRegisteredGroup('feishu:other-account-locked')?.sender_allowlist,
     ).toEqual([]);
   });
 
-  test('does not clear credential-transfer quarantine', () => {
-    makeGroup('feishu:transfer-reset', USER_A, [], 'transfer_reset');
+  test('does not touch non-Feishu channels even if locked', () => {
+    makeGroup('feishu:locked-1', ACCOUNT_A, []);
+    makeGroup('telegram:also-locked', ACCOUNT_A, []);
+    makeGroup('wechat:also-locked', ACCOUNT_A, []);
 
-    expect(backfillEmptyAllowlistsForUser(USER_A, OWNER_A)).toEqual([]);
+    expect(
+      backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A),
+    ).toEqual(['feishu:locked-1']);
+    expect(
+      getRegisteredGroup('telegram:also-locked')?.sender_allowlist,
+    ).toEqual([]);
+    expect(getRegisteredGroup('wechat:also-locked')?.sender_allowlist).toEqual(
+      [],
+    );
+  });
+
+  test('does not clear credential-transfer quarantine', () => {
+    makeGroup('feishu:transfer-reset', ACCOUNT_A, [], 'transfer_reset');
+
+    expect(
+      backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A),
+    ).toEqual([]);
     expect(getRegisteredGroup('feishu:transfer-reset')).toMatchObject({
       owner_claim_source: 'transfer_reset',
       sender_allowlist: [],
@@ -242,14 +214,16 @@ describe('backfillEmptyAllowlistsForUser', () => {
   });
 
   test('returns empty array when nothing needs backfill', () => {
-    expect(backfillEmptyAllowlistsForUser(USER_A, OWNER_A)).toEqual([]);
+    expect(
+      backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A),
+    ).toEqual([]);
   });
 
   test('is idempotent: calling twice with same owner is a no-op the second time', () => {
-    makeGroup('feishu:locked-1', USER_A, []);
+    makeGroup('feishu:locked-1', ACCOUNT_A, []);
 
-    const first = backfillEmptyAllowlistsForUser(USER_A, OWNER_A);
-    const second = backfillEmptyAllowlistsForUser(USER_A, OWNER_B);
+    const first = backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_A);
+    const second = backfillEmptyAllowlistsForChannelAccount(ACCOUNT_A, OWNER_B);
 
     expect(first).toEqual(['feishu:locked-1']);
     expect(second).toEqual([]); // no longer empty array, so not picked up
@@ -261,7 +235,7 @@ describe('backfillEmptyAllowlistsForUser', () => {
 
 describe('clearSenderAllowlist', () => {
   test('sets sender_allowlist to null/undefined (unrestricted)', () => {
-    makeGroup('feishu:locked-1', USER_A, []);
+    makeGroup('feishu:locked-1', ACCOUNT_A, []);
     expect(getRegisteredGroup('feishu:locked-1')?.sender_allowlist).toEqual([]);
 
     clearSenderAllowlist('feishu:locked-1');
@@ -273,7 +247,7 @@ describe('clearSenderAllowlist', () => {
   });
 
   test('clears even a populated allowlist', () => {
-    makeGroup('feishu:already-set', USER_A, [OWNER_A, OWNER_B]);
+    makeGroup('feishu:already-set', ACCOUNT_A, [OWNER_A, OWNER_B]);
 
     clearSenderAllowlist('feishu:already-set');
 

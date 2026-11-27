@@ -14,11 +14,10 @@ import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { Variables } from '../web-context.js';
-import type { AuthUser, RegisteredGroup } from '../types.js';
+import type { RegisteredGroup } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { GROUPS_DIR } from '../config.js';
 import { validateSafeHttpsUrl } from '../url-safety.js';
-import { canAccessGroup, canModifyGroup } from '../web-context.js';
 import { getRegisteredGroup } from '../db.js';
 import {
   validateSkillId,
@@ -185,39 +184,12 @@ function resolveGroup(
 ): (RegisteredGroup & { jid: string }) | null {
   const jid = c.req.param('jid');
   if (!jid) return null;
-  const authUser = c.get('user') as AuthUser;
-
   const group = getRegisteredGroup(jid!);
   if (!group) {
     return null;
   }
 
-  if (!canAccessGroup(authUser, group)) {
-    return null;
-  }
-
   return group;
-}
-
-/**
- * Write routes require workspace ownership (canModifyGroup), not just access.
- * Skills install/toggle/delete and MCP server CRUD all mutate `.claude/` files
- * with the same destructive effect as `reset-session` — keep ACL aligned.
- *
- * Returns a 403 Response if denied, null if allowed.
- */
-function requireWorkspaceOwner(
-  c: Context<{ Variables: Variables }>,
-  group: RegisteredGroup & { jid: string },
-): Response | null {
-  const authUser = c.get('user') as AuthUser;
-  if (!canModifyGroup({ id: authUser.id }, group)) {
-    return c.json(
-      { error: 'Only the workspace owner can modify workspace config' },
-      403,
-    );
-  }
-  return null;
 }
 
 // ===========================
@@ -230,8 +202,7 @@ workspaceConfigRoutes.get(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const skillsDir = getWorkspaceSkillsDir(group);
     const skills = scanSkillDirectory(skillsDir, 'workspace');
@@ -245,10 +216,7 @@ workspaceConfigRoutes.post(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const body = await c.req.json().catch(() => ({}));
     const pkg = typeof body.package === 'string' ? body.package.trim() : '';
@@ -350,10 +318,7 @@ workspaceConfigRoutes.patch(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const id = c.req.param('id');
     if (!validateSkillId(id)) {
@@ -404,10 +369,7 @@ workspaceConfigRoutes.delete(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const id = c.req.param('id');
     if (!validateSkillId(id)) {
@@ -439,8 +401,7 @@ workspaceConfigRoutes.get(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const meta = readWorkspaceMeta(group);
     const settings = readWorkspaceSettings(group);
@@ -492,10 +453,7 @@ workspaceConfigRoutes.post(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const body = await c.req.json().catch(() => ({}));
     const { id, command, args, env, description, type, url, headers } =
@@ -563,10 +521,7 @@ workspaceConfigRoutes.patch(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const id = c.req.param('id');
     if (!/^[\w\-]+$/.test(id)) {
@@ -636,10 +591,7 @@ workspaceConfigRoutes.delete(
   authMiddleware,
   async (c) => {
     const group = resolveGroup(c);
-    if (!group)
-      return c.json({ error: 'Group not found or access denied' }, 404);
-    const denied = requireWorkspaceOwner(c, group);
-    if (denied) return denied;
+    if (!group) return c.json({ error: 'Group not found' }, 404);
 
     const id = c.req.param('id');
     if (!/^[\w\-]+$/.test(id)) {

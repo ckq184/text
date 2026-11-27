@@ -35,7 +35,7 @@ vi.mock('../src/db.js', () => ({
   deleteWorkspaceSessions: (folder: string) =>
     state.deletedFolders.push(folder),
   getAllUsers: () => [{ id: 'skills-owner', status: 'active' }],
-  listAgentProfilesForUser: () => [
+  listAgentProfiles: () => [
     {
       id: 'profile-inherit',
       runtime_policy: {
