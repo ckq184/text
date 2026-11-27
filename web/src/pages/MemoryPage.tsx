@@ -275,7 +275,6 @@ export function MemoryPage() {
       workspaces.find((workspace) => workspace.jid === selectedWorkspaceJid),
     [selectedWorkspaceJid, workspaces],
   );
-  const canModify = selectedWorkspace?.can_modify === true;
 
   const visibleItems = useMemo(() => {
     if (searchHits) return searchHits.map((hit) => hit.item);
@@ -970,7 +969,7 @@ export function MemoryPage() {
                 <Button
                   className="h-9"
                   onClick={openCreate}
-                  disabled={!selectedWorkspaceJid || !canModify}
+                  disabled={!selectedWorkspaceJid}
                 >
                   <Plus />
                   新建记忆
@@ -1003,8 +1002,6 @@ export function MemoryPage() {
                 <span>
                   {selectedWorkspace.agent_profile?.name || '主智能体'}
                 </span>
-                <span>·</span>
-                <span>{canModify ? '可编辑' : '只读'}</span>
                 {storeRevision !== null && (
                   <>
                     <span>·</span>
@@ -1162,9 +1159,7 @@ export function MemoryPage() {
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
                             {query.trim()
                               ? '换一个关键词，或清除类别筛选后重试。'
-                              : canModify
-                                ? '创建第一条事实、决策、经验或待跟进事项。'
-                                : '你可以查看该工作区，但不能修改它。'}
+                              : '创建第一条事实、决策、经验或待跟进事项。'}
                           </p>
                         </div>
                       )}
@@ -1242,15 +1237,13 @@ export function MemoryPage() {
                               {selectedItem.title || '无标题记忆'}
                             </h2>
                           </div>
-                          {canModify && (
-                            <Button
-                              variant="destructive"
-                              onClick={() => setForgetOpen(true)}
-                            >
-                              <Trash2 />
-                              忘记
-                            </Button>
-                          )}
+                          <Button
+                            variant="destructive"
+                            onClick={() => setForgetOpen(true)}
+                          >
+                            <Trash2 />
+                            忘记
+                          </Button>
                         </div>
 
                         {conflict && (
@@ -1326,7 +1319,7 @@ export function MemoryPage() {
                                   kind: value as WorkspaceMemoryKind,
                                 }))
                               }
-                              disabled={!canModify || saving}
+                              disabled={saving}
                             >
                               <SelectTrigger
                                 id="memory-kind"
@@ -1355,7 +1348,7 @@ export function MemoryPage() {
                                   title: event.target.value,
                                 }))
                               }
-                              disabled={!canModify || saving}
+                              disabled={saving}
                               placeholder="简短描述这条记忆"
                             />
                           </div>
@@ -1373,29 +1366,25 @@ export function MemoryPage() {
                                 content: event.target.value,
                               }))
                             }
-                            disabled={!canModify || saving}
+                            disabled={saving}
                           />
                         </div>
 
-                        {canModify && (
-                          <div className="flex flex-wrap items-center gap-3">
-                            <Button
-                              onClick={() => void handleSave()}
-                              disabled={
-                                !dirty || !draft.content.trim() || saving
-                              }
-                            >
-                              {saving && <Loader2 className="animate-spin" />}
-                              <Save />
-                              保存 revision
-                            </Button>
-                            {dirty && (
-                              <span className="text-sm text-warning">
-                                有未保存修改
-                              </span>
-                            )}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <Button
+                            onClick={() => void handleSave()}
+                            disabled={!dirty || !draft.content.trim() || saving}
+                          >
+                            {saving && <Loader2 className="animate-spin" />}
+                            <Save />
+                            保存 revision
+                          </Button>
+                          {dirty && (
+                            <span className="text-sm text-warning">
+                              有未保存修改
+                            </span>
+                          )}
+                        </div>
 
                         <div className="border-t border-border pt-5">
                           <div className="mb-3 flex items-center gap-2">

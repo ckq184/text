@@ -44,7 +44,7 @@ export function groupWorkspacesByAgent(
     .map((section) => ({
       ...section,
       items: [...section.items].sort(
-        (a, b) => Number(!!b.is_my_home) - Number(!!a.is_my_home),
+        (a, b) => Number(!!b.is_home) - Number(!!a.is_home),
       ),
     }))
     .sort((a, b) => {
@@ -56,8 +56,8 @@ export function groupWorkspacesByAgent(
 export function getAgentNavigationTargets(section: AgentWorkspaceSection) {
   return {
     directGroup:
-      section.items.find((item) => item.is_my_home) ?? section.items[0] ?? null,
-    workspaces: section.items.filter((item) => !item.is_my_home),
+      section.items.find((item) => item.is_home) ?? section.items[0] ?? null,
+    workspaces: section.items.filter((item) => !item.is_home),
   };
 }
 

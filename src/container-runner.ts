@@ -62,6 +62,7 @@ import {
 import { releaseCkqclawOwnerIntroductionLease } from './owner-profile-store.js';
 import {
   deleteSession,
+  getActiveAccount,
   getAgentProfile,
   getUserById,
   getSessionProviderId,
@@ -1011,16 +1012,12 @@ export function buildVolumeMounts(
   const configuredAdditionalMounts =
     parsedContainerConfig.config?.additionalMounts;
   if (configuredAdditionalMounts && configuredAdditionalMounts.length > 0) {
-    let currentOwner;
-    try {
-      currentOwner = group.created_by
-        ? getUserById(group.created_by)
-        : undefined;
-    } catch {
-      currentOwner = undefined;
-    }
-    if (!canExecuteOnHost(currentOwner)) {
-      throw new Error('Host directory mounts require a currently active owner');
+    // A persisted mount is not an authorization grant: re-read the account
+    // here so a disabled account loses host mounts without a row rewrite.
+    if (!canExecuteOnHost(getActiveAccount())) {
+      throw new Error(
+        'Host directory mounts require a currently active account',
+      );
     }
   }
 

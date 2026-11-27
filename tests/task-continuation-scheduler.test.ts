@@ -12,6 +12,8 @@ import {
   vi,
 } from 'vitest';
 
+import { createTestUserRow } from './helpers/route-test-user.js';
+
 const tmpDir = fs.mkdtempSync(
   path.join(os.tmpdir(), 'task-continuation-sched-'),
 );
@@ -199,6 +201,9 @@ function runToSuccess(
 
 beforeAll(() => {
   db.initDatabase();
+  // The single CKQClaw account: scheduled runs resolve the built-in Agent
+  // profile and the host-execution gate through it.
+  createTestUserRow(db, 'continuation-account');
   process.env.CKQCLAW_TASK_CONTINUATION =
     '{"maxContinuations": 3, "backoffMs": 0}';
   resetTaskContinuationConfigCache();

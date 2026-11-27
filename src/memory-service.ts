@@ -3,9 +3,8 @@
  * 鉴权、参数校验与错误翻译，routes 与 Agent 运行时只应经由本模块访问记忆。
  *
  * 三条不变约束：
- * 1. 鉴权前置——每个导出函数第一步 authorizeWorkspace（读 canAccessGroup /
- *    写 canModifyGroup）；拒绝时统一报 not_found，刻意不暴露工作区存在性
- *    （登录账号同样只遵循 owner 策略）；
+ * 1. 存在性前置——每个导出函数第一步 authorizeWorkspace：目标工作区必须存在
+ *    且为 active，否则统一报 not_found；
  * 2. 写入并发安全——更新/遗忘必须携带 expectedRevision（乐观锁），
  *    可选 idempotencyKey + requestHash（sha256）实现幂等重放（replayed）；
  * 3. 错误边界——store 层错误经 translateStoreError 翻译成带 code 的
@@ -35,7 +34,6 @@ import {
   type WorkspaceMemoryValue,
 } from './memory-store.js';
 import { getRegisteredGroup, getWorkspaceRecord } from './db.js';
-import { canAccessGroup, canModifyGroup } from './web-context.js';
 
 const MAX_CONTENT_LENGTH = 32_768;
 const MAX_TITLE_LENGTH = 500;
@@ -205,25 +203,10 @@ function validateMutationContext(input: WorkspaceMemoryMutationRequest): void {
   validateIso(input.provenance?.observedAt, 'provenance.observedAt');
 }
 
-function authorizeWorkspace(
-  input: WorkspaceMemoryBaseRequest,
-  operation: 'read' | 'write',
-): void {
+function authorizeWorkspace(input: WorkspaceMemoryBaseRequest): void {
   const workspace = getWorkspaceRecord(input.workspaceJid);
   const group = getRegisteredGroup(input.workspaceJid);
   if (!workspace || workspace.status !== 'active' || !group) {
-    throw new WorkspaceMemoryServiceError(
-      'not_found',
-      'Workspace memory not found',
-    );
-  }
-  const groupWithJid = { ...group, jid: input.workspaceJid };
-  const permitted =
-    operation === 'write'
-      ? canModifyGroup(input.actor, groupWithJid)
-      : canAccessGroup(input.actor, groupWithJid);
-  if (!permitted) {
-    // Deliberately hide existence. Admin follows the same owner-only policy.
     throw new WorkspaceMemoryServiceError(
       'not_found',
       'Workspace memory not found',
@@ -307,7 +290,7 @@ export function listWorkspaceMemory(
     cursor?: string;
   },
 ) {
-  authorizeWorkspace(input, 'read');
+  authorizeWorkspace(input);
   if (input.status && !STATUSES.has(input.status)) invalid('Invalid status');
   if (input.kind && !KINDS.has(input.kind)) invalid('Invalid kind');
   const limit = clampLimit(input.limit, 50);
@@ -354,7 +337,7 @@ export function searchWorkspaceMemory(
     limit?: number;
   },
 ) {
-  authorizeWorkspace(input, 'read');
+  authorizeWorkspace(input);
   const query = input.query?.trim();
   if (!query || query.length > MAX_QUERY_LENGTH) {
     invalid(`query must be between 1 and ${MAX_QUERY_LENGTH} characters`);
@@ -381,7 +364,7 @@ export function getWorkspaceMemory(
     itemId: string;
   },
 ) {
-  authorizeWorkspace(input, 'read');
+  authorizeWorkspace(input);
   try {
     const result = getWorkspaceMemoryItem(input.workspaceJid, input.itemId);
     return {
@@ -399,7 +382,7 @@ export function createWorkspaceMemory(
       idempotencyKey?: string | null;
     },
 ) {
-  authorizeWorkspace(input, 'write');
+  authorizeWorkspace(input);
   validateValue(input, true);
   validateBoundedOptional(
     input.idempotencyKey,
@@ -446,7 +429,7 @@ export function updateWorkspaceMemory(
       idempotencyKey?: string | null;
     },
 ) {
-  authorizeWorkspace(input, 'write');
+  authorizeWorkspace(input);
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
     invalid('expectedRevision must be a positive integer');
   }
@@ -525,7 +508,7 @@ export function forgetWorkspaceMemory(
     idempotencyKey?: string | null;
   },
 ) {
-  authorizeWorkspace(input, 'write');
+  authorizeWorkspace(input);
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) {
     invalid('expectedRevision must be a positive integer');
   }
@@ -566,7 +549,7 @@ export function listWorkspaceMemoryVersions(
     cursor?: string;
   },
 ) {
-  authorizeWorkspace(input, 'read');
+  authorizeWorkspace(input);
   const limit = clampLimit(input.limit, 50);
   const decoded = decodeCursor<{ revision: number }>(input.cursor, 'version');
   if (
@@ -660,7 +643,7 @@ export function getWorkspaceMemorySnapshot(
       }
     }
   } else {
-    authorizeWorkspace(input, 'read');
+    authorizeWorkspace(input);
     try {
       const recalled = listRecallableWorkspaceMemoryItems({
         workspaceJid: input.workspaceJid,

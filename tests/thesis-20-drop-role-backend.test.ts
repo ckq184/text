@@ -160,22 +160,13 @@ describe('host execution no longer depends on role', () => {
   });
 });
 
-describe('workspace ownership stays enforced for the single account', () => {
-  test('another admin account cannot access the owner home workspace', () => {
-    const home = {
-      name: 'Home',
-      folder: 'home-owner',
-      added_at: new Date().toISOString(),
-      is_home: true,
-      created_by: 'owner-account',
-      jid: 'web:home-owner',
-    };
-    expect(
-      webContext.canAccessGroup({ id: 'owner-account' }, home as never),
-    ).toBe(true);
-    expect(
-      webContext.canAccessGroup({ id: 'other-account' }, home as never),
-    ).toBe(false);
+describe('workspace access no longer depends on ownership', () => {
+  test('web-context exposes no per-account group access check', () => {
+    // THESIS-34 removed canAccessGroup/canModifyGroup/canDeleteGroup: a
+    // workspace is reachable when it exists, whoever created_by names.
+    expect(webContext).not.toHaveProperty('canAccessGroup');
+    expect(webContext).not.toHaveProperty('canModifyGroup');
+    expect(webContext).not.toHaveProperty('canDeleteGroup');
   });
 
   test('non-home Agent still cannot create script tasks', async () => {
@@ -193,7 +184,6 @@ describe('workspace ownership stays enforced for the single account', () => {
       },
       sourceGroup: 'flow-thesis20',
       isHome: false,
-      sourceGroupEntry: undefined,
       tasksDir: path.join(tmpDir, 'ipc', 'flow-thesis20', 'tasks'),
       ipcAgentId: null,
       writeTaskResult: (_tasksDir, _type, _requestId, payload) => {
@@ -202,7 +192,7 @@ describe('workspace ownership stays enforced for the single account', () => {
       getRegisteredGroups: () => ({}),
       ipcActorCanAccessGroupJid: () => true,
       ipcActorCanManageTask: () => true,
-      isAdminHostOnlyOwner: () => false,
+      isAdminHostOnlyPolicyActive: () => false,
       SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]{1,128}$/,
     } as never);
 

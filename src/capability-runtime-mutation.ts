@@ -1,8 +1,4 @@
-import {
-  deleteWorkspaceSessions,
-  getAllUsers,
-  listAgentProfilesForUser,
-} from './db.js';
+import { deleteWorkspaceSessions, listAgentProfiles } from './db.js';
 import {
   getWorkspaceRuntimeJids,
   listWorkspaceGroupsForAgentProfile,
@@ -14,13 +10,11 @@ import { getWebDeps } from './web-context.js';
 export type CapabilityMutationImpact =
   | {
       kind: 'skills';
-      ownerUserId: string;
       /** Omit when a bulk operation may add/update more than one Skill. */
       ids?: string[];
     }
   | {
       kind: 'mcp';
-      ownerUserId: string;
       scope: 'system' | 'user';
       /** Omit when a bulk import may add/update more than one MCP server. */
       ids?: string[];
@@ -39,7 +33,7 @@ export class CapabilityRuntimeCommitError extends Error {
 }
 
 function profileUsesCapability(
-  profile: ReturnType<typeof listAgentProfilesForUser>[number],
+  profile: ReturnType<typeof listAgentProfiles>[number],
   impact: CapabilityMutationImpact,
 ): boolean {
   const policy =
@@ -68,26 +62,15 @@ function profileUsesCapability(
 function listCapabilityMutationRuntimeTargets(
   impact: CapabilityMutationImpact,
 ): WorkspaceRuntimeQuiesceTarget[] {
-  const ownerIds =
-    impact.kind === 'mcp' && impact.scope === 'system'
-      ? getAllUsers()
-          .filter((user) => user.status === 'active')
-          .map((user) => user.id)
-      : [impact.ownerUserId];
   const byFolder = new Map<string, WorkspaceRuntimeQuiesceTarget>();
-  for (const ownerId of ownerIds) {
-    for (const profile of listAgentProfilesForUser(ownerId)) {
-      if (!profileUsesCapability(profile, impact)) continue;
-      for (const workspace of listWorkspaceGroupsForAgentProfile(
-        ownerId,
-        profile.id,
-      )) {
-        if (!byFolder.has(workspace.group.folder)) {
-          byFolder.set(workspace.group.folder, {
-            folder: workspace.group.folder,
-            primaryJid: workspace.jid,
-          });
-        }
+  for (const profile of listAgentProfiles()) {
+    if (!profileUsesCapability(profile, impact)) continue;
+    for (const workspace of listWorkspaceGroupsForAgentProfile(profile.id)) {
+      if (!byFolder.has(workspace.group.folder)) {
+        byFolder.set(workspace.group.folder, {
+          folder: workspace.group.folder,
+          primaryJid: workspace.jid,
+        });
       }
     }
   }

@@ -92,7 +92,8 @@ export function releaseOwner(group: RegisteredGroup): RegisteredGroup {
  * a Feishu group is born in before its owner's open_id is known; see
  * RegisteredGroup.sender_allowlist in types.ts) is a real restrictive list, so
  * `[] ?? [owner]` stays `[]` and `/allow` does NOT re-seed the owner there. That
- * `[]` state is recovered separately by backfillEmptyAllowlistsForUser, not here.
+ * `[]` state is recovered separately by backfillEmptyAllowlistsForChannelAccount,
+ * not here.
  * Returns the updated group plus the ids actually added (already-present ids are
  * dropped). When nothing new is added the original group is returned unchanged so
  * the caller can skip persistence.

@@ -196,10 +196,8 @@ describe('settings information architecture', () => {
       /config\?\.anthropicModel[\s\S]*config\?\.anthropicBaseUrl[\s\S]*hasAnthropicAuthToken/,
     );
     expect(workspaceEnv).toMatch(/环境变量加载失败|保存失败/);
-    expect(chatView).toContain('{canModifyWorkspaceConfig && (');
-    expect(chatView).toContain(
-      "contextPanelView === 'env' && canModifyWorkspaceConfig",
-    );
+    expect(chatView).not.toContain('canModifyWorkspaceConfig');
+    expect(chatView).toContain("contextPanelView === 'env' ? (");
     expect(agentProfiles).toContain('能力配置');
     expect(agentProfiles).toContain('<EffectiveCapabilitiesPreview');
     expect(effectivePreview).toMatch(/最终生效能力|同名来源冲突|预览工作区/);
@@ -267,7 +265,7 @@ describe('settings information architecture', () => {
     expect(chatView).toContain('setBindingAgentId(id ?? MAIN_BINDING)');
     expect(chatView).toContain('setBindingAgentId(WORKSPACE_BINDING)');
     expect(chatView).toContain('title="管理工作区群聊绑定"');
-    expect(chatView).not.toContain('{!isHome && canModifyWorkspaceConfig && (');
+    expect(chatView).not.toContain('{!isHome && ('); // 渠道绑定对 Home 同样可用
     expect(chatView).toContain("? 'workspace' : 'session'");
     expect(bindingDialog).toContain(
       'capabilities?.can_bind_workspace === true',

@@ -11,7 +11,6 @@ interface GroupStatusCardProps {
     containerName: string | null;
     displayName: string | null;
     groupFolder: string | null;
-    ownerUsername: string | null;
     selectedProviderId: string | null;
     selectedProviderName: string | null;
   };
@@ -40,12 +39,6 @@ export function GroupStatusCard({ group }: GroupStatusCardProps) {
         </div>
 
         <div className="space-y-1.5 text-xs text-muted-foreground">
-          {group.ownerUsername && (
-            <div className="flex items-center justify-between">
-              <span>账号</span>
-              <span className="text-foreground">{group.ownerUsername}</span>
-            </div>
-          )}
           <div className="flex items-center justify-between">
             <span>队列</span>
             <span className="text-foreground">

@@ -14,7 +14,6 @@ import {
   type FollowUpMode,
   type QueuedFollowUp,
 } from '../../stores/chat';
-import { useAuthStore } from '../../stores/auth';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { FilePanel } from './FilePanel';
@@ -231,30 +230,15 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
 
   const markChatRead = useChatStore((s) => s.markChatRead);
 
-  const currentUser = useAuthStore((s) => s.user);
   const canUseTerminal = group?.execution_mode !== 'host';
   const pollRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const isHome = !!group?.is_home;
-  // Workspace config (skills + MCP) write permission. Backend `canModifyGroup`
-  // ACL result is propagated via the `can_modify` field; trust it as the
-  // single source of truth to avoid frontend/backend divergence.
-  const canModifyWorkspaceConfig = !!group?.can_modify;
   const interactionMode = normalizeInteractionMode(group?.interaction_mode);
 
-  useEffect(() => {
-    if (!canModifyWorkspaceConfig && contextPanelView === 'env') {
-      setContextPanelView('files');
-    }
-  }, [canModifyWorkspaceConfig, contextPanelView]);
-
   // Fetch IM connection status for home groups
-  const isOwnHome =
-    isHome &&
-    ((!!group?.created_by && group.created_by === currentUser?.id) ||
-      group?.folder === 'main');
   useEffect(() => {
-    if (!isOwnHome) {
+    if (!isHome) {
       setImStatus(null);
       return;
     }
@@ -273,7 +257,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       active = false;
       clearInterval(timer);
     };
-  }, [isOwnHome]);
+  }, [isHome]);
 
   // 未读目前按 Workspace 聚合：进入主会话或切换到任一 Agent 会话，
   // 都表示用户已经查看当前 Workspace。
@@ -394,7 +378,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
         }),
     [agents, agentStreaming, agentWaiting],
   );
-  const mainConversationLabel = group?.is_my_home ? '直接对话' : '当前对话';
+  const mainConversationLabel = isHome ? '直接对话' : '当前对话';
   const currentContextName =
     activeAgentTab && isConversationTab && activeAgent
       ? activeAgent.name
@@ -408,10 +392,8 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     : group?.is_home
       ? 'CKQClaw'
       : '智能体';
-  const workspaceDisplayName = group?.is_my_home
-    ? agentProfileLabel
-    : group?.name;
-  const contextSummary = group?.is_my_home ? '直接对话' : agentProfileLabel;
+  const workspaceDisplayName = isHome ? agentProfileLabel : group?.name;
+  const contextSummary = isHome ? '直接对话' : agentProfileLabel;
   // SDK Tasks 不再创建独立标签页，事件直接显示在主对话流式卡片中
 
   // Load sub-agents for this group
@@ -763,12 +745,9 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       key={groupJid}
       sessions={conversationAgents}
       activeSessionId={activeAgentTab}
-      canModify={canModifyWorkspaceConfig}
       isTopicWorkspace={isTopicWorkspace}
-      title={group.is_my_home ? '直接对话' : group.name}
-      mainLabel={
-        group.is_my_home ? `${agentProfileLabel} 对话` : `${group.name} 对话`
-      }
+      title={isHome ? '直接对话' : group.name}
+      mainLabel={isHome ? `${agentProfileLabel} 对话` : `${group.name} 对话`}
       mainMeta={group.lastMessage || '暂无消息'}
       onClose={mobile ? onBack : undefined}
       onSelectSession={(id) => {
@@ -803,19 +782,15 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     chevron?: boolean;
     onClick: () => void;
   }[] = [
-    ...(canModifyWorkspaceConfig
-      ? [
-          {
-            key: 'env',
-            icon: Server,
-            label: '工作区环境',
-            value: group?.execution_mode === 'host' ? '宿主机' : 'Docker',
-            current: contextPanelView === 'env',
-            chevron: true,
-            onClick: () => setContextPanelView('env'),
-          },
-        ]
-      : []),
+    {
+      key: 'env',
+      icon: Server,
+      label: '工作区环境',
+      value: group?.execution_mode === 'host' ? '宿主机' : 'Docker',
+      current: contextPanelView === 'env',
+      chevron: true,
+      onClick: () => setContextPanelView('env'),
+    },
     {
       key: 'files',
       icon: Folder,
@@ -924,7 +899,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
         data-testid={collapsibleNav ? 'context-panel-body' : undefined}
         className="min-h-0 flex-1 overflow-hidden"
       >
-        {contextPanelView === 'env' && canModifyWorkspaceConfig ? (
+        {contextPanelView === 'env' ? (
           <ContainerEnvPanel groupJid={groupJid} />
         ) : (
           <FilePanel groupJid={groupJid} />
@@ -1010,7 +985,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
               >
                 {interactionMode === 'proactive' ? '主动' : 'Assistant'}
               </span>
-              {isOwnHome &&
+              {isHome &&
                 imStatus &&
                 Object.entries(imStatus).some(([, v]) => v) && (
                   <>
@@ -1040,30 +1015,26 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
               运行中
             </span>
           )}
-          {canModifyWorkspaceConfig && (
-            <button
-              type="button"
-              onClick={() => setShowInteractionModeDialog(true)}
-              className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer sm:h-9 sm:w-auto sm:px-2.5"
-              title="工作区设置"
-              aria-label="工作区设置"
-            >
-              <Settings2 className="h-4 w-4" />
-              <span className="hidden xl:inline">工作区设置</span>
-            </button>
-          )}
-          {canModifyWorkspaceConfig && (
-            <button
-              type="button"
-              onClick={() => setBindingAgentId(WORKSPACE_BINDING)}
-              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              title="管理工作区群聊绑定"
-              aria-label="管理工作区群聊绑定"
-            >
-              <Link className="h-4 w-4" />
-              <span className="hidden sm:inline">渠道绑定</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowInteractionModeDialog(true)}
+            className="inline-flex h-11 w-11 items-center justify-center gap-1.5 rounded-lg text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer sm:h-9 sm:w-auto sm:px-2.5"
+            title="工作区设置"
+            aria-label="工作区设置"
+          >
+            <Settings2 className="h-4 w-4" />
+            <span className="hidden xl:inline">工作区设置</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBindingAgentId(WORKSPACE_BINDING)}
+            className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+            title="管理工作区群聊绑定"
+            aria-label="管理工作区群聊绑定"
+          >
+            <Link className="h-4 w-4" />
+            <span className="hidden sm:inline">渠道绑定</span>
+          </button>
           <button
             onClick={toggleTheme}
             className="hidden min-h-9 min-w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex cursor-pointer"
@@ -1105,7 +1076,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
         </div>
 
         {/* Message channel setup banner for home container without channel config */}
-        {isOwnHome &&
+        {isHome &&
           imStatus &&
           !Object.values(imStatus).some(Boolean) &&
           !imBannerDismissed && (
@@ -1183,14 +1154,10 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                       content,
                     )
                   }
-                  onResetSession={
-                    canModifyWorkspaceConfig
-                      ? () => {
-                          setResetAgentId(activeAgentTab);
-                          setShowResetConfirm(true);
-                        }
-                      : undefined
-                  }
+                  onResetSession={() => {
+                    setResetAgentId(activeAgentTab);
+                    setShowResetConfirm(true);
+                  }}
                 />
               </>
             ) : (
@@ -1228,14 +1195,10 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                       content,
                     )
                   }
-                  onResetSession={
-                    canModifyWorkspaceConfig
-                      ? () => {
-                          setResetAgentId(null);
-                          setShowResetConfirm(true);
-                        }
-                      : undefined
-                  }
+                  onResetSession={() => {
+                    setResetAgentId(null);
+                    setShowResetConfirm(true);
+                  }}
                   onToggleTerminal={
                     canUseTerminal ? handleTerminalToggle : undefined
                   }

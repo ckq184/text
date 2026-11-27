@@ -12,6 +12,7 @@ import {
   getTaskRunById,
   getSessionChannelOwner,
   getActiveTaskRunForTask,
+  getActiveAccount,
   restoreTaskWithRevision,
   softDeleteTaskWithRevision,
   updateTask,
@@ -23,7 +24,6 @@ import {
   getRunningTaskIds,
   notifyTaskSchedulerChanged,
 } from '../task-scheduler.js';
-import { resolveTaskOwner } from '../task-utils.js';
 import { findDuplicateActiveAgentTask } from '../task-definition-fingerprint.js';
 import {
   getScriptTaskHostExecutionError,
@@ -46,8 +46,8 @@ import { getWebDeps } from '../web-context.js';
 // 面不变（ipc-type-bidirectional-contract 的 case 扫描与 result-file-
 // prefixes 的动态调用关联均不破）。6 外围局部量 + 6 项 index.ts 本地依赖
 // （writeTaskResult/getter/ipcActorCanAccessGroupJid/ipcActorCanManageTask
-// 双 ACL 头局部谓词/isAdminHostOnlyOwner/SAFE_REQUEST_ID_RE）经 input 同名
-// 解构注入防环；db/task-scheduler/task-utils/task-definition-fingerprint/
+// 双 ACL 头局部谓词/isAdminHostOnlyPolicyActive/SAFE_REQUEST_ID_RE）经 input 同名
+// 解构注入防环；db/task-scheduler/task-definition-fingerprint/
 // script-task-policy/task-run-history/schemas/web-context 等 20 项自源模块
 // 直引（对 index.ts 零反向依赖已核）。唯一文本改写：六处 registeredGroups
 // 读改 getRegisteredGroups() 活读（index.ts 有整体重赋值，4.2 同款留痕）。
@@ -57,7 +57,6 @@ export interface IpcTaskOpsInput {
   data: any;
   sourceGroup: string;
   isHome: boolean;
-  sourceGroupEntry: RegisteredGroup | undefined;
   tasksDir: string;
   ipcAgentId: string | null;
   writeTaskResult: (
@@ -72,7 +71,7 @@ export interface IpcTaskOpsInput {
     group_folder: string;
     chat_jid: string;
   }) => boolean;
-  isAdminHostOnlyOwner: (ownerId: string | null | undefined) => boolean;
+  isAdminHostOnlyPolicyActive: () => boolean;
   SAFE_REQUEST_ID_RE: RegExp;
 }
 
@@ -137,14 +136,13 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
     data,
     sourceGroup,
     isHome,
-    sourceGroupEntry,
     tasksDir,
     ipcAgentId,
     writeTaskResult,
     getRegisteredGroups,
     ipcActorCanAccessGroupJid,
     ipcActorCanManageTask,
-    isAdminHostOnlyOwner,
+    isAdminHostOnlyPolicyActive,
     SAFE_REQUEST_ID_RE,
   } = input;
 
@@ -265,9 +263,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
 
         const targetFolder = targetGroupEntry.folder;
 
-        // Authorization: own workspace, or a group this workspace's owner also
-        // owns. Home gets no global bypass here — see
-        // ipcActorCanAccessGroupJid.
+        // The target must exist — see ipcActorCanAccessGroupJid.
         if (!ipcActorCanAccessGroupJid(targetJid)) {
           failSchedule('Not authorized to schedule tasks for another group.');
           break;
@@ -295,12 +291,10 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         // The requested mode is part of task identity: otherwise an identical
         // prompt could silently reuse a task running across a different security
         // boundary (host vs container).
-        const taskCreatedBy = resolveTaskOwner(
-          {},
-          sourceGroupEntry,
-          targetGroupEntry,
-        );
-        const forceHostOnly = isAdminHostOnlyOwner(taskCreatedBy);
+        // The scheduling account: the single CKQClaw account, recorded on
+        // the new row for attribution.
+        const taskCreatedBy = getActiveAccount()?.id;
+        const forceHostOnly = isAdminHostOnlyPolicyActive();
         if (forceHostOnly && data.execution_mode === 'container') {
           failSchedule(
             'Administrator host-only mode is enabled; container task execution is unavailable.',
@@ -603,8 +597,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         failUpdate('Task not found.');
         break;
       }
-      // 授权：本组，或本工作区属主同样拥有的组。与 pause/cancel 同款，
-      // 走 REST 面同一套 canAccessGroup，Home 不再是全局旁路。
+      // 与 pause/cancel 同款，走 REST 面同一套可达性判定。
       if (!ipcActorCanManageTask(task)) {
         failUpdate('Not authorized to update this task.');
         break;
@@ -612,12 +605,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
       const targetGroup =
         getRegisteredGroups()[task.chat_jid] ??
         getRegisteredGroup(task.chat_jid);
-      const targetOwnerId =
-        targetGroup?.created_by ??
-        Object.values(getRegisteredGroups()).find(
-          (group) => group.folder === task.group_folder && !!group.created_by,
-        )?.created_by;
-      const forceHostOnly = isAdminHostOnlyOwner(targetOwnerId);
+      const forceHostOnly = isAdminHostOnlyPolicyActive();
       const patch: Parameters<typeof updateTask>[1] = {};
       if (data.execution_type !== undefined) {
         if (data.execution_type === 'script' && !isHome) {
@@ -962,9 +950,8 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
           const allTasks = data.includeDeleted
             ? [...getAllTasks(), ...getDeletedTasks()]
             : getAllTasks();
-          // Visibility follows the same ACL as mutation: own workspace plus
-          // groups this workspace's owner also owns. A task's `prompt` is user
-          // content, so Home must not enumerate other tenants' rows.
+          // Visibility follows the same reachability rule as mutation
+          // (ipcActorCanManageTask).
           const filteredTasks = allTasks.filter((t) =>
             ipcActorCanManageTask(t),
           );

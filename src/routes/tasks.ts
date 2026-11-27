@@ -26,17 +26,12 @@ import {
   getActiveTaskRunForTask,
   getRegisteredGroup,
   getAllRegisteredGroups,
-  getUserHomeGroup,
+  getHomeGroup,
 } from '../db.js';
 import { getMergedTaskRunHistory } from '../task-run-history.js';
 import type { AuthUser, ScheduledTask } from '../types.js';
 import { TIMEZONE } from '../config.js';
-import {
-  isHostExecutionGroup,
-  canAccessGroup,
-  getWebDeps,
-  groupAccessDeniedResponse,
-} from '../web-context.js';
+import { isHostExecutionGroup, getWebDeps } from '../web-context.js';
 import {
   computeNextRunForSchedule,
   computeNextRunForTaskResume,
@@ -52,33 +47,21 @@ import { getSystemSettings } from '../runtime-config.js';
 
 const tasksRoutes = new Hono<{ Variables: Variables }>();
 
-function canViewTask(task: ScheduledTask, authUser: AuthUser): boolean {
-  const group = getRegisteredGroup(task.chat_jid);
-  if (!group) return true;
-  return canAccessGroup({ id: authUser.id }, { ...group, jid: task.chat_jid });
-}
-
-function taskPermissions(task: ScheduledTask, authUser: AuthUser) {
-  const canManage = canViewTask(task, authUser);
-  const canOperateExecution = canManage;
+function taskPermissions(task: ScheduledTask) {
   const executionBlockedReason = getScriptTaskHostExecutionError(
     task,
     getAllRegisteredGroups(),
   );
   const activeRun = getActiveTaskRunForTask(task.id);
   return {
-    can_edit: canManage && !task.deleted_at && task.status !== 'parsing',
+    can_edit: !task.deleted_at && task.status !== 'parsing',
     can_run:
-      canOperateExecution &&
-      !executionBlockedReason &&
-      !task.deleted_at &&
-      task.status !== 'parsing',
-    can_pause: canManage && !task.deleted_at,
-    can_stop: canOperateExecution && !!activeRun,
-    can_delete: canOperateExecution && !task.deleted_at,
-    can_restore:
-      canOperateExecution && !executionBlockedReason && !!task.deleted_at,
-    can_purge: canOperateExecution && !!task.deleted_at,
+      !executionBlockedReason && !task.deleted_at && task.status !== 'parsing',
+    can_pause: !task.deleted_at,
+    can_stop: !!activeRun,
+    can_delete: !task.deleted_at,
+    can_restore: !executionBlockedReason && !!task.deleted_at,
+    can_purge: !!task.deleted_at,
     execution_scope:
       task.execution_mode === 'host'
         ? ('workspace_host' as const)
@@ -111,16 +94,13 @@ tasksRoutes.get('/', authMiddleware, async (c) => {
   const taskDefinitions = includeDeleted
     ? [...getAllTasks(), ...getDeletedTasks()]
     : getAllTasks();
-  const visibleDefinitions = taskDefinitions.filter((task) =>
-    canViewTask(task, authUser),
-  );
-  const tasks = visibleDefinitions.map((task) => {
+  const tasks = taskDefinitions.map((task) => {
     const recentRuns = getMergedTaskRunHistory(task.id, 1);
     return {
       ...task,
       current_run: getActiveTaskRunForTask(task.id) ?? null,
       last_run_summary: recentRuns[0] ?? null,
-      permissions: taskPermissions(task, authUser),
+      permissions: taskPermissions(task),
     };
   });
   const visibleTaskIds = new Set(tasks.map((t) => t.id));
@@ -129,14 +109,8 @@ tasksRoutes.get('/', authMiddleware, async (c) => {
   );
 
   // Build jid → name mapping for all registered groups (including IM channels).
-  // Mirror the visibility rule used by GET /api/groups (src/routes/groups.ts:190-192):
-  // the task-target dropdown must stay consistent with workspace visibility, even
-  // though POST /api/tasks would reject them with 403 — rendering them here
-  // would be a misleading UI affordance. Authorization is still enforced on
-  // write; this filter is purely for surface consistency.
   const groupNames: Record<string, string> = {};
   for (const [jid, group] of Object.entries(allGroups)) {
-    if (!canAccessGroup({ id: authUser.id }, { ...group, jid })) continue;
     groupNames[jid] = group.name || jid;
   }
 
@@ -186,7 +160,7 @@ tasksRoutes.post('/', authMiddleware, async (c) => {
   let groupFolder = validation.data.group_folder;
   let chatJid = validation.data.chat_jid;
   if (!groupFolder || !chatJid) {
-    const homeGroup = getUserHomeGroup(authUser.id);
+    const homeGroup = getHomeGroup();
     if (!homeGroup) {
       return c.json({ error: 'User has no home group' }, 400);
     }
@@ -203,9 +177,6 @@ tasksRoutes.post('/', authMiddleware, async (c) => {
     );
   }
 
-  if (!canAccessGroup({ id: authUser.id }, group)) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
   const execType = execution_type || 'agent';
 
   // Determine execution_mode by inheriting from the source workspace.
@@ -287,13 +258,12 @@ tasksRoutes.post('/purge', authMiddleware, async (c) => {
     return zodBadRequest(c, validation.error, 'body-format');
   }
 
-  const authUser = c.get('user') as AuthUser;
   const uniqueTasks = Array.from(
     new Map(validation.data.tasks.map((task) => [task.id, task])).values(),
   );
   for (const requested of uniqueTasks) {
     const task = getTaskById(requested.id);
-    if (!task || !canViewTask(task, authUser)) {
+    if (!task) {
       return c.json({ error: 'Task not found' }, 404);
     }
     if (!task.deleted_at) {
@@ -354,11 +324,6 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
   if (!existing) return c.json({ error: 'Task not found' }, 404);
   const authUser = c.get('user') as AuthUser;
   const group = getRegisteredGroup(existing.chat_jid);
-  if (group) {
-    if (!canAccessGroup({ id: authUser.id }, group)) {
-      return groupAccessDeniedResponse(c, 'Task not found');
-    }
-  }
   const body = await c.req.json().catch(() => ({}));
   const rawExpectedRevision = (body as Record<string, unknown>)
     .expected_revision;
@@ -438,9 +403,6 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
     const targetGroup = getRegisteredGroup(validation.data.chat_jid);
     if (!targetGroup) {
       return c.json({ error: '目标群组不存在' }, 404);
-    }
-    if (!canAccessGroup({ id: authUser.id }, targetGroup)) {
-      return c.json({ error: '无权访问目标群组' }, 403);
     }
     // Keep group_folder in sync with chat_jid
     patchData.group_folder = targetGroup.folder;
@@ -585,13 +547,6 @@ tasksRoutes.delete('/:id', authMiddleware, (c) => {
   const id = c.req.param('id');
   const existing = getTaskById(id);
   if (!existing) return c.json({ error: 'Task not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  const group = getRegisteredGroup(existing.chat_jid);
-  if (group) {
-    if (!canAccessGroup({ id: authUser.id }, group)) {
-      return groupAccessDeniedResponse(c, 'Task not found');
-    }
-  }
   const activeRun = getActiveTaskRunForTask(id);
   if (!activeRun && getRunningTaskIds().includes(id)) {
     return c.json(
@@ -644,10 +599,6 @@ tasksRoutes.post('/:id/restore', authMiddleware, async (c) => {
   if (!existing || !existing.deleted_at) {
     return c.json({ error: 'Task not found' }, 404);
   }
-  const authUser = c.get('user') as AuthUser;
-  if (!canViewTask(existing, authUser)) {
-    return c.json({ error: 'Task not found' }, 404);
-  }
   const restorePolicyError = getScriptTaskHostExecutionError(
     existing,
     getAllRegisteredGroups(),
@@ -693,10 +644,6 @@ tasksRoutes.post('/:id/runs', authMiddleware, async (c) => {
   if (!existing || existing.deleted_at) {
     return c.json({ error: 'Task not found' }, 404);
   }
-  const authUser = c.get('user') as AuthUser;
-  if (!canViewTask(existing, authUser)) {
-    return c.json({ error: 'Task not found' }, 404);
-  }
   const runPolicyError = getScriptTaskHostExecutionError(
     existing,
     getAllRegisteredGroups(),
@@ -733,10 +680,6 @@ tasksRoutes.get('/:id/runs', authMiddleware, (c) => {
   const id = c.req.param('id');
   const existing = getTaskById(id);
   if (!existing) return c.json({ error: 'Task not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canViewTask(existing, authUser)) {
-    return c.json({ error: 'Task not found' }, 404);
-  }
   const limitRaw = Number.parseInt(c.req.query('limit') || '20', 10);
   const limit = Math.min(
     Number.isFinite(limitRaw) ? Math.max(1, limitRaw) : 20,
@@ -749,8 +692,7 @@ tasksRoutes.get('/runs/:runId', authMiddleware, (c) => {
   const run = getTaskRunById(c.req.param('runId'));
   if (!run) return c.json({ error: 'Task run not found' }, 404);
   const task = getTaskById(run.task_id);
-  const authUser = c.get('user') as AuthUser;
-  if (!task || !canViewTask(task, authUser)) {
+  if (!task) {
     return c.json({ error: 'Task run not found' }, 404);
   }
   return c.json({ run });
@@ -760,8 +702,7 @@ tasksRoutes.post('/runs/:runId/cancel', authMiddleware, (c) => {
   const run = getTaskRunById(c.req.param('runId'));
   if (!run) return c.json({ error: 'Task run not found' }, 404);
   const task = getTaskById(run.task_id);
-  const authUser = c.get('user') as AuthUser;
-  if (!task || !canViewTask(task, authUser)) {
+  if (!task) {
     return c.json({ error: 'Task run not found' }, 404);
   }
   const deps = getWebDeps();
@@ -875,17 +816,14 @@ tasksRoutes.post('/ai', authMiddleware, async (c) => {
 
   if (requestedChatJid) {
     // User-selected workspace: run the same validation chain as POST /api/tasks
-    // so the AI path cannot be used to bypass group-access / host-exec checks.
+    // so the AI path cannot be used to bypass the existence / host-exec checks.
     const group = getRegisteredGroup(requestedChatJid);
     if (!group) return c.json({ error: 'Group not found' }, 404);
-    if (!canAccessGroup({ id: authUser.id }, group)) {
-      return groupAccessDeniedResponse(c, 'Group not found');
-    }
     groupFolder = group.folder;
     chatJid = requestedChatJid;
     sourceIsHost = isHostExecutionGroup(group);
   } else {
-    const homeGroup = getUserHomeGroup(authUser.id);
+    const homeGroup = getHomeGroup();
     if (!homeGroup) return c.json({ error: 'Home group not found' }, 400);
     groupFolder = homeGroup.folder;
     chatJid = homeGroup.jid;

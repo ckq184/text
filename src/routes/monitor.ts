@@ -7,12 +7,7 @@ import type { Variables } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
 import type { AuthUser } from '../types.js';
 import { getWebDeps } from '../web-context.js';
-import {
-  getAllRegisteredGroups,
-  getRouterState,
-  getUserById,
-  hasContainerModeGroups,
-} from '../db.js';
+import { getRouterState, hasContainerModeGroups } from '../db.js';
 import {
   getChannelOutboxItem,
   listUncertainChannelOutbox,
@@ -248,8 +243,7 @@ monitorRoutes.get('/status', authMiddleware, async (c) => {
 
   const queueStatus = deps.queue.getStatus();
 
-  // 监控页面属于系统管理功能，可见所有群组状态（不受工作区隔离约束）
-  const filteredGroups = queueStatus.groups;
+  const groups = queueStatus.groups;
 
   const dockerRequired = hasContainerModeGroups();
   const dockerImageExists = dockerRequired
@@ -260,41 +254,16 @@ monitorRoutes.get('/status', authMiddleware, async (c) => {
   const activeContainers = queueStatus.activeContainerCount;
   const queueLength = queueStatus.waitingCount;
 
-  // Enrich groups with provider name and owner username (batch lookups)
+  // Enrich groups with provider name (batch lookups)
   const providers = getProviders();
   const providerNameMap = new Map(providers.map((p) => [p.id, p.name]));
-  const allRegistered = getAllRegisteredGroups();
 
-  // Collect unique creator IDs, then batch-resolve usernames
-  const creatorIds = new Set<string>();
-  for (const g of filteredGroups) {
-    const baseJid = g.jid.includes('#agent:')
-      ? g.jid.split('#agent:')[0]
-      : g.jid;
-    const reg = allRegistered[baseJid];
-    if (reg?.created_by) creatorIds.add(reg.created_by);
-  }
-  const userNameMap = new Map<string, string>();
-  for (const uid of creatorIds) {
-    const user = getUserById(uid);
-    if (user?.username) userNameMap.set(uid, user.username);
-  }
-
-  const enrichedGroups = filteredGroups.map((g) => {
-    const baseJid = g.jid.includes('#agent:')
-      ? g.jid.split('#agent:')[0]
-      : g.jid;
-    const reg = allRegistered[baseJid];
-    return {
-      ...g,
-      ownerUsername: reg?.created_by
-        ? (userNameMap.get(reg.created_by) ?? null)
-        : null,
-      selectedProviderName: g.selectedProviderId
-        ? (providerNameMap.get(g.selectedProviderId) ?? null)
-        : null,
-    };
-  });
+  const enrichedGroups = groups.map((g) => ({
+    ...g,
+    selectedProviderName: g.selectedProviderId
+      ? (providerNameMap.get(g.selectedProviderId) ?? null)
+      : null,
+  }));
 
   return c.json({
     activeContainers,

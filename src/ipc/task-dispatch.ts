@@ -1,6 +1,6 @@
 import { logger } from '../logger.js';
 import type { RegisteredGroup } from '../types.js';
-import { getRegisteredGroup, getUserById, getUserHomeGroup } from '../db.js';
+import { getRegisteredGroup, getHomeGroup } from '../db.js';
 import { extractDurableTaskRunIdFromNamespace } from '../isolated-task-ipc.js';
 import { resolveBroadcastFolder } from '../task-routing.js';
 import {
@@ -8,7 +8,6 @@ import {
   canIpcActorManageTask,
   type TaskAclDeps,
 } from '../task-acl.js';
-import { canAccessGroup } from '../web-context.js';
 import type { AgentBuilderActor } from '../agent-builder.js';
 import {
   processIpcMemoryOwnerOps,
@@ -38,7 +37,7 @@ import type { IpcFeishuCapabilityInput } from './feishu-capability-ops.js';
 // index.ts 模块级既有构造）经 input 整体注入，类型以各模块 Input 接口
 // Omit 外围局部量精确收窄；ipcTaskOpsDeps 仍体内构造（引用 input 注入的
 // 头局部 ACL 谓词）。index.ts 保留 processTaskIpc 同名签名壳委托，watcher
-// 注入面与调用点不变。canAccessGroup/ACL 谓词/db 等 10 项自源模块直引
+// 注入面与调用点不变。ACL 谓词/db 等自源模块直引
 // （对 index.ts 零反向依赖已核）。
 
 export type IpcTaskRequest = {
@@ -149,7 +148,7 @@ export interface IpcTaskDispatchInput {
     payload: Record<string, unknown>,
   ) => void;
   SAFE_REQUEST_ID_RE: RegExp;
-  isAdminHostOnlyOwner: (ownerId: string | null | undefined) => boolean;
+  isAdminHostOnlyPolicyActive: () => boolean;
   ipcFileDeliveryDeps: IpcFileDeliveryDeps;
   ipcSkillRegistryDeps: IpcSkillRegistryDeps;
   ipcFeishuCapabilityDeps: IpcFeishuCapabilityDeps;
@@ -169,36 +168,26 @@ export async function processTaskIpcImpl(
     getRegisteredGroups,
     writeTaskResult,
     SAFE_REQUEST_ID_RE,
-    isAdminHostOnlyOwner,
+    isAdminHostOnlyPolicyActive,
     ipcFileDeliveryDeps,
     ipcSkillRegistryDeps,
     ipcFeishuCapabilityDeps,
   } = input;
   const durableTaskRunId = extractDurableTaskRunIdFromNamespace(ipcTaskId);
-  const ownerHomeFolderCandidate = sourceGroupEntry?.created_by
-    ? getUserHomeGroup(sourceGroupEntry.created_by)?.folder
-    : null;
+  const ownerHomeFolderCandidate = getHomeGroup()?.folder ?? null;
   const broadcastFolder = resolveBroadcastFolder(
     sourceGroup,
     ownerHomeFolderCandidate,
   );
 
-  // Scheduled-task ACL for this IPC surface. The predicate itself lives in
-  // src/task-acl.ts so it is unit-testable and cannot silently regress; see
-  // that module for why Home access is deliberately absent.
+  // Scheduled-task reachability for this IPC surface. The predicate itself
+  // lives in src/task-acl.ts so it is unit-testable and cannot silently
+  // regress; see that module for why Home access is deliberately absent.
   const taskAclDeps: TaskAclDeps = {
     lookupGroup: (jid) => getRegisteredGroups()[jid] ?? getRegisteredGroup(jid),
-    resolveActor: () => {
-      const actorId = sourceGroupEntry?.created_by;
-      if (!actorId) return undefined;
-      const actor = getUserById(actorId);
-      if (!actor) return undefined;
-      return { id: actor.id, status: actor.status };
-    },
-    canAccessGroup,
   };
   const ipcActorCanAccessGroupJid = (targetJid: string): boolean =>
-    canIpcActorAccessGroup(sourceGroup, targetJid, taskAclDeps);
+    canIpcActorAccessGroup(targetJid, taskAclDeps);
   const ipcActorCanManageTask = (task: {
     group_folder: string;
     chat_jid: string;
@@ -226,7 +215,7 @@ export async function processTaskIpcImpl(
     getRegisteredGroups,
     ipcActorCanAccessGroupJid,
     ipcActorCanManageTask,
-    isAdminHostOnlyOwner,
+    isAdminHostOnlyPolicyActive,
     SAFE_REQUEST_ID_RE,
   };
 
@@ -277,7 +266,6 @@ export async function processTaskIpcImpl(
         data,
         sourceGroup,
         isHome,
-        sourceGroupEntry,
         tasksDir,
         ipcAgentId,
       });

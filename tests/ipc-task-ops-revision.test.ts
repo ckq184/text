@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   computeNextRunForTaskResume: vi.fn(),
   getRunningTaskIds: vi.fn(() => []),
   notifyTaskSchedulerChanged: vi.fn(),
-  resolveTaskOwner: vi.fn(() => 'owner-1'),
+  getActiveAccount: vi.fn(() => ({ id: 'owner-1', status: 'active' })),
   findDuplicateActiveAgentTask: vi.fn(() => undefined),
   getScriptTaskHostExecutionError: vi.fn(() => null),
   resolveTaskExecutionModeForTarget: vi.fn(() => 'host'),
@@ -56,6 +56,7 @@ vi.mock('../src/db.js', () => ({
   getAllTasks: mocks.getAllTasks,
   getDeletedTasks: mocks.getDeletedTasks,
   getTaskRunById: mocks.getTaskRunById,
+  getActiveAccount: mocks.getActiveAccount,
 }));
 
 vi.mock('../src/task-scheduler.js', () => ({
@@ -63,10 +64,6 @@ vi.mock('../src/task-scheduler.js', () => ({
   computeNextRunForTaskResume: mocks.computeNextRunForTaskResume,
   getRunningTaskIds: mocks.getRunningTaskIds,
   notifyTaskSchedulerChanged: mocks.notifyTaskSchedulerChanged,
-}));
-
-vi.mock('../src/task-utils.js', () => ({
-  resolveTaskOwner: mocks.resolveTaskOwner,
 }));
 
 vi.mock('../src/task-definition-fingerprint.js', () => ({
@@ -121,7 +118,6 @@ async function runTaskOp(
     data: { requestId: 'request-1', ...data },
     sourceGroup: 'workspace',
     isHome: true,
-    sourceGroupEntry: undefined,
     tasksDir: '/tmp/thesis-27-task-ops',
     ipcAgentId: null,
     writeTaskResult: (_tasksDir, type, requestId, payload) => {
@@ -130,7 +126,7 @@ async function runTaskOp(
     getRegisteredGroups: () => ({}),
     ipcActorCanAccessGroupJid: () => true,
     ipcActorCanManageTask: () => manage,
-    isAdminHostOnlyOwner: () => false,
+    isAdminHostOnlyPolicyActive: () => false,
     SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]{1,128}$/,
   } as never);
   return results;

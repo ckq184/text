@@ -10,7 +10,7 @@ import type { Variables } from '../web-context.js';
 import type { AuthUser } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { DATA_DIR } from '../config.js';
-import { listAgentProfilesForUser } from '../db.js';
+import { listAgentProfiles } from '../db.js';
 import {
   userCapabilityLockKey,
   withCapabilityScopeLocks,
@@ -603,7 +603,7 @@ async function withUserSkillRuntimeMutation<T>(
   mutation: () => Promise<T> | T,
 ): Promise<{ value: T; invalidatedRuntimeJids: number }> {
   return withUserSkillMutationLock(userId, async () => {
-    const impact = { kind: 'skills' as const, ownerUserId: userId, ids };
+    const impact = { kind: 'skills' as const, ids };
     await repairCapabilityRuntimeSafetyBlock(impact, reason);
     return mutateCapabilityAroundRuntimeQuiesce(impact, reason, mutation);
   });
@@ -858,11 +858,10 @@ skillsRoutes.get('/:id', authMiddleware, (c) => {
 });
 
 function referencedByCustomSkillProfiles(
-  userId: string,
   skillIds: Iterable<string>,
 ): Array<{ id: string; name: string; skillIds: string[] }> {
   const candidates = new Set(skillIds);
-  return listAgentProfilesForUser(userId)
+  return listAgentProfiles()
     .filter((profile) => profile.runtime_policy.skills.mode === 'custom')
     .map((profile) => ({
       id: profile.id,
@@ -900,10 +899,7 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
       );
     }
     if (!enabled) {
-      const referencedByProfiles = referencedByCustomSkillProfiles(
-        authUser.id,
-        [id],
-      );
+      const referencedByProfiles = referencedByCustomSkillProfiles([id]);
       if (referencedByProfiles.length > 0) {
         return c.json(
           {
@@ -936,7 +932,6 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
 
     const impact = {
       kind: 'skills' as const,
-      ownerUserId: authUser.id,
       ids: [id],
     };
     try {
@@ -973,9 +968,7 @@ function deleteSkillForUserUnlocked(
     return { success: false, error: 'Invalid skill ID' };
   }
 
-  const referencedByProfiles = referencedByCustomSkillProfiles(userId, [
-    skillId,
-  ]);
+  const referencedByProfiles = referencedByCustomSkillProfiles([skillId]);
   if (referencedByProfiles.length > 0) {
     return {
       success: false,
@@ -1042,7 +1035,6 @@ async function deleteSkillForUser(
   return withUserSkillMutationLock(userId, async () => {
     const impact = {
       kind: 'skills' as const,
-      ownerUserId: userId,
       ids: [skillId],
     };
     let repairedRuntimeJids = 0;
@@ -1074,9 +1066,7 @@ async function deleteSkillForUser(
         error: 'Skill not found or is a project-level skill',
       };
     }
-    const referencedByProfiles = referencedByCustomSkillProfiles(userId, [
-      skillId,
-    ]);
+    const referencedByProfiles = referencedByCustomSkillProfiles([skillId]);
     if (referencedByProfiles.length > 0) {
       return {
         success: false,
@@ -1121,10 +1111,7 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
           .filter((entry) => !entry.name.startsWith('.'))
           .map((entry) => entry.name)
       : [];
-    const referencedByProfiles = referencedByCustomSkillProfiles(
-      authUser.id,
-      installedIds,
-    );
+    const referencedByProfiles = referencedByCustomSkillProfiles(installedIds);
     if (referencedByProfiles.length > 0) {
       return c.json(
         {
@@ -1137,7 +1124,6 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
     try {
       const impact = {
         kind: 'skills' as const,
-        ownerUserId: authUser.id,
         ids: installedIds,
       };
       await repairCapabilityRuntimeSafetyBlock(
@@ -1395,7 +1381,6 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
   return withUserSkillMutationLock(authUser.id, async () => {
     const impact = {
       kind: 'skills' as const,
-      ownerUserId: authUser.id,
       // A package reinstall can add/remove sibling Skills across versions, so
       // conservatively invalidate every Agent that consumes managed Skills.
       ids: undefined,

@@ -37,8 +37,6 @@ import {
   wsClients,
   lastActiveCache,
   LAST_ACTIVE_DEBOUNCE_MS,
-  canAccessGroup,
-  canModifyGroup,
   getCachedSessionWithUser,
   invalidateSessionCache,
 } from './web-context.js';
@@ -237,9 +235,6 @@ app.post('/api/messages', authMiddleware, async (c) => {
   const group = getRegisteredGroup(chatJid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
   const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup(authUser, group)) {
-    return c.json({ error: 'Access denied' }, 403);
-  }
   if (agentId) {
     const agent = getAgent(agentId);
     if (!agent || agent.kind !== 'conversation' || agent.chat_jid !== chatJid) {
@@ -248,13 +243,9 @@ app.post('/api/messages', authMiddleware, async (c) => {
   }
 
   // /clear: reset session without entering message pipeline.
-  // Permission: owner-only (canModifyGroup) — aligned with `reset-session`
-  // route, since /clear has the same destructive effect (clears agent
+  // Same destructive effect as the `reset-session` route (clears agent
   // session files, stops sibling containers, drops conversation history).
   if (isClearCommand(content)) {
-    if (!canModifyGroup({ id: authUser.id }, { ...group, jid: chatJid })) {
-      return c.json({ error: 'Only the workspace owner can run /clear' }, 403);
-    }
     if (!deps) return c.json({ error: 'Server not initialized' }, 500);
     try {
       await executeSessionReset(
@@ -337,10 +328,6 @@ app.get('/api/follow-ups', authMiddleware, async (c) => {
     : chatJid;
   const group = getRegisteredGroup(baseJid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup(authUser, group)) {
-    return c.json({ error: 'Access denied' }, 403);
-  }
   return c.json({ items: listQueuedFollowUps(chatJid) });
 });
 
@@ -368,10 +355,6 @@ app.post('/api/follow-ups/:messageId/action', authMiddleware, async (c) => {
     : chatJid;
   const group = getRegisteredGroup(baseJid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  const authUser = c.get('user') as AuthUser;
-  if (!canAccessGroup(authUser, group)) {
-    return c.json({ error: 'Access denied' }, 403);
-  }
 
   let result;
   if (body.action === 'cancel') {
@@ -399,12 +382,6 @@ app.post('/api/follow-ups/:messageId/action', authMiddleware, async (c) => {
     }
     result = await deps.promoteFollowUp?.(chatJid, messageId, targetRunId);
   } else {
-    if (!canModifyGroup({ id: authUser.id }, { ...group, jid: baseJid })) {
-      return c.json(
-        { error: 'Only the workspace owner can interrupt it' },
-        403,
-      );
-    }
     if (!body.expectedRunId) {
       return c.json({ error: 'expectedRunId is required' }, 400);
     }
@@ -1279,18 +1256,6 @@ function setupWebSocket(server: any): WebSocketServer {
                   type: 'terminal_error',
                   chatJid,
                   error: '群组不存在',
-                }),
-              );
-              return;
-            }
-            // Permission: user must be able to access the group
-            const groupWithJid = { ...group, jid: chatJid };
-            if (!canAccessGroup({ id: session.user_id }, groupWithJid)) {
-              ws.send(
-                JSON.stringify({
-                  type: 'terminal_error',
-                  chatJid,
-                  error: '无权访问该群组终端',
                 }),
               );
               return;

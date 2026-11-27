@@ -5,18 +5,17 @@
  * - GET  /                        可见工作区摘要列表
  * - GET  /mounts                  可见工作区的渠道挂载聚合
  * - GET  /:jid                    单工作区详情（含运行时会话/挂载明细）
- * - GET  /:jid/runtime-sessions   运行时会话清单（需工作区访问权）
- * - GET  /:jid/channel-mounts     渠道挂载清单（需工作区访问权）
+ * - GET  /:jid/runtime-sessions   运行时会话清单（工作区需存在）
+ * - GET  /:jid/channel-mounts     渠道挂载清单（工作区需存在）
  * - GET/PATCH /:jid/owner-profile 主 CKQClaw 的 Owner Profile 读写
- *   （仅 home 工作区创建者；revision 乐观锁 → 409）
+ *   （仅 Home 工作区；revision 乐观锁 → 409）
  *
- * 权限模型：resolveWorkspaceAccess 统一收敛——canAccessGroup；不可见一律
- * 404 不暴露存在性。细分治理字段随工作区详情返回。
+ * 权限模型：所有路由只要求登录会话；工作区不存在一律 404。细分治理字段随
+ * 工作区详情返回。
  */
 import { Hono, type Context } from 'hono';
 import { zodBadRequest } from '../validation-response.js';
 import type { Variables } from '../web-context.js';
-import { canAccessGroup, canModifyGroup } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
 import type { AuthUser, RegisteredGroup } from '../types.js';
 import {
@@ -47,15 +46,11 @@ type ResolvedWorkspaceAccess = {
 };
 
 function resolveWorkspaceAccess(
-  user: AuthUser,
   workspace: WorkspaceRecord,
 ): ResolvedWorkspaceAccess | null {
   const group = getRegisteredGroup(workspace.jid);
   if (!group || !workspace.jid.startsWith('web:')) return null;
-
-  const groupWithJid = { ...group, jid: workspace.jid };
-  if (!canAccessGroup(user, groupWithJid)) return null;
-  return { workspace, group: groupWithJid };
+  return { workspace, group: { ...group, jid: workspace.jid } };
 }
 
 function getAgentProfileSnapshot(workspace: WorkspaceRecord) {
@@ -92,10 +87,7 @@ function serializeMount(mount: AgentChannelMountRecord) {
   };
 }
 
-function serializeWorkspaceSummary(
-  user: AuthUser,
-  access: ResolvedWorkspaceAccess,
-) {
+function serializeWorkspaceSummary(access: ResolvedWorkspaceAccess) {
   const { workspace, group } = access;
   const runtimeSessions = listWorkspaceRuntimeSessionsByWorkspace(
     workspace.jid,
@@ -114,28 +106,26 @@ function serializeWorkspaceSummary(
     agent_profile: getAgentProfileSnapshot(workspace),
     runtime_session_count: runtimeSessions.length,
     channel_mount_count: channelMounts.length,
-    can_modify: canModifyGroup(user, group),
     created_at: workspace.created_at,
     updated_at: workspace.updated_at,
   };
 }
 
-function listVisibleWorkspaces(user: AuthUser): ResolvedWorkspaceAccess[] {
+function listWorkspaces(): ResolvedWorkspaceAccess[] {
   return listWorkspaceRecords()
-    .map((workspace) => resolveWorkspaceAccess(user, workspace))
+    .map((workspace) => resolveWorkspaceAccess(workspace))
     .filter((access): access is ResolvedWorkspaceAccess => access !== null);
 }
 
 function resolveOwnerProfileAccess(
-  user: AuthUser,
   jid: string,
 ): ResolvedWorkspaceAccess | null {
   const workspace = listWorkspaceRecords().find((record) => record.jid === jid);
-  if (!workspace || !workspace.is_home || workspace.owner_user_id !== user.id) {
+  if (!workspace || !workspace.is_home) {
     return null;
   }
-  const access = resolveWorkspaceAccess(user, workspace);
-  if (!access || access.group.created_by !== user.id) return null;
+  const access = resolveWorkspaceAccess(workspace);
+  if (!access) return null;
   const profile = getAgentProfileSnapshot(workspace);
   return profile?.is_default === true ? access : null;
 }
@@ -165,24 +155,21 @@ function ownerProfileError(c: Context, error: unknown): Response {
 }
 
 workspaceRoutes.get('/', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
-  const workspaces = listVisibleWorkspaces(user).map((access) =>
-    serializeWorkspaceSummary(user, access),
+  const workspaces = listWorkspaces().map((access) =>
+    serializeWorkspaceSummary(access),
   );
   return c.json({ workspaces });
 });
 
 workspaceRoutes.get('/mounts', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
-  const channelMounts = listVisibleWorkspaces(user).flatMap((access) =>
+  const channelMounts = listWorkspaces().flatMap((access) =>
     listAgentChannelMountsByWorkspace(access.workspace.jid).map(serializeMount),
   );
   return c.json({ channel_mounts: channelMounts });
 });
 
 workspaceRoutes.get('/:jid/owner-profile', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
-  const access = resolveOwnerProfileAccess(user, c.req.param('jid'));
+  const access = resolveOwnerProfileAccess(c.req.param('jid'));
   if (!access) return c.json({ error: 'Owner Profile not found' }, 404);
   try {
     return c.json({
@@ -195,7 +182,7 @@ workspaceRoutes.get('/:jid/owner-profile', authMiddleware, (c) => {
 
 workspaceRoutes.patch('/:jid/owner-profile', authMiddleware, async (c) => {
   const user = c.get('user') as AuthUser;
-  const access = resolveOwnerProfileAccess(user, c.req.param('jid'));
+  const access = resolveOwnerProfileAccess(c.req.param('jid'));
   if (!access) return c.json({ error: 'Owner Profile not found' }, 404);
   const body = await c.req.json().catch(() => null);
   const parsed = CkqclawOwnerProfileMutationSchema.safeParse(body);
@@ -244,11 +231,10 @@ workspaceRoutes.patch('/:jid/owner-profile', authMiddleware, async (c) => {
 });
 
 workspaceRoutes.get('/:jid', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
   const jid = c.req.param('jid');
   const workspace = listWorkspaceRecords().find((record) => record.jid === jid);
   if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-  const access = resolveWorkspaceAccess(user, workspace);
+  const access = resolveWorkspaceAccess(workspace);
   if (!access) return c.json({ error: 'Workspace not found' }, 404);
 
   const runtimeSessions = listWorkspaceRuntimeSessionsByWorkspace(
@@ -270,18 +256,17 @@ workspaceRoutes.get('/:jid', authMiddleware, (c) => {
   );
 
   return c.json({
-    workspace: serializeWorkspaceSummary(user, access),
+    workspace: serializeWorkspaceSummary(access),
     runtime_sessions: runtimeSessions,
     channel_mounts: channelMounts,
   });
 });
 
 workspaceRoutes.get('/:jid/runtime-sessions', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
   const jid = c.req.param('jid');
   const workspace = listWorkspaceRecords().find((record) => record.jid === jid);
   if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-  const access = resolveWorkspaceAccess(user, workspace);
+  const access = resolveWorkspaceAccess(workspace);
   if (!access) {
     return c.json({ error: 'Workspace not found' }, 404);
   }
@@ -291,11 +276,10 @@ workspaceRoutes.get('/:jid/runtime-sessions', authMiddleware, (c) => {
 });
 
 workspaceRoutes.get('/:jid/channel-mounts', authMiddleware, (c) => {
-  const user = c.get('user') as AuthUser;
   const jid = c.req.param('jid');
   const workspace = listWorkspaceRecords().find((record) => record.jid === jid);
   if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
-  const access = resolveWorkspaceAccess(user, workspace);
+  const access = resolveWorkspaceAccess(workspace);
   if (!access) {
     return c.json({ error: 'Workspace not found' }, 404);
   }

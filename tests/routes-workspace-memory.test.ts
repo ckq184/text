@@ -135,6 +135,44 @@ describe('Workspace Memory v2 routes', () => {
     ).toBe(false);
   });
 
+  test('a workspace that does not exist is 404 on every memory route', async () => {
+    const missing = 'web:memory-missing';
+    for (const [method, url, body] of [
+      ['GET', route(missing), undefined],
+      ['POST', route(missing), { kind: 'decision', content: 'x' }],
+      ['GET', route(missing, '/search?q=x'), undefined],
+      ['GET', route(missing, '/item-1'), undefined],
+      ['GET', route(missing, '/item-1/versions'), undefined],
+      [
+        'PATCH',
+        route(missing, '/item-1'),
+        { expectedRevision: 1, content: 'x' },
+      ],
+      ['DELETE', route(missing, '/item-1'), { expectedRevision: 1 }],
+    ] as const) {
+      const response = await request(url, method, body);
+      expect(response.status, `${method} ${url}`).toBe(404);
+    }
+  });
+
+  test('created_by is not consulted: a workspace row naming another account is fully usable', async () => {
+    db.setRegisteredGroup(WORKSPACE_A, {
+      name: WORKSPACE_A,
+      folder: WORKSPACE_A.slice(4),
+      added_at: new Date().toISOString(),
+      created_by: 'retired-account',
+      is_home: false,
+    } as any);
+
+    const created = await create(WORKSPACE_A, 'Readable and writable');
+    expect(created.status).toBe(201);
+    const listed = await request(route(WORKSPACE_A));
+    expect(listed.status).toBe(200);
+    expect(listed.body.items.map((item: { id: string }) => item.id)).toContain(
+      created.body.item.id,
+    );
+  });
+
   test('owner can create, list, get, search and inspect immutable versions', async () => {
     const created = await create(
       WORKSPACE_A,
@@ -230,26 +268,6 @@ describe('Workspace Memory v2 routes', () => {
     const listed = await request(route(WORKSPACE_A));
     expect(listed.status).toBe(200);
     expect(listed.body).toMatchObject({ storeRevision: 0, items: [] });
-  });
-
-  test('non-owner and admin-as-non-owner cannot read or mutate a workspace', async () => {
-    const created = await create(WORKSPACE_A, 'private workspace memory');
-    const itemId = created.body.item.id;
-
-    asMemoryRouteTestUser('mallory');
-    expect((await request(route(WORKSPACE_A))).status).toBe(404);
-    expect((await create(WORKSPACE_A, 'intrusion')).status).toBe(404);
-
-    asMemoryRouteTestUser('root-admin');
-    expect((await request(route(WORKSPACE_A, `/${itemId}`))).status).toBe(404);
-    expect(
-      (
-        await request(route(WORKSPACE_A, `/${itemId}`), 'PATCH', {
-          expectedRevision: 1,
-          content: 'admin bypass',
-        })
-      ).status,
-    ).toBe(404);
   });
 
   test('rejects forged workspace, actor and source fields without writing', async () => {

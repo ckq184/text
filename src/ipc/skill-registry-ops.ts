@@ -10,7 +10,7 @@ import { deleteSkillForUser, installSkillForUser } from '../routes/skills.js';
 // 10849-10889 / 10893-10966 / 10970-11027，共 173 行）。外围局部量经 input
 // 显式传参、同名解构使搬运体逐字节不变；4 项 index.ts 本地依赖
 // （getRegisteredGroups getter——registeredGroups 有整体重赋值、
-// isAdminHostOnlyOwner、registerGroup、SAFE_REQUEST_ID_RE）经 input 注入
+// isAdminHostOnlyPolicyActive、registerGroup、SAFE_REQUEST_ID_RE）经 input 注入
 // 防环；installSkillForUser/deleteSkillForUser 自 routes/skills.js 直引。
 // 计划约束严格落实：install_skill/uninstall_skill 体内 `const tasksDir =
 // path.join(DATA_DIR, 'ipc', sourceGroup, 'tasks')` 自算遮蔽形参的历史
@@ -25,7 +25,7 @@ export interface IpcSkillRegistryInput {
   sourceGroup: string;
   isHome?: boolean;
   getRegisteredGroups: () => Record<string, RegisteredGroup>;
-  isAdminHostOnlyOwner: (ownerId: string | null | undefined) => boolean;
+  isAdminHostOnlyPolicyActive: () => boolean;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
   SAFE_REQUEST_ID_RE: RegExp;
 }
@@ -36,7 +36,7 @@ export function processIpcRegisterGroup(input: IpcSkillRegistryInput): void {
     sourceGroup,
     isHome,
     getRegisteredGroups,
-    isAdminHostOnlyOwner,
+    isAdminHostOnlyPolicyActive,
     registerGroup,
   } = input;
   // Only the Home workspace can register new groups
@@ -49,7 +49,7 @@ export function processIpcRegisterGroup(input: IpcSkillRegistryInput): void {
     const sourceEntry = Object.values(getRegisteredGroups()).find(
       (g) => g.folder === sourceGroup,
     );
-    const execMode = isAdminHostOnlyOwner(sourceEntry?.created_by)
+    const execMode = isAdminHostOnlyPolicyActive()
       ? 'host'
       : data.executionMode === 'host' || data.executionMode === 'container'
         ? data.executionMode

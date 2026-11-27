@@ -3,9 +3,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { Variables } from '../web-context.js';
-import { getWebDeps, groupAccessDeniedResponse } from '../web-context.js';
+import { getWebDeps } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { canAccessGroup, canModifyGroup } from '../web-context.js';
 import {
   clearSessionChannelOwner,
   getRegisteredGroup,
@@ -100,22 +99,17 @@ async function restoreBindingDefault(
     }
 > {
   const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
-  // Re-read + re-authorize after the await — fetchLiveChatInfo
-  // yields the event loop on a live network call, during which ownership
-  // may have changed. restoreDefaultChannelMount commits whatever `group`
-  // it's given, so a stale pre-await snapshot could silently clobber a
-  // concurrent write or cross the caller's original authorization boundary.
+  // Re-read after the await — fetchLiveChatInfo yields the event loop on a
+  // live network call, during which the row may have changed.
+  // restoreDefaultChannelMount commits whatever `group` it's given, so a
+  // stale pre-await snapshot could silently clobber a concurrent write.
   const freshImGroup = getRegisteredGroup(imJid);
   if (!freshImGroup) {
     return { status: 'unavailable', reason: 'im_group_not_found' };
   }
-  if (!canModifyGroup(user, { ...freshImGroup, jid: imJid })) {
-    return { status: 'unavailable', reason: 'account_mismatch' };
-  }
   const restored = restoreDefaultChannelMount(
     imJid,
     freshImGroup,
-    user.id,
     chatInfo ?? {},
   );
   if (restored.status !== 'resolved') return restored;
@@ -138,23 +132,18 @@ async function restoreBindingDefault(
 
 function restoreDefaultError(restored: { reason: string }): string {
   if (restored.reason === 'account_mismatch') {
-    return 'Channel account does not match this chat or owner';
+    return 'Channel account does not match this chat';
   }
-  return 'Channel account has no default or owner home workspace';
+  return 'Channel account has no default workspace or Home workspace';
 }
 
 // GET /api/groups/:jid/agents — list all agents for a group
 router.get('/:jid/agents', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
 
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return c.json({ error: 'Forbidden' }, 403);
   }
 
   const agents = listAgentsByJid(jid);
@@ -204,14 +193,10 @@ router.get('/:jid/agents', authMiddleware, async (c) => {
 // GET /api/groups/:jid/sessions — formal workspace session list
 router.get('/:jid/sessions', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
 
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return c.json({ error: 'Forbidden' }, 403);
   }
 
   const agents = listAgentsByJid(jid).filter((a) => a.kind === 'conversation');
@@ -281,15 +266,6 @@ router.post('/:jid/sessions', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  if (!canModifyGroup(user, { ...group, jid })) {
-    return c.json(
-      { error: 'Only the workspace owner can manage sessions' },
-      403,
-    );
   }
   const body = await c.req.json().catch(() => ({}));
   let name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -367,15 +343,6 @@ router.patch('/:jid/sessions/:sessionId', authMiddleware, async (c) => {
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
   }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  if (!canModifyGroup(user, { ...group, jid })) {
-    return c.json(
-      { error: 'Only the workspace owner can manage sessions' },
-      403,
-    );
-  }
 
   const session = getAgent(sessionId);
   if (!session || session.chat_jid !== jid || session.kind !== 'conversation') {
@@ -424,15 +391,6 @@ router.delete('/:jid/sessions/:sessionId', authMiddleware, async (c) => {
   const group = getRegisteredGroup(jid);
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  if (!canModifyGroup(user, { ...group, jid })) {
-    return c.json(
-      { error: 'Only the workspace owner can manage sessions' },
-      403,
-    );
   }
 
   const session = getAgent(sessionId);
@@ -531,9 +489,6 @@ router.post('/:jid/im-groups/sync', authMiddleware, async (c) => {
   const user = c.get('user');
   const group = getRegisteredGroup(jid);
   if (!group) return c.json({ error: 'Group not found' }, 404);
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
 
   const syncUserImGroups = getWebDeps()?.syncUserImGroups;
   if (!syncUserImGroups) {
@@ -563,16 +518,10 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
   }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
 
-  // Find all IM groups this user can access (across all folders).
+  // Find all IM groups (across all folders).
   const allGroups = getAllRegisteredGroups();
-  const imJids = Object.keys(allGroups).filter((j) => {
-    if (j.startsWith('web:')) return false;
-    return canAccessGroup(user, { ...allGroups[j], jid: j });
-  });
+  const imJids = Object.keys(allGroups).filter((j) => !j.startsWith('web:'));
 
   // Build candidate list
   interface ImGroupCandidate {
@@ -713,7 +662,7 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
           // not forget that this is a topic container. Re-reading here also
           // preserves any binding/owner update that landed during the await.
           const fresh = getRegisteredGroup(g.jid);
-          if (fresh && canAccessGroup(user, { ...fresh, jid: g.jid })) {
+          if (fresh) {
             const next: RegisteredGroup = {
               ...fresh,
               name: info.name?.trim() || fresh.name,
@@ -788,15 +737,6 @@ router.put(
     if (!jid.startsWith('web:')) {
       return c.json({ error: 'Binding target must be a workspace' }, 400);
     }
-    if (!canAccessGroup(user, { ...group, jid })) {
-      return groupAccessDeniedResponse(c, 'Group not found');
-    }
-    if (!canModifyGroup(user, { ...group, jid })) {
-      return c.json(
-        { error: 'Only the workspace owner can manage IM bindings' },
-        403,
-      );
-    }
 
     const body = await c.req.json().catch(() => ({}));
     const imJid = typeof body.im_jid === 'string' ? body.im_jid.trim() : '';
@@ -808,10 +748,7 @@ router.put(
     if (!imGroup) {
       return c.json({ error: 'IM group not found' }, 404);
     }
-    if (!canModifyGroup(user, { ...imGroup, jid: imJid })) {
-      return c.json({ error: 'Forbidden' }, 403);
-    }
-    if (!hasConsistentChannelAccount(user.id, imJid, imGroup)) {
+    if (!hasConsistentChannelAccount(imJid, imGroup)) {
       return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
     }
 
@@ -843,16 +780,11 @@ router.put(
       if (!freshImGroup) {
         return c.json({ error: 'IM group not found' }, 404);
       }
-      // The pre-await canModifyGroup/hasConsistentChannelAccount checks
-      // above only proved authorization against the stale imGroup. During
-      // the await, ownership could have changed (credential transfer,
-      // delete+recreate, owner-learning) — re-run both checks against the
-      // fresh row before committing, or a mutation could cross the
-      // original authorization boundary.
-      if (!canModifyGroup(user, { ...freshImGroup, jid: imJid })) {
-        return c.json({ error: 'Forbidden' }, 403);
-      }
-      if (!hasConsistentChannelAccount(user.id, imJid, freshImGroup)) {
+      // The pre-await hasConsistentChannelAccount check above only proved
+      // the account against the stale imGroup. During the await the row's
+      // account could have changed (credential transfer, delete+recreate) —
+      // re-run it against the fresh row before committing.
+      if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
         return c.json(
           { error: 'Invalid or inaccessible channel account' },
           400,
@@ -867,9 +799,6 @@ router.put(
         !freshTargetGroup
       ) {
         return c.json({ error: 'Session not found' }, 404);
-      }
-      if (!canModifyGroup(user, { ...freshTargetGroup, jid })) {
-        return c.json({ error: 'Forbidden' }, 403);
       }
       if (isNativeContextContainer(imJid, freshImGroup, chatInfo ?? {})) {
         return c.json(
@@ -913,20 +842,12 @@ router.put(
     if (!freshImGroup) {
       return c.json({ error: 'IM group not found' }, 404);
     }
-    // Re-run authorization against the fresh row — see the analogous
-    // comment in the session-bind branch above.
-    if (!canModifyGroup(user, { ...freshImGroup, jid: imJid })) {
-      return c.json({ error: 'Forbidden' }, 403);
-    }
-    if (!hasConsistentChannelAccount(user.id, imJid, freshImGroup)) {
+    if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
       return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
     }
     const freshTargetGroup = getRegisteredGroup(jid);
     if (!freshTargetGroup) {
       return c.json({ error: 'Group not found' }, 404);
-    }
-    if (!canModifyGroup(user, { ...freshTargetGroup, jid })) {
-      return c.json({ error: 'Forbidden' }, 403);
     }
     const bindingPolicyError = conversationBindingPolicyError(
       getConversationKind(imJid, freshImGroup, chatInfo),
@@ -1048,22 +969,10 @@ router.delete(
     if (!group) {
       return c.json({ error: 'Group not found' }, 404);
     }
-    if (!canAccessGroup(user, { ...group, jid })) {
-      return groupAccessDeniedResponse(c, 'Group not found');
-    }
-    if (!canModifyGroup(user, { ...group, jid })) {
-      return c.json(
-        { error: 'Only the workspace owner can manage IM bindings' },
-        403,
-      );
-    }
 
     const imGroup = getRegisteredGroup(imJid);
     if (!imGroup) {
       return c.json({ error: 'IM group not found' }, 404);
-    }
-    if (!canModifyGroup(user, { ...imGroup, jid: imJid })) {
-      return c.json({ error: 'Forbidden' }, 403);
     }
 
     if (sessionId !== 'main') {
@@ -1130,17 +1039,6 @@ router.put('/:jid/im-binding', authMiddleware, async (c) => {
   if (!jid.startsWith('web:')) {
     return c.json({ error: 'Binding target must be a workspace' }, 400);
   }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  // Binding an IM group to the main conversation mutates the owner's workspace
-  // routing → owner-only (the imGroup-side check below stays Access).
-  if (!canModifyGroup(user, { ...group, jid })) {
-    return c.json(
-      { error: 'Only the workspace owner can manage IM bindings' },
-      403,
-    );
-  }
   const body = await c.req.json().catch(() => ({}));
   const imJid = typeof body.im_jid === 'string' ? body.im_jid.trim() : '';
   if (!imJid) {
@@ -1151,10 +1049,7 @@ router.put('/:jid/im-binding', authMiddleware, async (c) => {
   if (!imGroup) {
     return c.json({ error: 'IM group not found' }, 404);
   }
-  if (!canModifyGroup(user, { ...imGroup, jid: imJid })) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
-  if (!hasConsistentChannelAccount(user.id, imJid, imGroup)) {
+  if (!hasConsistentChannelAccount(imJid, imGroup)) {
     return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
   }
   const { chatInfo } = await fetchLiveChatInfo(user.id, imJid);
@@ -1165,20 +1060,12 @@ router.put('/:jid/im-binding', authMiddleware, async (c) => {
   if (!freshImGroup) {
     return c.json({ error: 'IM group not found' }, 404);
   }
-  // Re-run authorization against the fresh row — the pre-await checks above
-  // only proved it against the stale imGroup.
-  if (!canModifyGroup(user, { ...freshImGroup, jid: imJid })) {
-    return c.json({ error: 'Forbidden' }, 403);
-  }
-  if (!hasConsistentChannelAccount(user.id, imJid, freshImGroup)) {
+  if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
     return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
   }
   const freshTargetGroup = getRegisteredGroup(jid);
   if (!freshTargetGroup) {
     return c.json({ error: 'Group not found' }, 404);
-  }
-  if (!canModifyGroup(user, { ...freshTargetGroup, jid })) {
-    return c.json({ error: 'Forbidden' }, 403);
   }
   const bindingPolicyError = conversationBindingPolicyError(
     getConversationKind(imJid, freshImGroup, chatInfo),
@@ -1314,23 +1201,10 @@ router.delete('/:jid/im-binding/:imJid', authMiddleware, async (c) => {
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
   }
-  if (!canAccessGroup(user, { ...group, jid })) {
-    return groupAccessDeniedResponse(c, 'Group not found');
-  }
-  // Unbinding mutates the owner's workspace routing → owner-only.
-  if (!canModifyGroup(user, { ...group, jid })) {
-    return c.json(
-      { error: 'Only the workspace owner can manage IM bindings' },
-      403,
-    );
-  }
 
   const imGroup = getRegisteredGroup(imJid);
   if (!imGroup) {
     return c.json({ error: 'IM group not found' }, 404);
-  }
-  if (!canModifyGroup(user, { ...imGroup, jid: imJid })) {
-    return c.json({ error: 'Forbidden' }, 403);
   }
   const targetMainJid = jid; // Use actual registered JID (not folder-based)
   const legacyMainJid = `web:${group.folder}`;

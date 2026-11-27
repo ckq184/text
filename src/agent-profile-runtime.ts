@@ -177,14 +177,12 @@ export async function withAgentProfileLocks<T>(
 }
 
 export function listWorkspaceGroupsForAgentProfile(
-  ownerUserId: string,
   profileId: string,
 ): AgentProfileWorkspace[] {
-  const defaultProfile = getOrCreateDefaultAgentProfile(ownerUserId);
+  const defaultProfile = getOrCreateDefaultAgentProfile();
   return Object.entries(getAllRegisteredGroups())
     .filter(([jid, group]) => {
       if (!jid.startsWith('web:')) return false;
-      if (group.created_by !== ownerUserId) return false;
       const mappedProfileId =
         getWorkspaceAgentProfileId(group.folder) ?? defaultProfile.id;
       return mappedProfileId === profileId;

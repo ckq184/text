@@ -22,11 +22,11 @@ export function useAgentWorkspaceSections(groups: Record<string, GroupInfo>) {
   }, [groups]);
 
   const agentSections = useMemo(() => {
-    const home = allGroups.find((entry) => entry.is_my_home);
+    const home = allGroups.find((entry) => entry.is_home);
     const defaultAgentId = home?.agent_profile_id || '__default__';
     const prioritized = [...allGroups].sort((a, b) => {
-      if (a.is_my_home) return -1;
-      if (b.is_my_home) return 1;
+      if (a.is_home) return -1;
+      if (b.is_home) return 1;
       return Number(!!b.pinned_at) - Number(!!a.pinned_at);
     });
     return groupWorkspacesByAgent(prioritized, defaultAgentId);

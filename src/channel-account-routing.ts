@@ -6,23 +6,23 @@ interface ChannelAccountFallbackWorkspace {
 }
 
 /** Account routing is workspace-owned. A deprecated Agent default must never
- * pick that Agent's arbitrary first workspace. */
+ * pick that Agent's arbitrary first workspace. The account's default
+ * workspace is used while it exists; otherwise the chat falls back to the
+ * Home workspace. */
 export function resolveChannelAccountFallbackWorkspace(
   account: ChannelAccount,
   lookup: {
     getGroup: (jid: string) => RegisteredGroup | undefined;
-    getHome: (
-      ownerUserId: string,
-    ) => (RegisteredGroup & { jid: string }) | undefined;
+    getHome: () => (RegisteredGroup & { jid: string }) | undefined;
   },
 ): ChannelAccountFallbackWorkspace | null {
   if (account.default_workspace_jid) {
     const group = lookup.getGroup(account.default_workspace_jid);
-    if (group?.created_by === account.owner_user_id) {
+    if (group) {
       return { jid: account.default_workspace_jid, folder: group.folder };
     }
   }
-  const home = lookup.getHome(account.owner_user_id);
+  const home = lookup.getHome();
   return home ? { jid: home.jid, folder: home.folder } : null;
 }
 

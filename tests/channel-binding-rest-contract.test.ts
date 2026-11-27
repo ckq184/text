@@ -22,19 +22,19 @@ describe('channel binding REST contract', () => {
     }
   });
 
-  test('restore-default fails atomically when neither account default nor home exists', () => {
+  test('restore-default fails atomically when neither account default nor Home exists', () => {
     const service = read('src/channel-mount-service.ts');
     const agents = read('src/routes/agents.ts');
     const config = read('src/routes/config.ts');
 
     expect(service).toMatch(
-      /if \(!workspaceJid\)[\s\S]*getHome\(effectiveOwner\)[\s\S]*missing_default_workspace/,
+      /if \(!workspaceJid\)[\s\S]*getHome\(\)[\s\S]*missing_default_workspace/,
     );
     expect(agents).toContain(
-      'Channel account has no default or owner home workspace',
+      'Channel account has no default workspace or Home workspace',
     );
     expect(config).toContain(
-      'Channel account has no default or owner home workspace',
+      'Channel account has no default workspace or Home workspace',
     );
     expect(service).toMatch(
       /if \(resolved\.status === 'resolved'\) \{[\s\S]*commitChannelMountUpdate/,

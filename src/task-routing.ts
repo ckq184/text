@@ -89,8 +89,6 @@ export interface ResolveTaskRoutingDeps {
  * without booting the main service.
  *
  * Contract (locked by tests/task-routing-decision.test.ts):
- * - `hasCreatedBy` must be true for any non-none result (owner attribution is
- *   required to look up notify channels).
  * - A message is a task message iff `data.isScheduledTask || data.taskId`.
  * - `effectiveTaskId` prefers per-message `data.taskId` over the legacy
  *   `ipcTaskId` (the directory-derived id used by isolated-run tasks).
@@ -101,11 +99,10 @@ export interface ResolveTaskRoutingDeps {
 export function resolveTaskRoutingDecision(
   data: IpcMessageInputs,
   ipcTaskId: string | null | undefined,
-  hasCreatedBy: boolean,
   deps: ResolveTaskRoutingDeps,
 ): TaskRoutingDecision {
   const isTaskMessage = !!(data.isScheduledTask || data.taskId);
-  if (!isTaskMessage || !hasCreatedBy) {
+  if (!isTaskMessage) {
     return { mode: 'none' };
   }
 
@@ -140,7 +137,8 @@ export function resolveTaskRoutingDecision(
 
 export interface BroadcastToOwnerIMChannelsDeps {
   getConnectedChannelTypes: (userId: string) => string[];
-  getGroupsByOwner: (userId: string) => Array<{
+  /** Every registered chat, across workspaces. */
+  getGroups: () => Array<{
     jid: string;
     folder: string;
     /**
@@ -221,8 +219,8 @@ export function resolveBroadcastFolder(
 }
 
 /**
- * Broadcast a message to all connected IM channels of a user that haven't
- * already received it. Used by scheduled tasks to fan out to all IM channels.
+ * Broadcast a message to every connected IM channel that hasn't already
+ * received it. Used by scheduled tasks to fan out to all IM channels.
  * `sourceFolder` filters to groups whose folder matches the emitting workspace,
  * so IM bindings on unrelated workspaces are ignored.
  */
@@ -240,11 +238,11 @@ export function broadcastToOwnerIMChannels(
     if (ct) sentChannelTypes.add(ct);
   }
   const connectedTypes = deps.getConnectedChannelTypes(userId);
-  const ownerGroups = deps.getGroupsByOwner(userId);
+  const groups = deps.getGroups();
   for (const channelType of connectedTypes) {
     if (sentChannelTypes.has(channelType)) continue;
     if (notifyChannels && !notifyChannels.includes(channelType)) continue;
-    const target = ownerGroups.find((g) => {
+    const target = groups.find((g) => {
       if (deps.getChannelType(g.jid) !== channelType) return false;
       // Match on the group's *effective* routing folder so both "shared
       // folder" and "target_main_jid" bindings reach this broadcaster.

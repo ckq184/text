@@ -35,7 +35,7 @@ describe('resolveTaskRoutingDecision — dual-gate (isScheduledTask || taskId)',
     // Legacy isolated-run flag path (pre-B/C/D/E, still supported).
     const data: IpcMessageInputs = { isScheduledTask: true };
     const deps = makeDeps({}, new Set());
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
   });
 
@@ -47,7 +47,7 @@ describe('resolveTaskRoutingDecision — dual-gate (isScheduledTask || taskId)',
       { 't-abc': { notify_channels: null, chat_jid: null } },
       new Set(),
     );
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
     if (decision.mode === 'broadcast') {
       expect(decision.effectiveTaskId).toBe('t-abc');
@@ -57,20 +57,7 @@ describe('resolveTaskRoutingDecision — dual-gate (isScheduledTask || taskId)',
   test('neither flag set → mode none (falls through to regular routing)', () => {
     const data: IpcMessageInputs = {};
     const deps = makeDeps({}, new Set());
-    expect(
-      resolveTaskRoutingDecision(data, null, true, deps).mode,
-    ).toBe('none');
-  });
-
-  test('taskId set but hasCreatedBy false → mode none', () => {
-    // Owner attribution is required; without it the broadcast lookup can't
-    // resolve notify channels, so we must not enter the task branch even
-    // though the gate flag is present.
-    const data: IpcMessageInputs = { taskId: 't-abc' };
-    const deps = makeDeps({}, new Set());
-    expect(
-      resolveTaskRoutingDecision(data, null, false, deps).mode,
-    ).toBe('none');
+    expect(resolveTaskRoutingDecision(data, null, deps).mode).toBe('none');
   });
 });
 
@@ -80,7 +67,10 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
     // directory-derived ipcTaskId (legacy isolated-run namespace). Reverting
     // the precedence would cause group-mode outputs to look up the wrong
     // task record.
-    const data: IpcMessageInputs = { taskId: 'msg-task', isScheduledTask: true };
+    const data: IpcMessageInputs = {
+      taskId: 'msg-task',
+      isScheduledTask: true,
+    };
     const deps = makeDeps(
       {
         'msg-task': { notify_channels: ['feishu'], chat_jid: null },
@@ -88,7 +78,7 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
       },
       new Set(),
     );
-    const decision = resolveTaskRoutingDecision(data, 'ipc-task', true, deps);
+    const decision = resolveTaskRoutingDecision(data, 'ipc-task', deps);
     expect(decision.mode).toBe('broadcast');
     if (decision.mode === 'broadcast') {
       expect(decision.effectiveTaskId).toBe('msg-task');
@@ -104,7 +94,7 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
       { 'ipc-task': { notify_channels: ['telegram'], chat_jid: null } },
       new Set(),
     );
-    const decision = resolveTaskRoutingDecision(data, 'ipc-task', true, deps);
+    const decision = resolveTaskRoutingDecision(data, 'ipc-task', deps);
     expect(decision.mode).toBe('broadcast');
     if (decision.mode === 'broadcast') {
       expect(decision.effectiveTaskId).toBe('ipc-task');
@@ -117,7 +107,7 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
     // broadcast, but notifyChannels is undefined (fan out to everything).
     const data: IpcMessageInputs = { isScheduledTask: true };
     const deps = makeDeps({}, new Set());
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
     if (decision.mode === 'broadcast') {
       expect(decision.effectiveTaskId).toBeUndefined();
@@ -133,7 +123,7 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
       { t1: { notify_channels: ['feishu'], chat_jid: 'oc_group_123' } },
       new Set(['oc_group_123']),
     );
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('direct');
     if (decision.mode === 'direct') {
       expect(decision.taskChatJid).toBe('oc_group_123');
@@ -150,7 +140,7 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
       { t1: { notify_channels: null, chat_jid: 'web:main' } },
       new Set(), // no IM jids registered
     );
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
   });
 
@@ -160,7 +150,7 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
       { t1: { notify_channels: ['telegram'], chat_jid: null } },
       new Set(),
     );
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
   });
 
@@ -170,7 +160,7 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
     // than swallowing it.
     const data: IpcMessageInputs = { taskId: 'deleted-task' };
     const deps = makeDeps({ 'deleted-task': null }, new Set());
-    const decision = resolveTaskRoutingDecision(data, null, true, deps);
+    const decision = resolveTaskRoutingDecision(data, null, deps);
     expect(decision.mode).toBe('broadcast');
     if (decision.mode === 'broadcast') {
       expect(decision.effectiveTaskId).toBe('deleted-task');
@@ -206,7 +196,7 @@ describe('resolveBroadcastFolder', () => {
   });
 
   test('returns sourceFolder when ownerHome is undefined', () => {
-    // Happens when getUserHomeGroup returns undefined.
+    // Happens when getHomeGroup returns undefined.
     expect(resolveBroadcastFolder('ws-x', undefined)).toBe('ws-x');
   });
 

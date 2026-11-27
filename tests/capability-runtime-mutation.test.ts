@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({
   blocked: [] as string[][],
   unblocked: [] as string[][],
   safetyBlocked: false,
-  profiles: new Map<string, any[]>(),
+  profiles: [] as any[],
   workspaces: new Map<string, any[]>(),
   sessions: { 'u1-inherit-folder': 'old-session' } as Record<string, string>,
 }));
@@ -13,13 +13,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../src/db.js', () => ({
   deleteWorkspaceSessions: (folder: string) =>
     state.deletedFolders.push(folder),
-  getAllUsers: () => [
-    { id: 'u1', status: 'active' },
-    { id: 'u2', status: 'active' },
-    { id: 'disabled-user', status: 'disabled' },
-  ],
-  listAgentProfilesForUser: (userId: string) =>
-    state.profiles.get(userId) ?? [],
+  listAgentProfiles: () => state.profiles,
 }));
 
 vi.mock('../src/web-context.js', () => ({
@@ -35,7 +29,7 @@ vi.mock('../src/web-context.js', () => ({
 }));
 
 vi.mock('../src/agent-profile-runtime.js', () => ({
-  listWorkspaceGroupsForAgentProfile: (_ownerId: string, profileId: string) =>
+  listWorkspaceGroupsForAgentProfile: (profileId: string) =>
     state.workspaces.get(profileId) ?? [],
   getWorkspaceRuntimeJids: (_deps: unknown, folder: string) => [
     `web:${folder}`,
@@ -72,21 +66,19 @@ beforeEach(() => {
   state.blocked.length = 0;
   state.unblocked.length = 0;
   state.safetyBlocked = false;
-  state.profiles.clear();
+  state.profiles.length = 0;
   state.workspaces.clear();
   state.sessions = { 'u1-inherit-folder': 'old-session' };
 });
 
 describe('capability runtime mutation invalidation', () => {
   test('system MCP mutation targets every inherit or source-qualified custom Agent', async () => {
-    state.profiles.set('u1', [
+    state.profiles.push(
       profile('u1-inherit', { mode: 'inherit', ids: [] }),
       profile('u1-disabled', { mode: 'disabled', ids: [] }),
-    ]);
-    state.profiles.set('u2', [
       profile('u2-custom', { mode: 'custom', ids: ['system:platform'] }),
       profile('u2-other', { mode: 'custom', ids: ['system:other'] }),
-    ]);
+    );
     state.workspaces.set('u1-inherit', workspace('u1-inherit-folder'));
     state.workspaces.set('u1-disabled', workspace('u1-disabled-folder'));
     state.workspaces.set('u2-custom', workspace('u2-custom-folder'));
@@ -96,7 +88,6 @@ describe('capability runtime mutation invalidation', () => {
     const result = await runtime.mutateCapabilityAroundRuntimeQuiesce(
       {
         kind: 'mcp',
-        ownerUserId: 'admin',
         scope: 'system',
         ids: ['platform'],
       },
@@ -119,16 +110,13 @@ describe('capability runtime mutation invalidation', () => {
   });
 
   test('repairs a prior safety block before a retry can resume work', async () => {
-    state.profiles.set('u1', [
-      profile('u1-inherit', { mode: 'inherit', ids: [] }),
-    ]);
+    state.profiles.push(profile('u1-inherit', { mode: 'inherit', ids: [] }));
     state.workspaces.set('u1-inherit', workspace('u1-inherit-folder'));
     state.safetyBlocked = true;
 
     const repaired = await runtime.repairCapabilityRuntimeSafetyBlock(
       {
         kind: 'mcp',
-        ownerUserId: 'u1',
         scope: 'user',
         ids: ['private'],
       },

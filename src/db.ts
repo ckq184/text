@@ -5404,9 +5404,8 @@ function insertAgentProfilePromptVersionSnapshot(input: {
 
 export function listAgentProfilePromptVersions(
   profileId: string,
-  ownerUserId: string,
 ): AgentProfilePromptVersion[] {
-  const profile = getAgentProfileForUser(profileId, ownerUserId);
+  const profile = getActiveAgentProfile(profileId);
   if (!profile) return [];
   const rows = db
     .prepare(
@@ -5419,10 +5418,9 @@ export function listAgentProfilePromptVersions(
 
 export function getAgentProfilePromptVersion(
   profileId: string,
-  ownerUserId: string,
   version: number,
 ): AgentProfilePromptVersion | undefined {
-  const profile = getAgentProfileForUser(profileId, ownerUserId);
+  const profile = getActiveAgentProfile(profileId);
   if (!profile) return undefined;
   const row = db
     .prepare(
@@ -5484,15 +5482,16 @@ export function getAgentProfile(profileId: string): AgentProfile | undefined {
   return row ? mapAgentProfileRow(row) : undefined;
 }
 
-export function getAgentProfileForUser(
+/**
+ * Active AgentProfile by id. The `owner_user_id` column is still written but
+ * no longer read: a single-account install has one owner for every row.
+ */
+export function getActiveAgentProfile(
   profileId: string,
-  userId: string,
 ): AgentProfile | undefined {
   const row = db
-    .prepare(
-      "SELECT * FROM agent_profiles WHERE id = ? AND owner_user_id = ? AND status = 'active'",
-    )
-    .get(profileId, userId) as Record<string, unknown> | undefined;
+    .prepare("SELECT * FROM agent_profiles WHERE id = ? AND status = 'active'")
+    .get(profileId) as Record<string, unknown> | undefined;
   return row ? mapAgentProfileRow(row) : undefined;
 }
 
@@ -5549,28 +5548,23 @@ function mapAgentBuilderDraftRow(
   };
 }
 
-export function getAgentBuilderDraftForUser(
+export function getAgentBuilderDraft(
   draftId: string,
-  ownerUserId: string,
 ): AgentBuilderDraft | undefined {
   const row = db
-    .prepare(
-      'SELECT * FROM agent_builder_drafts WHERE id = ? AND owner_user_id = ?',
-    )
-    .get(draftId, ownerUserId) as Record<string, unknown> | undefined;
+    .prepare('SELECT * FROM agent_builder_drafts WHERE id = ?')
+    .get(draftId) as Record<string, unknown> | undefined;
   return row ? mapAgentBuilderDraftRow(row) : undefined;
 }
 
-export function listReadyAgentBuilderDraftsForUser(
-  ownerUserId: string,
-): AgentBuilderDraft[] {
+export function listReadyAgentBuilderDrafts(): AgentBuilderDraft[] {
   const rows = db
     .prepare(
       `SELECT * FROM agent_builder_drafts
-       WHERE owner_user_id = ? AND state = 'ready'
+       WHERE state = 'ready'
        ORDER BY updated_at DESC LIMIT 20`,
     )
-    .all(ownerUserId) as Array<Record<string, unknown>>;
+    .all() as Array<Record<string, unknown>>;
   return rows.map(mapAgentBuilderDraftRow);
 }
 
@@ -5589,7 +5583,7 @@ export function saveAgentBuilderDraft(input: {
 }): AgentBuilderDraft | undefined {
   const now = new Date().toISOString();
   if (input.id) {
-    const current = getAgentBuilderDraftForUser(input.id, input.ownerUserId);
+    const current = getAgentBuilderDraft(input.id);
     if (
       !current ||
       current.state !== 'ready' ||
@@ -5606,7 +5600,7 @@ export function saveAgentBuilderDraft(input: {
              base_agent_version = ?, revision = ?, definition_json = ?,
              assumptions_json = ?, prepared_turn_id = ?,
              confirmation_phrase = ?, updated_at = ?
-         WHERE id = ? AND owner_user_id = ? AND revision = ? AND state = 'ready'`,
+         WHERE id = ? AND revision = ? AND state = 'ready'`,
       )
       .run(
         input.sourceGroup,
@@ -5620,11 +5614,10 @@ export function saveAgentBuilderDraft(input: {
         input.confirmationPhrase,
         now,
         input.id,
-        input.ownerUserId,
         current.revision,
       );
     if (result.changes === 0) return undefined;
-    return getAgentBuilderDraftForUser(input.id, input.ownerUserId);
+    return getAgentBuilderDraft(input.id);
   }
 
   const id = crypto.randomUUID();
@@ -5649,12 +5642,11 @@ export function saveAgentBuilderDraft(input: {
     now,
     now,
   );
-  return getAgentBuilderDraftForUser(id, input.ownerUserId);
+  return getAgentBuilderDraft(id);
 }
 
 export function discardAgentBuilderDraft(
   draftId: string,
-  ownerUserId: string,
   expectedRevision: number,
 ): AgentBuilderDraft | undefined {
   const now = new Date().toISOString();
@@ -5662,22 +5654,19 @@ export function discardAgentBuilderDraft(
     .prepare(
       `UPDATE agent_builder_drafts
        SET state = 'discarded', updated_at = ?
-       WHERE id = ? AND owner_user_id = ? AND revision = ? AND state = 'ready'`,
+       WHERE id = ? AND revision = ? AND state = 'ready'`,
     )
-    .run(now, draftId, ownerUserId, expectedRevision);
-  return result.changes > 0
-    ? getAgentBuilderDraftForUser(draftId, ownerUserId)
-    : undefined;
+    .run(now, draftId, expectedRevision);
+  return result.changes > 0 ? getAgentBuilderDraft(draftId) : undefined;
 }
 
 export function commitAgentBuilderDraft(
   draftId: string,
-  ownerUserId: string,
   expectedRevision: number,
   commit: (draft: AgentBuilderDraft) => AgentProfile,
 ): { draft: AgentBuilderDraft; profile: AgentProfile } | undefined {
   return db.transaction(() => {
-    const draft = getAgentBuilderDraftForUser(draftId, ownerUserId);
+    const draft = getAgentBuilderDraft(draftId);
     if (
       !draft ||
       draft.state !== 'ready' ||
@@ -5691,12 +5680,12 @@ export function commitAgentBuilderDraft(
       .prepare(
         `UPDATE agent_builder_drafts
          SET state = 'published', published_agent_profile_id = ?, updated_at = ?
-         WHERE id = ? AND owner_user_id = ? AND revision = ? AND state = 'ready'`,
+         WHERE id = ? AND revision = ? AND state = 'ready'`,
       )
-      .run(profile.id, now, draftId, ownerUserId, expectedRevision);
+      .run(profile.id, now, draftId, expectedRevision);
     if (result.changes === 0) throw new Error('Agent Builder draft changed');
     return {
-      draft: getAgentBuilderDraftForUser(draftId, ownerUserId)!,
+      draft: getAgentBuilderDraft(draftId)!,
       profile,
     };
   })();
@@ -5705,14 +5694,22 @@ export function commitAgentBuilderDraft(
 const DEFAULT_AGENT_PROFILE_NAME = 'CKQClaw';
 const LEGACY_DEFAULT_AGENT_PROFILE_NAMES = ['Default Agent'];
 
-export function getOrCreateDefaultAgentProfile(userId: string): AgentProfile {
-  const existing = db
+function readDefaultAgentProfile(): AgentProfile | undefined {
+  const row = db
     .prepare(
-      "SELECT * FROM agent_profiles WHERE owner_user_id = ? AND is_default = 1 AND status = 'active' LIMIT 1",
+      "SELECT * FROM agent_profiles WHERE is_default = 1 AND status = 'active' ORDER BY created_at ASC LIMIT 1",
     )
-    .get(userId) as Record<string, unknown> | undefined;
-  if (existing) {
-    const profile = mapAgentProfileRow(existing);
+    .get() as Record<string, unknown> | undefined;
+  return row ? mapAgentProfileRow(row) : undefined;
+}
+
+/**
+ * The built-in CKQClaw profile. Its `owner_user_id` column is filled with the
+ * unique account on first creation and never used to look the row up again.
+ */
+export function getOrCreateDefaultAgentProfile(): AgentProfile {
+  const profile = readDefaultAgentProfile();
+  if (profile) {
     const migrateName = LEGACY_DEFAULT_AGENT_PROFILE_NAMES.includes(
       profile.name,
     );
@@ -5744,6 +5741,12 @@ export function getOrCreateDefaultAgentProfile(userId: string): AgentProfile {
     return getAgentProfile(profile.id)!;
   }
 
+  const accountId = getActiveAccount()?.id;
+  if (!accountId) {
+    throw new Error(
+      'Cannot create the built-in Agent without an active account',
+    );
+  }
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const name = DEFAULT_AGENT_PROFILE_NAME;
@@ -5765,7 +5768,7 @@ export function getOrCreateDefaultAgentProfile(userId: string): AgentProfile {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'active', ?, ?)`,
     ).run(
       id,
-      userId,
+      accountId,
       name,
       prompts.identity_prompt,
       prompts.soul_prompt,
@@ -5791,15 +5794,15 @@ export function getOrCreateDefaultAgentProfile(userId: string): AgentProfile {
   return getAgentProfile(id)!;
 }
 
-export function listAgentProfilesForUser(userId: string): AgentProfile[] {
-  getOrCreateDefaultAgentProfile(userId);
+export function listAgentProfiles(): AgentProfile[] {
+  getOrCreateDefaultAgentProfile();
   const rows = db
     .prepare(
       `SELECT * FROM agent_profiles
-       WHERE owner_user_id = ? AND status = 'active'
+       WHERE status = 'active'
        ORDER BY is_default DESC, updated_at DESC, created_at ASC`,
     )
-    .all(userId) as Array<Record<string, unknown>>;
+    .all() as Array<Record<string, unknown>>;
   return rows.map(mapAgentProfileRow);
 }
 
@@ -5877,7 +5880,6 @@ export function createAgentProfile(input: {
 
 export function updateAgentProfile(
   profileId: string,
-  ownerUserId: string,
   updates: {
     name?: string;
     identityPrompt?: string;
@@ -5895,7 +5897,7 @@ export function updateAgentProfile(
     restoredFromVersion?: number | null;
   },
 ): AgentProfile | undefined {
-  const existing = getAgentProfileForUser(profileId, ownerUserId);
+  const existing = getActiveAgentProfile(profileId);
   if (!existing) return undefined;
   const nextName = updates.name ?? existing.name;
   const nextPromptMode =
@@ -5955,7 +5957,7 @@ export function updateAgentProfile(
        SET name = ?, identity_prompt = ?, soul_prompt = ?, agents_prompt = ?, tools_prompt = ?,
            prompt_mode = ?, include_claude_preset = ?, avatar_emoji = ?, avatar_color = ?, avatar_url = ?, model_config_id = ?,
            runtime_policy = ?, identity_hash = ?, version = ?, updated_at = ?
-       WHERE id = ? AND owner_user_id = ? AND status = 'active'`,
+       WHERE id = ? AND status = 'active'`,
     ).run(
       nextName,
       nextPrompts.identity_prompt,
@@ -5973,7 +5975,6 @@ export function updateAgentProfile(
       nextVersion,
       now,
       profileId,
-      ownerUserId,
     );
     // Runtime identity versions intentionally also advance for name and
     // capability-policy changes so existing SDK sessions are invalidated.
@@ -6011,18 +6012,33 @@ export function countAgentProfilesByModelConfigId(
 
 export function archiveAgentProfile(
   profileId: string,
-  ownerUserId: string,
 ): 'ok' | 'not_found' | 'is_default' | 'has_workspaces' | 'has_mounts' {
-  const existing = getAgentProfileForUser(profileId, ownerUserId);
+  const existing = getActiveAgentProfile(profileId);
   if (!existing) return 'not_found';
   if (existing.is_default) return 'is_default';
   const count = countWorkspaceAgentProfileMappings(profileId);
   if (count > 0) return 'has_workspaces';
   if (countAgentChannelMountsForProfile(profileId) > 0) return 'has_mounts';
   db.prepare(
-    "UPDATE agent_profiles SET status = 'archived', updated_at = ? WHERE id = ? AND owner_user_id = ?",
-  ).run(new Date().toISOString(), profileId, ownerUserId);
+    "UPDATE agent_profiles SET status = 'archived', updated_at = ? WHERE id = ?",
+  ).run(new Date().toISOString(), profileId);
   return 'ok';
+}
+
+/**
+ * A Home workspace is always bound to the built-in CKQClaw profile. Which row
+ * is Home is decided by `is_home` alone; `created_by` is not consulted.
+ */
+function isHomeWorkspaceFolder(groupFolder: string): boolean {
+  const home = db
+    .prepare(
+      `SELECT 1
+       FROM registered_groups
+       WHERE folder = ? AND jid LIKE 'web:%' AND is_home = 1
+       LIMIT 1`,
+    )
+    .get(groupFolder);
+  return home !== undefined;
 }
 
 export function assignWorkspaceAgentProfile(
@@ -6032,17 +6048,8 @@ export function assignWorkspaceAgentProfile(
 ): void {
   const now = new Date().toISOString();
   db.transaction(() => {
-    const home = db
-      .prepare(
-        `SELECT created_by
-         FROM registered_groups
-         WHERE folder = ? AND jid LIKE 'web:%' AND is_home = 1
-         ORDER BY added_at ASC
-         LIMIT 1`,
-      )
-      .get(groupFolder) as { created_by: string | null } | undefined;
-    if (home?.created_by) {
-      const defaultProfile = getOrCreateDefaultAgentProfile(home.created_by);
+    if (isHomeWorkspaceFolder(groupFolder)) {
+      const defaultProfile = getOrCreateDefaultAgentProfile();
       if (profileId !== defaultProfile.id) {
         throw new Error(
           'Home Workspace must remain bound to the built-in CKQClaw Agent',
@@ -6174,50 +6181,21 @@ export function countWorkspaceAgentProfileMappings(profileId: string): number {
  */
 export function peekAgentProfileForWorkspace(
   groupFolder: string,
-  ownerUserId?: string | null,
 ): AgentProfile | undefined {
-  const readDefaultProfile = (userId: string): AgentProfile | undefined => {
-    const row = db
-      .prepare(
-        "SELECT * FROM agent_profiles WHERE owner_user_id = ? AND is_default = 1 AND status = 'active' LIMIT 1",
-      )
-      .get(userId) as Record<string, unknown> | undefined;
-    return row ? mapAgentProfileRow(row) : undefined;
-  };
-  const home = db
-    .prepare(
-      `SELECT created_by
-       FROM registered_groups
-       WHERE folder = ? AND jid LIKE 'web:%' AND is_home = 1
-       ORDER BY added_at ASC
-       LIMIT 1`,
-    )
-    .get(groupFolder) as { created_by: string | null } | undefined;
-  if (home?.created_by) return readDefaultProfile(home.created_by);
+  if (isHomeWorkspaceFolder(groupFolder)) return readDefaultAgentProfile();
   const mappedId = getWorkspaceAgentProfileId(groupFolder);
   if (mappedId) {
     const mapped = getAgentProfile(mappedId);
     if (mapped?.status === 'active') return mapped;
   }
-  if (!ownerUserId) return undefined;
-  return readDefaultProfile(ownerUserId);
+  return readDefaultAgentProfile();
 }
 
 export function getAgentProfileForWorkspace(
   groupFolder: string,
-  ownerUserId?: string | null,
 ): AgentProfile | undefined {
-  const home = db
-    .prepare(
-      `SELECT created_by
-       FROM registered_groups
-       WHERE folder = ? AND jid LIKE 'web:%' AND is_home = 1
-       ORDER BY added_at ASC
-       LIMIT 1`,
-    )
-    .get(groupFolder) as { created_by: string | null } | undefined;
-  if (home?.created_by) {
-    const defaultProfile = getOrCreateDefaultAgentProfile(home.created_by);
+  if (isHomeWorkspaceFolder(groupFolder)) {
+    const defaultProfile = getOrCreateDefaultAgentProfile();
     if (getWorkspaceAgentProfileId(groupFolder) !== defaultProfile.id) {
       assignWorkspaceAgentProfile(groupFolder, defaultProfile.id);
     }
@@ -6228,8 +6206,7 @@ export function getAgentProfileForWorkspace(
     const mapped = getAgentProfile(mappedId);
     if (mapped?.status === 'active') return mapped;
   }
-  if (!ownerUserId) return undefined;
-  const fallback = getOrCreateDefaultAgentProfile(ownerUserId);
+  const fallback = getOrCreateDefaultAgentProfile();
   // Runtime fallback may materialize a previously-unmapped default ownership,
   // but Agent PATCH snapshots use the same default fallback before this write.
   // Therefore the workspace is already included in the default profile lock's
@@ -6242,27 +6219,23 @@ function backfillAgentProfileDefaultsAndWorkspaceMappings(): void {
   // initDatabase invokes this before the web server publishes routes or starts
   // runners, so no process-local profile membership lock is necessary here.
   const tx = db.transaction(() => {
-    const users = db
-      .prepare("SELECT id FROM users WHERE status != 'deleted'")
-      .all() as Array<{ id: string }>;
-    for (const user of users) {
-      getOrCreateDefaultAgentProfile(user.id);
-    }
+    // Before the first account exists there is nobody to own the built-in
+    // profile; the first authenticated call creates it instead.
+    if (!getActiveAccount()) return;
+    const profile = getOrCreateDefaultAgentProfile();
 
     const webWorkspaces = db
       .prepare(
-        `SELECT folder, created_by, MAX(is_home) AS is_home
+        `SELECT folder, MAX(is_home) AS is_home
          FROM registered_groups
-         WHERE jid LIKE 'web:%' AND created_by IS NOT NULL
-         GROUP BY folder, created_by`,
+         WHERE jid LIKE 'web:%'
+         GROUP BY folder`,
       )
       .all() as Array<{
       folder: string;
-      created_by: string;
       is_home: number;
     }>;
     for (const ws of webWorkspaces) {
-      const profile = getOrCreateDefaultAgentProfile(ws.created_by);
       if (ws.is_home) {
         assignWorkspaceAgentProfile(ws.folder, profile.id);
         continue;
@@ -7082,14 +7055,14 @@ export function createChannelAccount(input: {
     const wantsDefault = input.is_default === true;
     const existingCount = db
       .prepare(
-        'SELECT COUNT(*) AS count FROM channel_accounts WHERE owner_user_id = ? AND provider = ?',
+        'SELECT COUNT(*) AS count FROM channel_accounts WHERE provider = ?',
       )
-      .get(input.owner_user_id, input.provider) as { count: number };
+      .get(input.provider) as { count: number };
     const isDefault = wantsDefault || existingCount.count === 0;
     if (isDefault) {
       db.prepare(
-        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE owner_user_id = ? AND provider = ?',
-      ).run(now, input.owner_user_id, input.provider);
+        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE provider = ?',
+      ).run(now, input.provider);
     }
     db.prepare(
       `INSERT INTO channel_accounts (
@@ -7123,51 +7096,35 @@ export function getChannelAccount(id: string): ChannelAccount | undefined {
   return row ? parseChannelAccountRow(row) : undefined;
 }
 
-export function getChannelAccountForUser(
-  id: string,
-  ownerUserId: string,
-): ChannelAccount | undefined {
-  const row = db
-    .prepare(
-      'SELECT * FROM channel_accounts WHERE id = ? AND owner_user_id = ?',
-    )
-    .get(id, ownerUserId) as ChannelAccountRow | undefined;
-  return row ? parseChannelAccountRow(row) : undefined;
-}
-
 export function getDefaultChannelAccount(
-  ownerUserId: string,
   provider: ChannelProvider,
 ): ChannelAccount | undefined {
   const row = db
     .prepare(
-      'SELECT * FROM channel_accounts WHERE owner_user_id = ? AND provider = ? ORDER BY is_default DESC, created_at ASC LIMIT 1',
+      'SELECT * FROM channel_accounts WHERE provider = ? ORDER BY is_default DESC, created_at ASC LIMIT 1',
     )
-    .get(ownerUserId, provider) as ChannelAccountRow | undefined;
+    .get(provider) as ChannelAccountRow | undefined;
   return row ? parseChannelAccountRow(row) : undefined;
 }
 
 /** The account that owns historical unscoped JIDs, independent of UI default. */
 export function getLegacyChannelAccount(
-  ownerUserId: string,
   provider: ChannelProvider,
 ): ChannelAccount | undefined {
   const row = db
     .prepare(
-      'SELECT * FROM channel_accounts WHERE owner_user_id = ? AND provider = ? AND is_legacy_default = 1 ORDER BY created_at ASC LIMIT 1',
+      'SELECT * FROM channel_accounts WHERE provider = ? AND is_legacy_default = 1 ORDER BY created_at ASC LIMIT 1',
     )
-    .get(ownerUserId, provider) as ChannelAccountRow | undefined;
+    .get(provider) as ChannelAccountRow | undefined;
   return row ? parseChannelAccountRow(row) : undefined;
 }
 
-export function listChannelAccountsForUser(
-  ownerUserId: string,
-): ChannelAccount[] {
+export function listChannelAccounts(): ChannelAccount[] {
   const rows = db
     .prepare(
-      'SELECT * FROM channel_accounts WHERE owner_user_id = ? ORDER BY provider, is_default DESC, created_at ASC',
+      'SELECT * FROM channel_accounts ORDER BY provider, is_default DESC, created_at ASC',
     )
-    .all(ownerUserId) as ChannelAccountRow[];
+    .all() as ChannelAccountRow[];
   return rows.map(parseChannelAccountRow);
 }
 
@@ -7175,7 +7132,7 @@ export function listEnabledChannelAccounts(): ChannelAccount[] {
   return (
     db
       .prepare(
-        'SELECT * FROM channel_accounts WHERE enabled = 1 ORDER BY owner_user_id, provider, created_at',
+        'SELECT * FROM channel_accounts WHERE enabled = 1 ORDER BY provider, created_at',
       )
       .all() as ChannelAccountRow[]
   ).map(parseChannelAccountRow);
@@ -7183,7 +7140,6 @@ export function listEnabledChannelAccounts(): ChannelAccount[] {
 
 export function updateChannelAccount(
   id: string,
-  ownerUserId: string,
   patch: Partial<
     Pick<
       ChannelAccount,
@@ -7192,19 +7148,19 @@ export function updateChannelAccount(
   >,
 ): ChannelAccount | undefined {
   return db.transaction(() => {
-    const current = getChannelAccountForUser(id, ownerUserId);
+    const current = getChannelAccount(id);
     if (!current) return undefined;
     const now = new Date().toISOString();
     if (patch.is_default === true) {
       db.prepare(
-        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE owner_user_id = ? AND provider = ? AND id != ?',
-      ).run(now, ownerUserId, current.provider, id);
+        'UPDATE channel_accounts SET is_default = 0, updated_at = ? WHERE provider = ? AND id != ?',
+      ).run(now, current.provider, id);
     }
     db.prepare(
       `UPDATE channel_accounts SET
         name = ?, enabled = ?, is_default = ?,
         default_workspace_jid = ?, updated_at = ?
-       WHERE id = ? AND owner_user_id = ?`,
+       WHERE id = ?`,
     ).run(
       patch.name?.trim() ?? current.name,
       (patch.enabled ?? current.enabled) ? 1 : 0,
@@ -7214,14 +7170,13 @@ export function updateChannelAccount(
         : patch.default_workspace_jid,
       now,
       id,
-      ownerUserId,
     );
     if (current.is_default && patch.is_default === false) {
       const replacement = db
         .prepare(
-          'SELECT id FROM channel_accounts WHERE owner_user_id = ? AND provider = ? AND id != ? ORDER BY created_at ASC LIMIT 1',
+          'SELECT id FROM channel_accounts WHERE provider = ? AND id != ? ORDER BY created_at ASC LIMIT 1',
         )
-        .get(ownerUserId, current.provider, id) as { id: string } | undefined;
+        .get(current.provider, id) as { id: string } | undefined;
       if (replacement) {
         db.prepare(
           'UPDATE channel_accounts SET is_default = 1, updated_at = ? WHERE id = ?',
@@ -7232,7 +7187,7 @@ export function updateChannelAccount(
         ).run(now, id);
       }
     }
-    return getChannelAccountForUser(id, ownerUserId);
+    return getChannelAccount(id);
   })();
 }
 
@@ -7279,21 +7234,19 @@ export function countChannelAccountBindings(id: string): number {
   return row.count;
 }
 
-export function deleteChannelAccount(id: string, ownerUserId: string): boolean {
+export function deleteChannelAccount(id: string): boolean {
   return db.transaction(() => {
-    const current = getChannelAccountForUser(id, ownerUserId);
+    const current = getChannelAccount(id);
     if (!current) return false;
     const result = db
-      .prepare(
-        'DELETE FROM channel_accounts WHERE id = ? AND owner_user_id = ?',
-      )
-      .run(id, ownerUserId);
+      .prepare('DELETE FROM channel_accounts WHERE id = ?')
+      .run(id);
     if (result.changes > 0 && current.is_default) {
       const replacement = db
         .prepare(
-          'SELECT id FROM channel_accounts WHERE owner_user_id = ? AND provider = ? ORDER BY created_at ASC LIMIT 1',
+          'SELECT id FROM channel_accounts WHERE provider = ? ORDER BY created_at ASC LIMIT 1',
         )
-        .get(ownerUserId, current.provider) as { id: string } | undefined;
+        .get(current.provider) as { id: string } | undefined;
       if (replacement) {
         db.prepare(
           'UPDATE channel_accounts SET is_default = 1, updated_at = ? WHERE id = ?',
@@ -7439,37 +7392,6 @@ export function deleteRegisteredGroup(jid: string): void {
 }
 
 /**
- * Find Feishu groups that still need owner learning: either their allowlist is
- * the empty-array "owner-locked trap", or owner_im_id was never populated.
- */
-export function findEmptyAllowlistFeishuGroupsForUser(
-  userId: string,
-): string[] {
-  const rows = db
-    .prepare(
-      `SELECT jid FROM registered_groups
-       WHERE created_by = ? AND jid LIKE 'feishu:%'
-         AND COALESCE(owner_claim_source, '') <> 'transfer_reset'
-         AND (sender_allowlist = '[]' OR owner_im_id IS NULL OR owner_im_id = '')`,
-    )
-    .all(userId) as Array<{ jid: string }>;
-  return rows.map((r) => r.jid);
-}
-
-/**
- * Persist the owner learned from a trusted Feishu P2P DM and replace an empty
- * allowlist with that owner. Existing non-empty owner/allowlist values are not
- * overwritten. Returns all changed JIDs so the caller can refresh its cache.
- */
-export function backfillEmptyAllowlistsForUser(
-  userId: string,
-  ownerOpenId: string,
-): string[] {
-  const jids = findEmptyAllowlistFeishuGroupsForUser(userId);
-  return persistLearnedFeishuOwner(jids, ownerOpenId);
-}
-
-/**
  * Persist owner learning through the canonical group writer so the legacy
  * group row and both channel-mount projections change together.
  */
@@ -7503,21 +7425,26 @@ function persistLearnedFeishuOwner(
   return changed;
 }
 
-/** Account-scoped counterpart used by first-class Feishu bots. */
+/**
+ * Backfill the owner learned from a trusted Feishu P2P DM into every chat of
+ * one channel account that still needs owner learning: either the allowlist
+ * is the empty-array "owner-locked trap", or `owner_im_id` was never
+ * populated. Existing non-empty owner/allowlist values are not overwritten.
+ * Returns all changed JIDs so the caller can refresh its cache.
+ */
 export function backfillEmptyAllowlistsForChannelAccount(
-  userId: string,
   channelAccountId: string,
   ownerOpenId: string,
 ): string[] {
   const rows = db
     .prepare(
       `SELECT jid FROM registered_groups
-       WHERE created_by = ? AND channel_account_id = ?
+       WHERE channel_account_id = ?
          AND jid LIKE 'feishu:%'
          AND COALESCE(owner_claim_source, '') <> 'transfer_reset'
          AND (sender_allowlist = '[]' OR owner_im_id IS NULL OR owner_im_id = '')`,
     )
-    .all(userId, channelAccountId) as Array<{ jid: string }>;
+    .all(channelAccountId) as Array<{ jid: string }>;
   if (!rows.length) return [];
   return persistLearnedFeishuOwner(
     rows.map((row) => row.jid),
@@ -7611,9 +7538,9 @@ function forceRuntimesToHostForFolderQuery(
 }
 
 /**
- * Persist the admin host-only policy across every runtime record owned by an
- * active owner. Folder matching intentionally includes legacy IM rows
- * without created_by when they share an administrator-owned Workspace folder.
+ * Persist the admin host-only policy across every runtime record. Folder
+ * matching intentionally includes legacy IM rows without created_by when they
+ * share a Workspace folder; the ownership column is not consulted.
  *
  * The setting itself lives in system-settings.json; callers must quiesce the
  * returned folders before invoking this mutation and save the setting in the
@@ -7621,15 +7548,12 @@ function forceRuntimesToHostForFolderQuery(
  */
 export function forceActiveAdminRuntimesToHost(): AdminHostOnlyMigrationResult {
   return db
-    .transaction((): AdminHostOnlyMigrationResult => {
-      const adminFolderSql = `
-        SELECT DISTINCT rg.folder
-        FROM registered_groups rg
-        JOIN users u ON u.id = rg.created_by
-        WHERE u.status = 'active'
-      `;
-      return forceRuntimesToHostForFolderQuery(adminFolderSql);
-    })
+    .transaction(
+      (): AdminHostOnlyMigrationResult =>
+        forceRuntimesToHostForFolderQuery(
+          'SELECT DISTINCT folder FROM registered_groups',
+        ),
+    )
     .immediate();
 }
 
@@ -8001,39 +7925,49 @@ export function touchImContextBindingActivity(
 }
 
 /**
- * Find a user's home group (is_home=1 + created_by=userId).
+ * The unique Home workspace (is_home = 1). A Web JID wins over any other row
+ * carrying the flag, and the oldest row breaks ties, so the result is stable
+ * on databases that still hold more than one Home.
  */
-export function getUserHomeGroup(
-  userId: string,
-): (RegisteredGroup & { jid: string }) | undefined {
+export function getHomeGroup():
+  | (RegisteredGroup & { jid: string })
+  | undefined {
   const row = db
     .prepare(
-      'SELECT * FROM registered_groups WHERE is_home = 1 AND created_by = ?',
+      `SELECT * FROM registered_groups
+       WHERE is_home = 1
+       ORDER BY (jid LIKE 'web:%') DESC, added_at ASC
+       LIMIT 1`,
     )
-    .get(userId) as RegisteredGroupRow | undefined;
+    .get() as RegisteredGroupRow | undefined;
   if (!row) return undefined;
   return parseGroupRow(row);
 }
 
 /**
- * Ensure a user has a home group. If not, create one.
- * The first account keeps the legacy web:main home. Every other account gets an
- * owner-specific home workspace. Home workspaces use host execution.
- * Returns the JID of the home group.
+ * Ensure the Home workspace exists, creating it for `userId` when it does not.
+ * The first Home keeps the legacy `web:main` directory; a later one gets an
+ * owner-specific directory. Home workspaces use host execution.
+ * Returns the JID of the Home group.
  */
 export function ensureUserHomeGroup(userId: string, username?: string): string {
-  const existing = getUserHomeGroup(userId);
+  const existing = getHomeGroup();
   if (existing) {
+    if (!existing.created_by) {
+      // A legacy ownerless Home is claimed by the account, as web:main was
+      // before the single Home lookup.
+      const { jid: existingJid, ...row } = existing;
+      setRegisteredGroup(existingJid, { ...row, created_by: userId });
+    }
     assignWorkspaceAgentProfile(
       existing.folder,
-      getOrCreateDefaultAgentProfile(userId).id,
+      getOrCreateDefaultAgentProfile().id,
     );
     return existing.jid;
   }
 
   const now = new Date().toISOString();
-  const existingMain = getRegisteredGroup('web:main');
-  const useLegacyMain = !existingMain || !existingMain.created_by;
+  const useLegacyMain = !getRegisteredGroup('web:main');
   const jid = useLegacyMain ? 'web:main' : `web:home-${userId}`;
   const folder = useLegacyMain ? 'main' : `home-${userId}`;
 
@@ -8049,10 +7983,7 @@ export function ensureUserHomeGroup(userId: string, username?: string): string {
   };
 
   setRegisteredGroup(jid, group);
-  assignWorkspaceAgentProfile(
-    folder,
-    getOrCreateDefaultAgentProfile(userId).id,
-  );
+  assignWorkspaceAgentProfile(folder, getOrCreateDefaultAgentProfile().id);
 
   // Ensure chat row exists
   ensureChatExists(jid);
@@ -8355,10 +8286,9 @@ export function deleteGroupData(
        SET default_workspace_jid = (
              SELECT home.jid
              FROM registered_groups AS home
-             WHERE home.created_by = channel_accounts.owner_user_id
-               AND home.is_home = 1
+             WHERE home.is_home = 1
                AND home.jid != ?
-             ORDER BY home.added_at ASC
+             ORDER BY (home.jid LIKE 'web:%') DESC, home.added_at ASC
              LIMIT 1
            ),
            updated_at = ?
@@ -8430,10 +8360,14 @@ export function deleteGroupData(
 
 // --- User pinned groups ---
 
-export function getUserPinnedGroups(userId: string): Record<string, string> {
+/**
+ * All pinned workspaces. `user_pinned_groups.user_id` is still written (the
+ * table key is user + jid) but pins are no longer filtered by it.
+ */
+export function getPinnedGroups(): Record<string, string> {
   const rows = db
-    .prepare('SELECT jid, pinned_at FROM user_pinned_groups WHERE user_id = ?')
-    .all(userId) as Array<{ jid: string; pinned_at: string }>;
+    .prepare('SELECT jid, pinned_at FROM user_pinned_groups')
+    .all() as Array<{ jid: string; pinned_at: string }>;
   const result: Record<string, string> = {};
   for (const row of rows) result[row.jid] = row.pinned_at;
   return result;
@@ -8447,10 +8381,8 @@ export function pinGroup(userId: string, jid: string): string {
   return pinned_at;
 }
 
-export function unpinGroup(userId: string, jid: string): void {
-  db.prepare(
-    'DELETE FROM user_pinned_groups WHERE user_id = ? AND jid = ?',
-  ).run(userId, jid);
+export function unpinGroup(jid: string): void {
+  db.prepare('DELETE FROM user_pinned_groups WHERE jid = ?').run(jid);
 }
 
 // --- Web API accessors ---
@@ -8637,22 +8569,23 @@ export function getTaskRunLogs(taskId: string, limit = 20): TaskRunLog[] {
     .all(taskId, limit) as TaskRunLog[];
 }
 
-// ===================== Daily Summary Queries =====================
+// ===================== Auth CRUD =====================
 
 /**
- * Get all registered groups owned by a specific user.
+ * The single CKQClaw account, for callers outside a request (IM, IPC,
+ * scheduler, startup) that have no session to read it from. Ordered by
+ * creation so the result stays stable on a database that still holds more
+ * than one account. `undefined` before setup and while the account is not
+ * active.
  */
-export function getGroupsByOwner(
-  userId: string,
-): Array<RegisteredGroup & { jid: string }> {
-  const rows = db
-    .prepare('SELECT * FROM registered_groups WHERE created_by = ?')
-    .all(userId) as RegisteredGroupRow[];
-
-  return rows.map(parseGroupRow);
+export function getActiveAccount(): User | undefined {
+  const row = db
+    .prepare(
+      "SELECT * FROM users WHERE status = 'active' ORDER BY created_at ASC LIMIT 1",
+    )
+    .get() as Record<string, unknown> | undefined;
+  return row ? mapUserRow(row) : undefined;
 }
-
-// ===================== Auth CRUD =====================
 
 function parseUserRole(_value: unknown): UserRole {
   // Single-role install: legacy non-admin rows (if any) are interpreted as
@@ -8750,7 +8683,10 @@ export function createUser(user: CreateUserInput): void {
     user.last_login_at ?? null,
     user.deleted_at ?? null,
   );
-  getOrCreateDefaultAgentProfile(user.id);
+  // The built-in Agent's owner column is filled from the active account, so
+  // it can only be created once one exists (a first account that is not
+  // active gets it when an active account appears).
+  if (getActiveAccount()) getOrCreateDefaultAgentProfile();
 }
 
 type CreateInitialAdminResult =
@@ -8883,11 +8819,6 @@ export function listUsers(options: ListUsersOptions = {}): ListUsersResult {
     page,
     pageSize,
   };
-}
-
-export function getAllUsers(): UserPublic[] {
-  return listUsers({ role: 'all', status: 'all', page: 1, pageSize: 1000 })
-    .users;
 }
 
 export function getUserCount(includeDeleted = false): number {

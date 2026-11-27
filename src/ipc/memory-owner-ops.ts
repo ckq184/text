@@ -7,7 +7,7 @@ import {
   getJidsByFolder,
   getRegisteredGroup,
   getSession,
-  getUserById,
+  getActiveAccount,
 } from '../db.js';
 import {
   OwnerProfileStoreError,
@@ -75,20 +75,14 @@ export interface IpcActorContextInput {
 export function requireAgentBuilderActorImpl(
   input: IpcActorContextInput,
 ): AgentBuilderActor {
-  const {
-    data,
-    sourceGroup,
-    sourceGroupEntry,
-    ipcAgentId,
-    ipcTaskId,
-    getRegisteredGroups,
-  } = input;
-  const ownerId = sourceGroupEntry?.created_by;
-  const user = ownerId ? getUserById(ownerId) : undefined;
-  if (!user || user.status !== 'active') {
-    throw new Error('No active user owns this workspace');
+  const { data, sourceGroup, ipcAgentId, ipcTaskId, getRegisteredGroups } =
+    input;
+  // The account behind every IPC root is the single CKQClaw account.
+  const user = getActiveAccount();
+  if (!user) {
+    throw new Error('No active account');
   }
-  const sourceProfile = getAgentProfileForWorkspace(sourceGroup, user.id);
+  const sourceProfile = getAgentProfileForWorkspace(sourceGroup);
   const runtimeAgent = ipcAgentId ? getAgent(ipcAgentId) : undefined;
   const runtimeRejection = getAgentBuilderRuntimeRejection({
     isScheduledTask: data.isScheduledTask === true,
@@ -130,17 +124,15 @@ export function requireOwnerProfileActorImpl(input: IpcActorContextInput) {
     isHome,
     getRegisteredGroups,
   } = input;
-  const ownerId = sourceGroupEntry?.created_by;
-  const user = ownerId ? getUserById(ownerId) : undefined;
+  const user = getActiveAccount();
   const runtimeAgent = ipcAgentId ? getAgent(ipcAgentId) : undefined;
-  const sourceProfile = ownerId
-    ? getAgentProfileForWorkspace(sourceGroup, ownerId)
+  const sourceProfile = user
+    ? getAgentProfileForWorkspace(sourceGroup)
     : undefined;
   if (
     isHome !== true ||
     !sourceGroupEntry?.is_home ||
     !user ||
-    user.status !== 'active' ||
     sourceProfile?.is_default !== true ||
     ipcTaskId ||
     (ipcAgentId &&
@@ -169,8 +161,7 @@ export function requireOwnerProfileActorImpl(input: IpcActorContextInput) {
       if (getChannelType(jid) !== provider) continue;
       const row = getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
       if (
-        row?.created_by === user.id &&
-        row.owner_im_id &&
+        row?.owner_im_id &&
         row.owner_claim_source &&
         OWNER_PROFILE_TRUSTED_CLAIM_SOURCES.includes(row.owner_claim_source)
       ) {
@@ -431,9 +422,8 @@ export async function processIpcMemoryOwnerOps(
         if (!data.requestId || !SAFE_REQUEST_ID_RE.test(data.requestId)) {
           throw new Error('Invalid Workspace Memory request ID');
         }
-        const ownerId = sourceGroupEntry?.created_by;
-        const actor = ownerId ? getUserById(ownerId) : undefined;
-        if (!actor || actor.status !== 'active') {
+        const actor = getActiveAccount();
+        if (!actor) {
           throw new WorkspaceMemoryServiceError(
             'not_found',
             'Workspace memory not found',

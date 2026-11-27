@@ -22,7 +22,7 @@ import {
   getJidsByFolder,
   getLegacyChannelAccount,
   getRegisteredGroup,
-  getUserHomeGroup,
+  getHomeGroup,
   setRegisteredGroup,
   updateAgentLastImJid,
 } from './db.js';
@@ -57,18 +57,10 @@ interface NativeContextMetadata {
 
 interface RestoreDefaultChannelMountDeps {
   getAccount: (id: string) => ChannelAccount | undefined;
-  getDefaultAccount: (
-    ownerUserId: string,
-    provider: ChannelProvider,
-  ) => ChannelAccount | undefined;
-  getLegacyAccount?: (
-    ownerUserId: string,
-    provider: ChannelProvider,
-  ) => ChannelAccount | undefined;
+  getDefaultAccount: (provider: ChannelProvider) => ChannelAccount | undefined;
+  getLegacyAccount?: (provider: ChannelProvider) => ChannelAccount | undefined;
   getGroup: (jid: string) => RegisteredGroup | undefined;
-  getHome: (
-    ownerUserId: string,
-  ) => (RegisteredGroup & { jid: string }) | undefined;
+  getHome: () => (RegisteredGroup & { jid: string }) | undefined;
   getJidsByFolder?: (folder: string) => string[];
   /** Workspaces that are in the process of being deleted and cannot be targets. */
   excludedWorkspaceJids?: ReadonlySet<string>;
@@ -90,10 +82,7 @@ type RestoreDefaultChannelMountResult =
     }
   | {
       status: 'unavailable';
-      reason:
-        | 'missing_owner'
-        | 'account_mismatch'
-        | 'missing_default_workspace';
+      reason: 'account_mismatch' | 'missing_default_workspace';
     };
 
 type NativeContextMountUpgradeResult =
@@ -162,14 +151,13 @@ export function isNativeContextContainer(
 }
 
 /**
- * Resolve the account-owned default workspace before mutating a mount. This
- * lets REST endpoints perform a single committed update: a failed restore can
- * never leave a channel temporarily unbound.
+ * Resolve the channel account's default workspace before mutating a mount.
+ * This lets REST endpoints perform a single committed update: a failed restore
+ * can never leave a channel temporarily unbound.
  */
 export function buildRestoreDefaultChannelMountUpdate(
   channelJid: string,
   group: RegisteredGroup,
-  ownerUserId: string | undefined,
   deps: RestoreDefaultChannelMountDeps,
   liveInfo: NativeContextMetadata = {},
 ): RestoreDefaultChannelMountResult {
@@ -186,21 +174,15 @@ export function buildRestoreDefaultChannelMountUpdate(
   const accountId = storedAccountId ?? encodedAccountId ?? null;
 
   let account = accountId ? deps.getAccount(accountId) : undefined;
-  if (account && ownerUserId && account.owner_user_id !== ownerUserId) {
+  if (!provider) {
     return { status: 'unavailable', reason: 'account_mismatch' };
-  }
-  const effectiveOwner =
-    account?.owner_user_id ?? ownerUserId ?? group.created_by;
-  if (!effectiveOwner || !provider) {
-    return { status: 'unavailable', reason: 'missing_owner' };
   }
 
   // Historical unscoped JIDs belong to the legacy default account, even if
   // the user later selected another account as the UI default.
   if (!account && !encodedAccountId && !storedAccountId) {
     account =
-      deps.getLegacyAccount?.(effectiveOwner, provider) ??
-      deps.getDefaultAccount(effectiveOwner, provider);
+      deps.getLegacyAccount?.(provider) ?? deps.getDefaultAccount(provider);
   }
 
   let workspaceJid: string | null = null;
@@ -210,17 +192,13 @@ export function buildRestoreDefaultChannelMountUpdate(
       getJidsByFolder: deps.getJidsByFolder,
     });
     const workspace = resolved ? deps.getGroup(resolved) : undefined;
-    if (
-      resolved &&
-      !deps.excludedWorkspaceJids?.has(resolved) &&
-      workspace?.created_by === effectiveOwner
-    ) {
+    if (resolved && !deps.excludedWorkspaceJids?.has(resolved) && workspace) {
       workspaceJid = resolved;
     }
   }
 
   if (!workspaceJid) {
-    const homeJid = deps.getHome(effectiveOwner)?.jid ?? null;
+    const homeJid = deps.getHome()?.jid ?? null;
     workspaceJid =
       homeJid && !deps.excludedWorkspaceJids?.has(homeJid) ? homeJid : null;
   }
@@ -255,19 +233,17 @@ export function buildRestoreDefaultChannelMountUpdate(
 export function restoreDefaultChannelMount(
   channelJid: string,
   group: RegisteredGroup,
-  ownerUserId: string | undefined,
   liveInfo: NativeContextMetadata = {},
 ): RestoreDefaultChannelMountResult {
   const resolved = buildRestoreDefaultChannelMountUpdate(
     channelJid,
     group,
-    ownerUserId,
     {
       getAccount: getChannelAccount,
       getDefaultAccount: getDefaultChannelAccount,
       getLegacyAccount: getLegacyChannelAccount,
       getGroup: getRegisteredGroup,
-      getHome: getUserHomeGroup,
+      getHome: getHomeGroup,
       getJidsByFolder,
     },
     liveInfo,
@@ -289,15 +265,14 @@ export function restoreDefaultChannelMount(
 export function resolveDefaultChannelMountForWorkspaceDeletion(
   channelJid: string,
   group: RegisteredGroup,
-  ownerUserId: string | undefined,
   excludedWorkspaceJids: ReadonlySet<string>,
 ): RestoreDefaultChannelMountResult {
-  return buildRestoreDefaultChannelMountUpdate(channelJid, group, ownerUserId, {
+  return buildRestoreDefaultChannelMountUpdate(channelJid, group, {
     getAccount: getChannelAccount,
     getDefaultAccount: getDefaultChannelAccount,
     getLegacyAccount: getLegacyChannelAccount,
     getGroup: getRegisteredGroup,
-    getHome: getUserHomeGroup,
+    getHome: getHomeGroup,
     getJidsByFolder,
     excludedWorkspaceJids,
   });
@@ -787,12 +762,11 @@ export async function fetchLiveChatInfo(
 
 /**
  * Whether the channel account encoded in the chat JID still matches the row's
- * stored account and its owner. Legacy/default account chats intentionally
- * retain their historical unscoped JID while the normalized account id is
- * stored on the row.
+ * stored account. Legacy/default account chats intentionally retain their
+ * historical unscoped JID while the normalized account id is stored on the
+ * row, so only the legacy default account may be stored without being encoded.
  */
 export function hasConsistentChannelAccount(
-  userId: string,
   imJid: string,
   group: RegisteredGroup,
 ): boolean {
@@ -800,15 +774,12 @@ export function hasConsistentChannelAccount(
   const storedAccountId = group.channel_account_id ?? null;
   if (encodedAccountId !== storedAccountId) {
     if (!encodedAccountId && storedAccountId) {
-      const account = getChannelAccount(storedAccountId);
-      return (
-        account?.is_legacy_default === true && account.owner_user_id === userId
-      );
+      return getChannelAccount(storedAccountId)?.is_legacy_default === true;
     }
     return false;
   }
   if (!storedAccountId) return true;
-  return getChannelAccount(storedAccountId)?.owner_user_id === userId;
+  return getChannelAccount(storedAccountId) !== undefined;
 }
 
 /** Keep the agent's fallback reply route when another bound chat remains. */

@@ -22,10 +22,9 @@ describe('session sidebar copy', () => {
     const chatView = read('web/src/components/chat/ChatView.tsx');
     const routes = read('src/routes/agents.ts');
 
-    expect(sidebar).toContain('{canModify && onCreateSession && (');
-    expect(sidebar).not.toContain(
-      'canModify && !isTopicWorkspace && onCreateSession',
-    );
+    expect(sidebar).toContain('{onCreateSession && (');
+    expect(sidebar).not.toContain('canModify');
+    expect(sidebar).not.toContain('!isTopicWorkspace && onCreateSession');
     expect(sidebar).toContain("'新建 Web 会话'");
     expect(sidebar).toContain("const sessionNoun = '会话'");
     expect(sidebar).toContain("{title || '会话'}");

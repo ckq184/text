@@ -447,12 +447,10 @@ export async function processIpcSendMessage(
       // Scheduled-task output routing. Decision logic is in
       // resolveTaskRoutingDecision() (src/task-routing.ts) so it
       // can be unit-tested without booting this module.
-      const routingDecision = resolveTaskRoutingDecision(
-        data,
-        ipcTaskId,
-        !!sourceGroupEntry?.created_by,
-        { getTaskById, getChannelType },
-      );
+      const routingDecision = resolveTaskRoutingDecision(data, ipcTaskId, {
+        getTaskById,
+        getChannelType,
+      });
       if (isTaskIpcMessage) {
         const taskLocalImages = extractLocalImImagePaths(
           data.text,

@@ -156,12 +156,17 @@ export interface AgentBuilderPersistedInput {
   task_id: string | null;
 }
 
+/**
+ * Whether a persisted message is the account owner's own human input. On the
+ * Web that is the single account's sender id; on IM it is the chat's IM owner
+ * (`owner_im_id`) with a host-verified claim source. `created_by` plays no
+ * part: one account owns every registration.
+ */
 export function isAgentBuilderOwnerInput(
   input: Pick<AgentBuilderPersistedInput, 'sender' | 'source_jid'>,
-  ownerUserId: string,
+  accountId: string,
   getSourceGroup: (jid: string) =>
     | {
-        created_by?: string;
         owner_im_id?: string;
         owner_claim_source?: string;
       }
@@ -169,12 +174,11 @@ export function isAgentBuilderOwnerInput(
 ): boolean {
   const sourceJid = input.source_jid;
   if (!sourceJid || sourceJid.startsWith('web:')) {
-    return input.sender === ownerUserId;
+    return input.sender === accountId;
   }
   const source = getSourceGroup(channelConversationJid(sourceJid));
   return (
-    source?.created_by === ownerUserId &&
-    !!source.owner_im_id &&
+    !!source?.owner_im_id &&
     !!input.sender &&
     (source.owner_claim_source === 'configured' ||
       source.owner_claim_source === 'trusted_direct') &&
@@ -200,24 +204,24 @@ export const OWNER_PROFILE_TRUSTED_CLAIM_SOURCES: readonly string[] = [
  * the Home-workspace level: any Home registration of the same provider with a
  * host-verified claim source vouches for the sender, so Home chats registered
  * before owner capture (e.g. legacy topic groups with a NULL owner_im_id)
- * still authorize the same human. The source conversation itself must remain
- * a registration of the same owner; unknown chats fail closed.
+ * still authorize the same human. The source conversation itself must still
+ * be a registered chat; unknown chats fail closed.
  */
 export function isOwnerProfileOwnerInput(
   input: Pick<AgentBuilderPersistedInput, 'sender' | 'source_jid'>,
-  ownerUserId: string,
-  getSourceGroup: (jid: string) => { created_by?: string } | undefined,
+  accountId: string,
+  getSourceGroup: (jid: string) => unknown,
   resolveHomeOwnerImIds: (provider: string) => readonly string[],
 ): boolean {
   const sourceJid = input.source_jid;
   if (!sourceJid || sourceJid.startsWith('web:')) {
-    return input.sender === ownerUserId;
+    return input.sender === accountId;
   }
   if (!input.sender) return false;
   const address = parseChannelAddress(sourceJid);
   if (!address) return false;
-  const source = getSourceGroup(channelConversationJid(sourceJid));
-  if (source?.created_by !== ownerUserId) return false;
+  // An unregistered chat fails closed.
+  if (!getSourceGroup(channelConversationJid(sourceJid))) return false;
   const senderImId = ownerImIdFromPersistedSender(sourceJid, input.sender);
   if (!senderImId) return false;
   return resolveHomeOwnerImIds(address.provider).includes(senderImId);

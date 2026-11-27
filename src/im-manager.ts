@@ -850,8 +850,7 @@ export class IMConnectionManager {
         scopedAccountId ??
         group.channel_account_id ??
         getLegacyChannelAccount(
-          group.created_by,
-          channelType as Parameters<typeof getLegacyChannelAccount>[1],
+          channelType as Parameters<typeof getLegacyChannelAccount>[0],
         )?.id;
       if (
         !this.isOutboundConnectionAllowed(
@@ -1171,7 +1170,7 @@ export class IMConnectionManager {
   async syncFeishuGroups(userId: string, accountId?: string): Promise<void> {
     const conn = this.connections.get(userId);
     const effectiveId =
-      accountId ?? getDefaultChannelAccount(userId, 'feishu')?.id ?? null;
+      accountId ?? getDefaultChannelAccount('feishu')?.id ?? null;
     const channel =
       conn?.channels.get(this.channelKey('feishu', accountId)) ??
       (effectiveId
@@ -1278,12 +1277,9 @@ export class IMConnectionManager {
     const conn = this.connections.get(userId);
     return (
       conn?.channels.get('feishu') ??
-      (getDefaultChannelAccount(userId, 'feishu')
+      (getDefaultChannelAccount('feishu')
         ? conn?.channels.get(
-            this.channelKey(
-              'feishu',
-              getDefaultChannelAccount(userId, 'feishu')!.id,
-            ),
+            this.channelKey('feishu', getDefaultChannelAccount('feishu')!.id),
           )
         : undefined)
     );
@@ -1292,7 +1288,7 @@ export class IMConnectionManager {
   /** Get the QQ channel for a user */
   getQQConnection(userId: string): IMChannel | undefined {
     const conn = this.connections.get(userId);
-    const account = getDefaultChannelAccount(userId, 'qq');
+    const account = getDefaultChannelAccount('qq');
     return (
       conn?.channels.get('qq') ??
       (account
