@@ -737,8 +737,8 @@ export function computeNextRunForTaskResume(
 
 /**
  * 包装 updateTaskRunLog 让 SQLite 临时抛错（WAL busy / 磁盘满 / migration
- * 期间 schema 锁）不会冒泡出函数体，否则调用方 finally 里的
- * runningTaskIds.delete 会被跳过，任务永久卡在 running set。
+ * 期间 schema 锁）不会中断 finalizeRunLog 的剩余收尾，或把已成功的运行误判
+ * 为失败；runningTaskIds 由 runTask / runScriptTask 的外层 finally 释放。
  */
 function safeUpdateTaskRunLog(
   taskId: string,
@@ -750,7 +750,7 @@ function safeUpdateTaskRunLog(
   } catch (err) {
     logger.error(
       { taskId, runLogId, err },
-      'updateTaskRunLog failed (continuing to free runningTaskIds)',
+      'updateTaskRunLog failed (continuing run finalization)',
     );
   }
 }
@@ -769,8 +769,9 @@ async function runTask(
 
   runningTaskIds.add(task.id);
   // 顶层兜底 finally：从 runningTaskIds.add 到 runTaskInner 返回之间任意一处
-  // DB/FS 抛错都必须释放 task.id，否则 scheduler 会一直跳过该任务直到进程重启。
-  // 先释放再清理：cleanupIsolatedTaskRun 的路径解析不在其自身 try/catch 内。
+  // DB/FS 抛错都必须释放 task.id，否则 getRunningTaskIds() 的 API/UI 会一直
+  // 视其为运行中并拒绝编辑/删除/取消。先释放再清理：
+  // cleanupIsolatedTaskRun 的路径解析不在其自身 try/catch 内。
   try {
     await runTaskInner(task, deps, options);
   } finally {
@@ -1431,8 +1432,8 @@ async function runScriptTaskInner(
 
   const durationMs = Date.now() - startTime;
 
-  // 顶层 try/finally 兜底：updateTaskRunLog 抛错也不能让任务永久卡在
-  // runningTaskIds（scheduler 主循环会一直跳过）。
+  // 顶层 try/finally：无论 updateTaskRunLog 是否抛错都必须释放 runningTaskIds，
+  // 否则 API/UI 会一直视任务为运行中并拒绝编辑/删除/取消。
   try {
     try {
       safeUpdateTaskRunLog(task.id, runLogId, {
