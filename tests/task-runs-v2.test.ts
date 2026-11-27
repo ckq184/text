@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +25,15 @@ vi.mock(import('../src/config.js'), async (importOriginal) => ({
 const db = await import('../src/db.js');
 
 beforeAll(() => db.initDatabase());
+// claimNextTaskRunNotification 只能按可领取顺序取一条；FB 共享库会让上一
+// 用例遗留的 pending 通知抢占目标。每个用例用全新库保证 targeted claim 的
+// 语义（runId 断言）仍然确定。
+beforeEach(() => {
+  db.closeDatabase();
+  fs.rmSync(tmpStoreDir, { recursive: true, force: true });
+  fs.mkdirSync(tmpStoreDir, { recursive: true });
+  db.initDatabase();
+});
 afterAll(() => {
   db.closeDatabase();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -361,13 +378,8 @@ describe('durable task occurrences', () => {
       ),
     ).toBe(false);
     expect(
-      db.updateTaskRunNotification(claim.id, 'success', null, {
-        attempted: 1,
-        succeeded: 1,
-        failed: 0,
-        failed_channels: [],
-      }),
-    ).toBe(false);
+      db.claimNextTaskRunNotification('late-notifier', 60_000),
+    ).toBeUndefined();
 
     const finished = db.getTaskRunById(claim.id)!;
     expect(finished.status).toBe('cancelled');
@@ -542,8 +554,7 @@ describe('notification-only retry state', () => {
     // 领取同样轮询化（任务 M）。
     const retry = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           'restart-notification-worker',
           60_000,
         );
@@ -606,11 +617,7 @@ describe('notification-only retry state', () => {
     // null 期间无副作用，断言非空触发重试）。
     const notificationClaim = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
-          'notifier',
-          60_000,
-        );
+        const claim = db.claimNextTaskRunNotification('notifier', 60_000);
         expect(claim).toBeTruthy();
         return claim!;
       },
@@ -632,77 +639,6 @@ describe('notification-only retry state', () => {
     expect(finished.status).toBe('success');
     expect(finished.attempt).toBe(1);
     expect(finished.notification_status).toBe('success');
-  });
-
-  test('stores partial and all-failed summaries truthfully', () => {
-    const task = createDefinition('notification-summary');
-    const created = db.createTaskRun({ task, triggerType: 'manual' });
-    expect(
-      db.updateTaskRunNotification(
-        created.run.id,
-        'partial_failed',
-        'telegram failed',
-        {
-          attempted: 2,
-          succeeded: 1,
-          failed: 1,
-          failed_channels: ['telegram'],
-        },
-      ),
-    ).toBe(true);
-    expect(db.getTaskRunById(created.run.id)?.notification_status).toBe(
-      'partial_failed',
-    );
-    expect(db.getTaskRunById(created.run.id)?.notification_summary).toEqual({
-      attempted: 2,
-      succeeded: 1,
-      failed: 1,
-      failed_channels: ['telegram'],
-    });
-    expect(db.cancelTaskRun(created.run.id)).toBe(true);
-  });
-
-  test('a coarse success update cannot hide durable retry work', () => {
-    const task = createDefinition('notification-success-cannot-hide-retry');
-    const created = db.createTaskRun({ task, triggerType: 'manual' });
-    const payload = retryPayload('still-pending');
-    expect(
-      db.recordTaskRunNotificationReceipt(
-        created.run.id,
-        {
-          status: 'failed',
-          summary: {
-            attempted: 1,
-            succeeded: 0,
-            failed: 1,
-            failed_channels: ['feishu'],
-          },
-          error: 'connector unavailable',
-        },
-        payload,
-      ),
-    ).toBe(true);
-
-    expect(
-      db.updateTaskRunNotification(created.run.id, 'success', null, {
-        attempted: 1,
-        succeeded: 1,
-        failed: 0,
-        failed_channels: [],
-      }),
-    ).toBe(true);
-    expect(db.getTaskRunById(created.run.id)).toMatchObject({
-      notification_status: 'failed',
-      notification_error: 'connector unavailable',
-      notification_summary: {
-        attempted: 1,
-        succeeded: 0,
-        failed: 1,
-        failed_channels: ['feishu'],
-      },
-    });
-    expect(storedRetryPayload(created.run.id)).toEqual(payload);
-    expect(db.cancelTaskRun(created.run.id)).toBe(true);
   });
 
   test('successful claim consumes only A while a late IPC payload B remains retryable', async () => {
@@ -739,11 +675,7 @@ describe('notification-only retry state', () => {
     // 重试）。
     const claimA = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
-          'notification-a',
-          60_000,
-        );
+        const claim = db.claimNextTaskRunNotification('notification-a', 60_000);
         expect(claim).toBeTruthy();
         return claim!;
       },
@@ -843,8 +775,7 @@ describe('notification-only retry state', () => {
     // 重试）。
     const claimA = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           'notification-a-failed',
           60_000,
         );
@@ -937,8 +868,7 @@ describe('notification-only retry state', () => {
     for (let attempt = 1; attempt < 5; attempt++) {
       const expired = await vi.waitFor(
         () => {
-          const claim = db.claimTaskRunNotificationById(
-            created.run.id,
+          const claim = db.claimNextTaskRunNotification(
             `expired-worker-${attempt}`,
             2,
           );
@@ -954,8 +884,7 @@ describe('notification-only retry state', () => {
     // （任务 R：任务 K 档案 §8 遗留竞态，Windows 慢机器侥幸绿）。
     const exhausted = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           'final-budget-worker',
           60_000,
         );
@@ -1015,8 +944,7 @@ describe('notification-only retry state', () => {
     // 轮询替代 sleep(1_050)：等 1s 重试延迟后领 fresh budget（任务 M）。
     const fresh = await vi.waitFor(
       () => {
-        const claim = db.claimTaskRunNotificationById(
-          created.run.id,
+        const claim = db.claimNextTaskRunNotification(
           'fresh-budget-worker',
           60_000,
         );

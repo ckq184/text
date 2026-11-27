@@ -18,6 +18,13 @@ vi.mock('../src/config.js', async () => ({
 const db = await import('../src/db.js');
 const dbPath = path.join(storeDir, 'messages.db');
 
+/** THESIS-26：按工作区列表取 mount，替代已删的按 jid 单条访问器。 */
+function findAgentChannelMount(channelJid: string, workspaceJid: string) {
+  return db
+    .listAgentChannelMountsByWorkspace(workspaceJid)
+    .find((mount) => mount.channel_jid === channelJid);
+}
+
 afterAll(() => {
   db.closeDatabase();
   fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -131,7 +138,10 @@ describe('schema v46 migration', () => {
     ).toBeUndefined();
     expect(db.getWorkspaceAgentProfileId('projection-ghost')).toBeUndefined();
     expect(
-      db.getAgentChannelMount('telegram:projection-ghost'),
+      findAgentChannelMount(
+        'telegram:projection-ghost',
+        'web:projection-ghost',
+      ),
     ).toBeUndefined();
 
     db.closeDatabase();

@@ -44,15 +44,9 @@ import {
   MAX_FILE_SIZE,
 } from './im-downloader.js';
 import { detectImageMimeTypeStrict } from './image-detector.js';
+import { imageExtensionForMime } from './image-mime.js';
 import path from 'node:path';
 import { QQApiError } from './qq-api.js';
-
-const IMAGE_EXT_MAP: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-};
 
 // ─── QQ File Upload Types & Constants ──────────────────────────
 
@@ -767,7 +761,7 @@ export function createQQMediaSender(
       ]);
 
       if (groupFolder) {
-        const ext = IMAGE_EXT_MAP[imageMime] ?? '.jpg';
+        const ext = imageExtensionForMime(imageMime);
         const fileName = `qq_img_${msgId.slice(-8)}${ext}`;
         try {
           const relPath = await saveDownloadedFile(

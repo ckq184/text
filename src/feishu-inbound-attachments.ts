@@ -29,6 +29,10 @@ import {
   downloadFeishuFileToDisk,
   downloadFeishuImage,
 } from './feishu-media.js';
+import {
+  FEISHU_IMAGE_MIME_EXTENSIONS,
+  imageExtensionForMime,
+} from './image-mime.js';
 import type { ChannelReferencedMessage } from './types.js';
 
 /**
@@ -174,15 +178,10 @@ export async function downloadFeishuInboundAttachments(
 
       // 存盘：扩展名从 mimeType 推断，对齐文件消息处理逻辑
       if (groupFolder) {
-        const extMap: Record<string, string> = {
-          'image/jpeg': '.jpg',
-          'image/png': '.png',
-          'image/gif': '.gif',
-          'image/webp': '.webp',
-          'image/bmp': '.bmp',
-          'image/tiff': '.tiff',
-        };
-        const ext = extMap[imageData.mimeType] ?? '.jpg';
+        const ext = imageExtensionForMime(
+          imageData.mimeType,
+          FEISHU_IMAGE_MIME_EXTENSIONS,
+        );
         const fileName = `feishu_img_${imageKey.slice(-8)}${ext}`;
         try {
           const relPath = await saveDownloadedFile(
@@ -224,15 +223,10 @@ export async function downloadFeishuInboundAttachments(
       });
       let replacement = '[引用图片]';
       if (groupFolder) {
-        const extMap: Record<string, string> = {
-          'image/jpeg': '.jpg',
-          'image/png': '.png',
-          'image/gif': '.gif',
-          'image/webp': '.webp',
-          'image/bmp': '.bmp',
-          'image/tiff': '.tiff',
-        };
-        const ext = extMap[imageData.mimeType] ?? '.jpg';
+        const ext = imageExtensionForMime(
+          imageData.mimeType,
+          FEISHU_IMAGE_MIME_EXTENSIONS,
+        );
         const fileName = `feishu_ref_${ref.imageKey.slice(-8)}${ext}`;
         try {
           const relPath = await saveDownloadedFile(

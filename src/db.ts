@@ -1758,23 +1758,6 @@ export function permanentlyDeleteTasksWithRevisions(
     .immediate();
 }
 
-export function updateTaskWorkspace(
-  id: string,
-  workspaceJid: string,
-  workspaceFolder: string,
-): void {
-  db.prepare(
-    'UPDATE scheduled_tasks SET workspace_jid = ?, workspace_folder = ? WHERE id = ?',
-  ).run(workspaceJid, workspaceFolder, id);
-}
-
-export function deleteTask(id: string): void {
-  // Delete child records first (FK constraint)
-  db.prepare('DELETE FROM task_runs WHERE task_id = ?').run(id);
-  db.prepare('DELETE FROM task_run_logs WHERE task_id = ?').run(id);
-  db.prepare('DELETE FROM scheduled_tasks WHERE id = ?').run(id);
-}
-
 /** V2 ignores the legacy definition-level lease; ownership lives on task_runs. */
 export function getDueTaskDefinitionsV2(limit = 100): ScheduledTask[] {
   const now = new Date().toISOString();
@@ -3185,75 +3168,6 @@ export function cancelDeliveredGroupTaskRunWithWorkspaceIntent(input: {
   })();
 }
 
-export function updateTaskRunNotification(
-  id: string,
-  status: TaskRunNotificationStatus,
-  error: string | null = null,
-  summary: TaskRunNotificationSummary | null = null,
-): boolean {
-  return db.transaction(() => {
-    const current = db
-      .prepare(
-        `SELECT status, notification_status, notification_error,
-                notification_summary, notification_payload
-         FROM task_runs WHERE id = ?`,
-      )
-      .get(id) as
-      | Pick<
-          TaskRunRow,
-          | 'status'
-          | 'notification_status'
-          | 'notification_error'
-          | 'notification_summary'
-          | 'notification_payload'
-        >
-      | undefined;
-    if (
-      !current ||
-      current.status === 'cancelled' ||
-      current.status === 'missed'
-    ) {
-      return false;
-    }
-
-    // A queued retry is authoritative evidence that delivery is unfinished.
-    // Never let a late/coarse status-only write hide durable retry work.
-    const preserveRetryState =
-      current.notification_payload !== null &&
-      (status === 'success' || status === 'skipped');
-    const effectiveStatus = preserveRetryState
-      ? current.notification_status === 'success' ||
-        current.notification_status === 'skipped'
-        ? 'failed'
-        : current.notification_status
-      : status;
-    const effectiveError = preserveRetryState
-      ? current.notification_error
-      : error;
-    const effectiveSummary = preserveRetryState
-      ? current.notification_summary
-      : summary
-        ? JSON.stringify(summary)
-        : null;
-
-    const result = db
-      .prepare(
-        `UPDATE task_runs SET notification_status = ?, notification_error = ?,
-           notification_summary = ?,
-           notification_generation = notification_generation + 1,
-           updated_at = ? WHERE id = ? AND status NOT IN ('cancelled','missed')`,
-      )
-      .run(
-        effectiveStatus,
-        effectiveError,
-        effectiveSummary,
-        new Date().toISOString(),
-        id,
-      );
-    return result.changes === 1;
-  })();
-}
-
 export interface TaskRunTextNotificationPayload {
   kind: 'store_result_and_notify' | 'send_message' | 'workspace_result';
   chatJid: string;
@@ -3975,19 +3889,9 @@ export function claimNextTaskRunNotification(
   return claimTaskRunNotification(owner, leaseMs);
 }
 
-/** Claim notification work for one known run (tests target a specific run with it; no production caller). */
-export function claimTaskRunNotificationById(
-  runId: string,
-  owner: string,
-  leaseMs: number,
-): ClaimedTaskRunNotification | undefined {
-  return claimTaskRunNotification(owner, leaseMs, runId);
-}
-
 function claimTaskRunNotification(
   owner: string,
   leaseMs: number,
-  runId?: string,
 ): ClaimedTaskRunNotification | undefined {
   finalizeExpiredTaskRunNotificationAttempts();
   const now = new Date();
@@ -4002,7 +3906,6 @@ function claimTaskRunNotification(
                 notification_error
          FROM task_runs
          WHERE notification_payload IS NOT NULL
-           AND (? IS NULL OR id = ?)
            AND (
              status IN ('success','failed','delivered','needs_human')
              OR (
@@ -4044,13 +3947,7 @@ function claimTaskRunNotification(
                   notification_available_at, completed_at, created_at
          LIMIT 32`,
       )
-      .all(
-        runId ?? null,
-        runId ?? null,
-        MAX_TASK_NOTIFICATION_ATTEMPTS,
-        nowIso,
-        nowIso,
-      ) as Array<{
+      .all(MAX_TASK_NOTIFICATION_ATTEMPTS, nowIso, nowIso) as Array<{
       id: string;
       status: TaskRunStatus;
       notification_payload: string;
@@ -4875,18 +4772,6 @@ export function setSessionProviderId(
        ON CONFLICT(group_folder, agent_id) DO UPDATE SET provider_id = excluded.provider_id`,
     ).run(groupFolder, effectiveAgentId, providerId);
     syncWorkspaceRuntimeSessionProjection(groupFolder, effectiveAgentId);
-  })();
-}
-
-export function deleteAllSessionsForFolder(groupFolder: string): void {
-  db.transaction(() => {
-    db.prepare('DELETE FROM sessions WHERE group_folder = ?').run(groupFolder);
-    db.prepare(
-      'DELETE FROM workspace_runtime_sessions WHERE group_folder = ?',
-    ).run(groupFolder);
-    db.prepare('DELETE FROM router_state WHERE key LIKE ?').run(
-      `channel_session_owner:${groupFolder}:%`,
-    );
   })();
 }
 
@@ -6297,18 +6182,6 @@ function deleteSessionsByProviderIdInCurrentTransaction(
   };
 }
 
-export function deleteSessionsByProviderId(
-  providerId: string,
-  options?: { includeUnboundFolders?: string[] },
-): {
-  deletedCount: number;
-  affectedFolders: string[];
-} {
-  return db.transaction(() =>
-    deleteSessionsByProviderIdInCurrentTransaction(providerId, options),
-  )();
-}
-
 /**
  * Delete attributable provider sessions and execute a synchronous config
  * commit in one SQLite transaction. If config validation/persistence throws,
@@ -6846,15 +6719,6 @@ export function listWorkspaceRuntimeSessionsByWorkspace(
     )
     .all(workspaceJid) as Array<Record<string, unknown>>;
   return rows.map(parseWorkspaceRuntimeSessionRecord);
-}
-
-export function getAgentChannelMount(
-  channelJid: string,
-): AgentChannelMountRecord | undefined {
-  const row = db
-    .prepare('SELECT * FROM agent_channel_mounts WHERE channel_jid = ?')
-    .get(channelJid) as (ChannelMountRow & Record<string, unknown>) | undefined;
-  return row ? parseAgentChannelMountRecord(row) : undefined;
 }
 
 export function listAgentChannelMountsForProfile(
@@ -7450,16 +7314,6 @@ export function backfillEmptyAllowlistsForChannelAccount(
     rows.map((row) => row.jid),
     ownerOpenId,
   );
-}
-
-/**
- * Clear `sender_allowlist` for a single group (set to NULL = unrestricted).
- * Used as a manual escape hatch from the owner-locked trap.
- */
-export function clearSenderAllowlist(jid: string): void {
-  db.prepare(
-    'UPDATE registered_groups SET sender_allowlist = NULL WHERE jid = ?',
-  ).run(jid);
 }
 
 /** Get all JIDs that share the same folder (e.g., all JIDs with folder='main'). */

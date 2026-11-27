@@ -25,7 +25,7 @@
  *   - tools (Map) + purgeOldTools()
  *   - recentEvents
  *   - auxFlushTimer / lastAuxFlushTime / AUX_FLUSH_INTERVAL
- *   - buildAuxPrefix() / formatElapsed()
+ *   - buildAuxPrefix()（formatElapsed 已并入 src/utils.ts 共享实现）
  *   - setThinking() / appendThinking() / setSystemStatus()
  *   - startTool() / endTool() / updateToolSummary() / pushRecentEvent()
  *
@@ -43,6 +43,7 @@
  */
 
 import { logger } from './logger.js';
+import { formatElapsed } from './utils.js';
 
 // ─── Constants ───────────────────────────────────────────────
 
@@ -399,7 +400,7 @@ export class QQStreamingController {
     const display: string[] = [];
     for (const [, tc] of this.tools) {
       if (display.length >= QQStreamingController.MAX_TOOLS_DISPLAY) break;
-      const elapsed = QQStreamingController.formatElapsed(now - tc.startTime);
+      const elapsed = formatElapsed(now - tc.startTime);
       const icon =
         tc.status === 'running' ? '🔄' : tc.status === 'complete' ? '✅' : '❌';
       const summary = tc.summary
@@ -412,14 +413,6 @@ export class QQStreamingController {
     }
 
     return parts.length > 0 ? parts.join('\n\n') + '\n\n---\n\n' : '';
-  }
-
-  private static formatElapsed(ms: number): string {
-    if (ms < 1000) return `${ms}ms`;
-    const sec = ms / 1000;
-    if (sec < 60) return `${sec.toFixed(1)}s`;
-    const min = Math.floor(sec / 60);
-    return `${min}m ${Math.floor(sec % 60)}s`;
   }
 
   private purgeOldTools(): void {

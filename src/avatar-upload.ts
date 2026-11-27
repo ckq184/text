@@ -21,17 +21,10 @@ import { randomBytes } from 'node:crypto';
 
 import { DATA_DIR } from './config.js';
 import { AVATAR_MAX_FILE_BYTES } from './http-upload-policy.js';
+import { IMAGE_MIME_EXTENSIONS } from './image-mime.js';
 
 /** Directory all avatar files live in; served by GET /api/auth/avatars/:filename. */
 export const AVATARS_DIR = path.join(DATA_DIR, 'avatars');
-
-/** Upload-direction MIME → filename extension map (exact-match, no case folding). */
-const AVATAR_MIME_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/gif': '.gif',
-  'image/webp': '.webp',
-};
 
 /**
  * Structural request surface consumed by storeAvatarUpload. Hono contexts
@@ -69,7 +62,7 @@ export async function storeAvatarUpload(
   if (file.size > AVATAR_MAX_FILE_BYTES) {
     return { ok: false, status: 413, error: 'File too large (max 3MB)' };
   }
-  const extension = AVATAR_MIME_EXTENSIONS[file.type];
+  const extension = IMAGE_MIME_EXTENSIONS[file.type];
   if (!extension) {
     return {
       ok: false,

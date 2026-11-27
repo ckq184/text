@@ -39,6 +39,13 @@ const runtimeConfig = await import('../src/runtime-config.js');
 const webContext = await import('../src/web-context.js');
 const agentProfileRuntime = await import('../src/agent-profile-runtime.js');
 const routeModule = await import('../src/routes/agent-profiles.js');
+
+/** THESIS-26：按工作区列表取 mount，替代已删的按 jid 单条访问器。 */
+function findAgentChannelMount(channelJid: string, workspaceJid: string) {
+  return db
+    .listAgentChannelMountsByWorkspace(workspaceJid)
+    .find((mount) => mount.channel_jid === channelJid);
+}
 const routes = routeModule.default;
 
 beforeAll(() => {
@@ -775,7 +782,10 @@ describe('/api/agent-profiles routes', () => {
     });
     db.deleteWorkspaceAgentProfile('routes-mounted-workspace');
     expect(
-      db.getAgentChannelMount('qq:c2c:routes-mounted-channel'),
+      findAgentChannelMount(
+        'qq:c2c:routes-mounted-channel',
+        'web:routes-mounted-workspace',
+      ),
     ).toMatchObject({ agent_profile_id: null });
 
     const res = await routes.request(`/${profile.id}`, { method: 'DELETE' });

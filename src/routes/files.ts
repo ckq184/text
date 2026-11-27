@@ -13,6 +13,11 @@ import {
   MAX_FILE_SIZE,
   getFileRoot,
 } from '../file-manager.js';
+import {
+  decodeBase64UrlPath,
+  getFileRootOverride,
+  resolveFilePath,
+} from '../file-route-paths.js';
 import { MAX_FILE_SIZE_MB } from '../config.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -127,16 +132,6 @@ const SAFE_PREVIEW_MIME_TYPES = new Set(
     .filter(([ext]) => !UNSAFE_PREVIEW_EXTENSIONS.has(ext))
     .map(([, mime]) => mime),
 );
-
-/**
- * 获取文件操作的根目录覆盖。
- * 宿主机模式下设置了 customCwd 时，文件面板以 customCwd 为根。
- */
-function getFileRootOverride(group: RegisteredGroup): string | undefined {
-  return group.executionMode === 'host' && group.customCwd
-    ? group.customCwd
-    : undefined;
-}
 
 /**
  * 计算 Agent 视角的绝对路径（供前端"复制路径"功能使用）。
@@ -372,11 +367,7 @@ fileRoutes.post('/:jid/files/open-directory', authMiddleware, async (c) => {
   try {
     const body = await c.req.json().catch(() => ({}));
     const targetPath = typeof body.path === 'string' ? body.path : '';
-    const absolutePath = validateAndResolvePath(
-      group.folder,
-      targetPath,
-      getFileRootOverride(group),
-    );
+    const absolutePath = resolveFilePath(group, targetPath);
 
     if (!fs.existsSync(absolutePath)) {
       return c.json({ error: 'Directory not found' }, 404);
@@ -420,14 +411,8 @@ fileRoutes.get('/:jid/files/download/:path', authMiddleware, (c) => {
 
   try {
     // 解码 base64url 路径
-    const relativePath = Buffer.from(encodedPath, 'base64url').toString(
-      'utf-8',
-    );
-    const absolutePath = validateAndResolvePath(
-      group.folder,
-      relativePath,
-      getFileRootOverride(group),
-    );
+    const relativePath = decodeBase64UrlPath(encodedPath);
+    const absolutePath = resolveFilePath(group, relativePath);
 
     if (!fs.existsSync(absolutePath)) {
       return c.json({ error: 'File not found' }, 404);
@@ -510,14 +495,8 @@ fileRoutes.get('/:jid/files/preview/:path', authMiddleware, (c) => {
 
   try {
     // 解码 base64url 路径
-    const relativePath = Buffer.from(encodedPath, 'base64url').toString(
-      'utf-8',
-    );
-    const absolutePath = validateAndResolvePath(
-      group.folder,
-      relativePath,
-      getFileRootOverride(group),
-    );
+    const relativePath = decodeBase64UrlPath(encodedPath);
+    const absolutePath = resolveFilePath(group, relativePath);
 
     if (!fs.existsSync(absolutePath)) {
       return c.json({ error: 'File not found' }, 404);
@@ -639,15 +618,8 @@ fileRoutes.get('/:jid/files/content/:path', authMiddleware, (c) => {
   }
 
   try {
-    const rootOverride = getFileRootOverride(group);
-    const relativePath = Buffer.from(encodedPath, 'base64url').toString(
-      'utf-8',
-    );
-    const absolutePath = validateAndResolvePath(
-      group.folder,
-      relativePath,
-      rootOverride,
-    );
+    const relativePath = decodeBase64UrlPath(encodedPath);
+    const absolutePath = resolveFilePath(group, relativePath);
 
     if (!fs.existsSync(absolutePath)) {
       return c.json({ error: 'File not found' }, 404);
@@ -691,21 +663,14 @@ fileRoutes.put('/:jid/files/content/:path', authMiddleware, async (c) => {
   }
 
   try {
-    const rootOverride = getFileRootOverride(group);
-    const relativePath = Buffer.from(encodedPath, 'base64url').toString(
-      'utf-8',
-    );
+    const relativePath = decodeBase64UrlPath(encodedPath);
 
     // 禁止写入系统路径
     if (isSystemPath(relativePath)) {
       return c.json({ error: 'Cannot edit system file' }, 403);
     }
 
-    const absolutePath = validateAndResolvePath(
-      group.folder,
-      relativePath,
-      rootOverride,
-    );
+    const absolutePath = resolveFilePath(group, relativePath);
 
     if (!fs.existsSync(absolutePath)) {
       return c.json({ error: 'File not found' }, 404);
@@ -827,12 +792,9 @@ fileRoutes.delete('/:jid/files/:path', authMiddleware, (c) => {
   }
 
   try {
-    const rootOverride = getFileRootOverride(group);
     // 解码 base64url 路径
-    const relativePath = Buffer.from(encodedPath, 'base64url').toString(
-      'utf-8',
-    );
-    deleteFile(group.folder, relativePath, rootOverride);
+    const relativePath = decodeBase64UrlPath(encodedPath);
+    deleteFile(group.folder, relativePath, getFileRootOverride(group));
 
     return c.json({ success: true });
   } catch (error) {

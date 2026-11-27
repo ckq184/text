@@ -56,6 +56,11 @@ const ownerProfile = await import('../src/owner-profile-store.js');
 const webContext = await import('../src/web-context.js');
 const groupRoutes = (await import('../src/routes/groups.js')).default;
 
+/** THESIS-26：getWorkspaceMemoryStore 已删；列表访问器同时返回 store。 */
+function readMemoryStore(workspaceJid: string) {
+  return memoryStore.listWorkspaceMemoryItems({ workspaceJid, limit: 1 }).store;
+}
+
 const JID = 'web:rebuild-memory';
 const FOLDER = 'rebuild-memory';
 const stopGroup = vi.fn(async () => {});
@@ -148,7 +153,7 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
       context,
     });
 
-    const oldStore = memoryStore.getWorkspaceMemoryStore(JID);
+    const oldStore = readMemoryStore(JID);
     expect(oldStore?.revision).toBeGreaterThan(0);
     expect(ownerProfile.getCkqclawOwnerProfileProjection(JID)).toMatchObject({
       preferredAddress: '小何',
@@ -231,7 +236,7 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
     expect(resumeGroupsAfterMutation).toHaveBeenCalledWith(pauseToken);
     expect(db.getRegisteredGroup(JID)).toBeDefined();
 
-    const newStore = memoryStore.getWorkspaceMemoryStore(JID);
+    const newStore = readMemoryStore(JID);
     expect(newStore).toMatchObject({ workspaceJid: JID, revision: 0 });
     expect(newStore?.id).not.toBe(oldStore?.id);
     expect(
@@ -333,7 +338,7 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
         sessionId: 'rollback-session',
       },
     });
-    const originalStore = memoryStore.getWorkspaceMemoryStore(jid)!;
+    const originalStore = readMemoryStore(jid);
     const originalNextRun = new Date(Date.now() + 120_000).toISOString();
     db.createTask({
       id: 'rebuild-rollback-task',
@@ -404,7 +409,7 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
       raw.close();
     }
 
-    expect(memoryStore.getWorkspaceMemoryStore(jid)).toEqual(originalStore);
+    expect(readMemoryStore(jid)).toEqual(originalStore);
     expect(
       memoryStore.getWorkspaceMemoryItem(jid, memory.item.id).item.content,
     ).toContain('preserve this Memory');

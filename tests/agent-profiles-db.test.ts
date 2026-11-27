@@ -36,12 +36,19 @@ const {
   computeAgentProfileIdentityHash,
   normalizeAgentProfileRuntimePolicy,
   migrateAgentProfileAutoCompactWindow,
-  getAgentChannelMount,
   listAgentProfilePromptVersions,
+  listAgentChannelMountsByWorkspace,
   ensureUserHomeGroup,
   getOrCreateDefaultAgentProfile,
   getRegisteredGroup,
 } = await import('../src/db.js');
+
+/** THESIS-26：按工作区列表取 mount，替代已删的按 jid 单条访问器。 */
+function findAgentChannelMount(channelJid: string, workspaceJid: string) {
+  return listAgentChannelMountsByWorkspace(workspaceJid).find(
+    (mount) => mount.channel_jid === channelJid,
+  );
+}
 
 beforeAll(() => {
   initDatabase();
@@ -656,7 +663,10 @@ describe('AgentProfile DB model', () => {
 
     deleteWorkspaceAgentProfile(folder);
     expect(
-      getAgentChannelMount('qq:c2c:agent-profile-channel-f'),
+      findAgentChannelMount(
+        'qq:c2c:agent-profile-channel-f',
+        'web:agent-profile-workspace-f',
+      ),
     ).toMatchObject({ agent_profile_id: null });
     expect(archiveAgentProfile(profile.id)).toBe('ok');
   });

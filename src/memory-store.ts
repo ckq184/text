@@ -855,36 +855,6 @@ export function resetWorkspaceMemoryData(
   })();
 }
 
-export function getWorkspaceMemoryStore(
-  workspaceJid: string,
-): WorkspaceMemoryStore | null {
-  const row = storeRow(workspaceJid);
-  return row ? mapStore(row) : null;
-}
-
-export function hasRecallableWorkspaceMemoryCanonicalKey(
-  workspaceJid: string,
-  canonicalKey: string,
-  now: string = nowIso(),
-): boolean {
-  const store = storeRow(workspaceJid);
-  if (!store) return false;
-  const row = requireDatabase(database, 'Workspace memory')
-    .prepare(
-      `SELECT 1
-       FROM workspace_memory_items
-       WHERE store_id = ?
-         AND canonical_key = ?
-         AND status = 'active'
-         AND (valid_from IS NULL OR julianday(valid_from) <= julianday(?))
-         AND (valid_until IS NULL OR julianday(valid_until) > julianday(?))
-         AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
-       LIMIT 1`,
-    )
-    .get(store.id, canonicalKey, now, now, now);
-  return Boolean(row);
-}
-
 export function getWorkspaceMemoryItem(
   workspaceJid: string,
   itemId: string,
@@ -1332,6 +1302,109 @@ export function createWorkspaceMemoryItem(input: {
   })();
 }
 
+function replayMemoryMutation(input: {
+  initialStore: WorkspaceMemoryStore;
+  idempotencyKey: string | null;
+  operation: 'update' | 'forget';
+  itemId: string;
+  requestHash: string | null | undefined;
+}): {
+  store: WorkspaceMemoryStore;
+  item: WorkspaceMemoryItem;
+  replayed: true;
+} | null {
+  if (!input.idempotencyKey) return null;
+  const replay = requireDatabase(database, 'Workspace memory')
+    .prepare(
+      `SELECT operation, item_id, request_hash, response_json
+       FROM workspace_memory_mutation_requests
+       WHERE store_id = ? AND idempotency_key = ?`,
+    )
+    .get(input.initialStore.id, input.idempotencyKey) as
+    | {
+        operation: string;
+        item_id: string;
+        request_hash: string;
+        response_json: string;
+      }
+    | undefined;
+  if (!replay) return null;
+  if (
+    replay.operation !== input.operation ||
+    replay.item_id !== input.itemId ||
+    !input.requestHash ||
+    replay.request_hash !== input.requestHash
+  ) {
+    throw new WorkspaceMemoryStoreError(
+      'idempotency_conflict',
+      'Idempotency key was already used for a different request',
+      { storeRevision: input.initialStore.revision },
+    );
+  }
+  const response = JSON.parse(replay.response_json) as {
+    store: WorkspaceMemoryStore;
+    item: WorkspaceMemoryItem;
+  };
+  return { ...response, replayed: true };
+}
+
+function assertMemoryRevision(
+  store: WorkspaceMemoryStore,
+  current: WorkspaceMemoryItem,
+  expectedRevision: number,
+): asserts current is WorkspaceMemoryItem & {
+  status: Exclude<WorkspaceMemoryStatus, 'deleted'>;
+} {
+  if (current.revision !== expectedRevision || current.status === 'deleted') {
+    throw new WorkspaceMemoryStoreError(
+      'revision_conflict',
+      'Workspace memory item revision conflict',
+      {
+        currentRevision: current.revision,
+        storeRevision: store.revision,
+      },
+    );
+  }
+}
+
+function finalizeMemoryMutation(input: {
+  initialStore: WorkspaceMemoryStore;
+  itemId: string;
+  changeType: 'update' | 'forget';
+  context: WorkspaceMemoryMutationContext;
+  at: string;
+  idempotencyKey: string | null;
+  requestHash: string | null | undefined;
+  afterItemLoaded?: (item: WorkspaceMemoryItem) => void;
+}): { store: WorkspaceMemoryStore; item: WorkspaceMemoryItem } {
+  const store = bumpStore(input.initialStore.id, input.at);
+  const versionItem = requireItem(store, input.itemId);
+  appendVersion(versionItem, input.changeType, input.context, input.at);
+  const item = requireItem(store, input.itemId);
+  input.afterItemLoaded?.(item);
+  replaceFts(item);
+  appendAuditEvent(store, item, input.changeType, input.context, input.at);
+  if (input.idempotencyKey && input.requestHash) {
+    requireDatabase(database, 'Workspace memory')
+      .prepare(
+        `INSERT INTO workspace_memory_mutation_requests (
+          store_id, idempotency_key, operation, item_id, request_hash,
+          response_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        store.id,
+        input.idempotencyKey,
+        input.changeType,
+        item.id,
+        input.requestHash,
+        JSON.stringify({ store, item }),
+        input.at,
+      );
+  }
+  return { store, item };
+}
+
 export function updateWorkspaceMemoryItem(input: {
   workspaceJid: string;
   itemId: string;
@@ -1352,54 +1425,15 @@ export function updateWorkspaceMemoryItem(input: {
     rejectReservedMemoryItem(current);
     rejectReservedCanonicalKey(input.patch.canonicalKey);
     const idempotencyKey = normalizeNullable(input.idempotencyKey);
-    if (idempotencyKey) {
-      const replay = db
-        .prepare(
-          `SELECT operation, item_id, request_hash, response_json
-           FROM workspace_memory_mutation_requests
-           WHERE store_id = ? AND idempotency_key = ?`,
-        )
-        .get(initialStore.id, idempotencyKey) as
-        | {
-            operation: string;
-            item_id: string;
-            request_hash: string;
-            response_json: string;
-          }
-        | undefined;
-      if (replay) {
-        if (
-          replay.operation !== 'update' ||
-          replay.item_id !== input.itemId ||
-          !input.requestHash ||
-          replay.request_hash !== input.requestHash
-        ) {
-          throw new WorkspaceMemoryStoreError(
-            'idempotency_conflict',
-            'Idempotency key was already used for a different request',
-            { storeRevision: initialStore.revision },
-          );
-        }
-        const response = JSON.parse(replay.response_json) as {
-          store: WorkspaceMemoryStore;
-          item: WorkspaceMemoryItem;
-        };
-        return { ...response, replayed: true };
-      }
-    }
-    if (
-      current.revision !== input.expectedRevision ||
-      current.status === 'deleted'
-    ) {
-      throw new WorkspaceMemoryStoreError(
-        'revision_conflict',
-        'Workspace memory item revision conflict',
-        {
-          currentRevision: current.revision,
-          storeRevision: initialStore.revision,
-        },
-      );
-    }
+    const replay = replayMemoryMutation({
+      initialStore,
+      idempotencyKey,
+      operation: 'update',
+      itemId: input.itemId,
+      requestHash: input.requestHash,
+    });
+    if (replay) return replay;
+    assertMemoryRevision(initialStore, current, input.expectedRevision);
 
     const at = nowIso();
     const nextRevision = current.revision + 1;
@@ -1464,27 +1498,15 @@ export function updateWorkspaceMemoryItem(input: {
         },
       );
     }
-    const store = bumpStore(initialStore.id, at);
-    const versionItem = requireItem(store, current.id);
-    appendVersion(versionItem, 'update', input.context, at);
-    const item = requireItem(store, current.id);
-    replaceFts(item);
-    appendAuditEvent(store, item, 'update', input.context, at);
-    if (idempotencyKey && input.requestHash) {
-      db.prepare(
-        `INSERT INTO workspace_memory_mutation_requests (
-          store_id, idempotency_key, operation, item_id, request_hash,
-          response_json, created_at
-        ) VALUES (?, ?, 'update', ?, ?, ?, ?)`,
-      ).run(
-        store.id,
-        idempotencyKey,
-        item.id,
-        input.requestHash,
-        JSON.stringify({ store, item }),
-        at,
-      );
-    }
+    const { store, item } = finalizeMemoryMutation({
+      initialStore,
+      itemId: current.id,
+      changeType: 'update',
+      context: input.context,
+      at,
+      idempotencyKey,
+      requestHash: input.requestHash,
+    });
     return { store, item, replayed: false };
   })();
 }
@@ -1508,54 +1530,15 @@ export function forgetWorkspaceMemoryItem(input: {
     const current = requireItem(initialStore, input.itemId);
     rejectReservedMemoryItem(current);
     const idempotencyKey = normalizeNullable(input.idempotencyKey);
-    if (idempotencyKey) {
-      const replay = db
-        .prepare(
-          `SELECT operation, item_id, request_hash, response_json
-           FROM workspace_memory_mutation_requests
-           WHERE store_id = ? AND idempotency_key = ?`,
-        )
-        .get(initialStore.id, idempotencyKey) as
-        | {
-            operation: string;
-            item_id: string;
-            request_hash: string;
-            response_json: string;
-          }
-        | undefined;
-      if (replay) {
-        if (
-          replay.operation !== 'forget' ||
-          replay.item_id !== input.itemId ||
-          !input.requestHash ||
-          replay.request_hash !== input.requestHash
-        ) {
-          throw new WorkspaceMemoryStoreError(
-            'idempotency_conflict',
-            'Idempotency key was already used for a different request',
-            { storeRevision: initialStore.revision },
-          );
-        }
-        const response = JSON.parse(replay.response_json) as {
-          store: WorkspaceMemoryStore;
-          item: WorkspaceMemoryItem;
-        };
-        return { ...response, replayed: true };
-      }
-    }
-    if (
-      current.revision !== input.expectedRevision ||
-      current.status === 'deleted'
-    ) {
-      throw new WorkspaceMemoryStoreError(
-        'revision_conflict',
-        'Workspace memory item revision conflict',
-        {
-          currentRevision: current.revision,
-          storeRevision: initialStore.revision,
-        },
-      );
-    }
+    const replay = replayMemoryMutation({
+      initialStore,
+      idempotencyKey,
+      operation: 'forget',
+      itemId: input.itemId,
+      requestHash: input.requestHash,
+    });
+    if (replay) return replay;
+    assertMemoryRevision(initialStore, current, input.expectedRevision);
     const at = nowIso();
     const nextRevision = current.revision + 1;
     const result = db
@@ -1583,41 +1566,31 @@ export function forgetWorkspaceMemoryItem(input: {
         },
       );
     }
-    const store = bumpStore(initialStore.id, at);
-    const versionItem = requireItem(store, current.id);
-    appendVersion(versionItem, 'forget', input.context, at);
-    const item = requireItem(store, current.id);
-    db.prepare(
-      `INSERT INTO workspace_memory_tombstones (
-        item_id, workspace_jid, deleted_revision, reason, actor_type, actor_id,
-        deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      item.id,
-      item.workspaceJid,
-      item.revision,
-      normalizeNullable(input.reason),
-      input.context.sourceType,
-      input.context.actorId,
+    const { store, item } = finalizeMemoryMutation({
+      initialStore,
+      itemId: current.id,
+      changeType: 'forget',
+      context: input.context,
       at,
-    );
-    replaceFts(item);
-    appendAuditEvent(store, item, 'forget', input.context, at);
-    if (idempotencyKey && input.requestHash) {
-      db.prepare(
-        `INSERT INTO workspace_memory_mutation_requests (
-          store_id, idempotency_key, operation, item_id, request_hash,
-          response_json, created_at
-        ) VALUES (?, ?, 'forget', ?, ?, ?, ?)`,
-      ).run(
-        store.id,
-        idempotencyKey,
-        item.id,
-        input.requestHash,
-        JSON.stringify({ store, item }),
-        at,
-      );
-    }
+      idempotencyKey,
+      requestHash: input.requestHash,
+      afterItemLoaded: (savedItem) => {
+        db.prepare(
+          `INSERT INTO workspace_memory_tombstones (
+            item_id, workspace_jid, deleted_revision, reason, actor_type, actor_id,
+            deleted_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          savedItem.id,
+          savedItem.workspaceJid,
+          savedItem.revision,
+          normalizeNullable(input.reason),
+          input.context.sourceType,
+          input.context.actorId,
+          at,
+        );
+      },
+    });
     return { store, item, replayed: false };
   })();
 }

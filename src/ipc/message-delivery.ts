@@ -4,21 +4,8 @@ import path from 'path';
 import * as fsp from 'fs/promises';
 import { logger } from '../logger.js';
 import { GROUPS_DIR } from '../config.js';
-import type {
-  MessageFinalizationReason,
-  MessageSourceKind,
-  RegisteredGroup,
-} from '../types.js';
-import {
-  getAgent,
-  getSessionChannelOwner,
-  getTaskById,
-  type TaskRunNotificationReceipt,
-} from '../db.js';
-import {
-  getChannelType,
-  type ChannelMessageDeliveryOptions,
-} from '../im-channel.js';
+import { getAgent, getSessionChannelOwner, getTaskById } from '../db.js';
+import { getChannelType } from '../im-channel.js';
 import { detectImageMimeType } from '../image-detector.js';
 import { preserveUnacknowledgedProactiveFinal } from '../proactive-final-recovery.js';
 import { acknowledgeIpcReplyTurn } from '../reply-delivery.js';
@@ -38,8 +25,8 @@ import {
   activeIpcReplyTurnTrackers,
   activeTurnOutputs,
 } from '../host-state.js';
-import type { TurnMessageDeliveryRole } from '../turn-output-coordinator.js';
 import type { TaskNotificationDeliveryAttempt } from '../task-notification.js';
+import { type IpcDeliveryDeps, type IpcSendItem } from './delivery-deps.js';
 
 // ISSUE-12 波 4 单元 4.3：messages 侧 send_message 分支自 src/index.ts
 // startIpcWatcher 的 processGroupIpc 扫描循环原文搬运（原 index.ts 9162-9685
@@ -58,120 +45,7 @@ import type { TaskNotificationDeliveryAttempt } from '../task-notification.js';
 // 返回值回传调用点（原本是循环体外围 let）。fsp 以 `import * as fsp
 // from 'fs/promises'` 承接原 `const fsp = fs.promises`（同一绑定组）。
 
-// index.ts:2084 的 ChannelOutboxDeliveryRef 结构副本（index.ts 本地接口未
-// 导出，无法 import；字段与其逐字节一致，index.ts 构造 deps 时经结构化
-// 类型自然校验）。
-interface IpcChannelOutboxDeliveryRef {
-  scopeKey: string;
-  operationKey: string;
-  scopeToken: string;
-  ordinalSlot?: string;
-}
-
-export interface IpcSendMessageInput {
-  /** 扫描循环解析出的 IPC 请求 JSON（原循环内 JSON.parse 结果，any 语义保留）。 */
-  data: any;
-  file: string;
-  filePath: string;
-  messageRequestId: string | undefined;
-  messageResultsDir: string;
-  sourceGroup: string;
-  sourceGroupEntry: RegisteredGroup | undefined;
-  ipcAgentId: string | null;
-  ipcTaskId: string | null;
-  durableTaskRunId: string | null;
-  isHome: boolean;
-  broadcastFolder: string;
-  REPLY_LIMIT_REACHED_ERROR: string;
-  activeImReplyRoutes: Map<string, string | null>;
-  canSendCrossGroupMessage: (
-    isHome: boolean,
-    sourceFolder: string,
-    targetGroup: RegisteredGroup | undefined,
-  ) => boolean;
-  getIpcDeliveryTargetGroup: (chatJid: string) => RegisteredGroup | undefined;
-  writeIpcMessageResult: (
-    resultsDir: string,
-    requestId: string | undefined,
-    payload: Record<string, unknown>,
-  ) => boolean;
-  isRetryDuplicateIpcSend: (
-    sourceGroup: string,
-    chatJid: string,
-    text: string,
-  ) => boolean;
-  recordSuccessfulIpcSend: (
-    sourceGroup: string,
-    chatJid: string,
-    text: string,
-  ) => void;
-  taskRunAcceptsLateIpcOutput: (runId: string | null) => boolean;
-  resolveImRoute: (opts: {
-    ipcAgentId: string | null | undefined;
-    isHome: boolean;
-    chatJid: string;
-    sourceGroup: string;
-  }) => string | null;
-  extractFeishuCardText: (text: string) => string | null;
-  extractLocalImImagePaths: (text: string, groupFolder?: string) => string[];
-  channelOutboxRefForInput: (
-    scopeKey: string,
-    targetJid: string,
-    inputTurnId: unknown,
-    operationKey: string,
-  ) => IpcChannelOutboxDeliveryRef | undefined;
-  sendImWithRetry: (
-    imJid: string,
-    text: string,
-    localImagePaths: string[],
-    outbox?: IpcChannelOutboxDeliveryRef,
-    deliveryOptions?: ChannelMessageDeliveryOptions,
-    outboxMetadata?: {
-      deliveryRole?: TurnMessageDeliveryRole | null;
-      inputTurnId?: string | null;
-      logicalChatJid?: string | null;
-    },
-  ) => Promise<boolean>;
-  sendTaskImageWithRetry: (
-    targetJid: string,
-    imageBuffer: Buffer,
-    mimeType: string,
-    caption?: string,
-    fileName?: string,
-    outbox?: IpcChannelOutboxDeliveryRef,
-  ) => Promise<boolean>;
-  broadcastToOwnerIMChannels: (
-    userId: string,
-    sourceFolder: string,
-    alreadySentJids: Set<string>,
-    sendFn: (jid: string) => void,
-    notifyChannels?: string[] | null,
-  ) => void;
-  settleAndRecordTaskIpcDeliveries: (
-    runId: string | null,
-    attempts: TaskNotificationDeliveryAttempt[],
-  ) => Promise<{ accepted: boolean; receipt: TaskRunNotificationReceipt }>;
-  resolveIpcOutputRuntimeChatJid: (
-    sourceGroup: string,
-    ipcAgentId: string | null | undefined,
-    inputTurnId: unknown,
-    targetJid: string,
-  ) => string | null;
-  resolveIpcOutputWorkspaceJid: (chatJid: string) => string | null;
-  sendMessageWithOutcome: (
-    jid: string,
-    text: string,
-    options: {
-      sendToIM?: boolean;
-      messageId?: string;
-      messageMeta?: {
-        turnId?: string;
-        sourceKind?: MessageSourceKind;
-        finalizationReason?: MessageFinalizationReason;
-      };
-    },
-  ) => Promise<{ targetDelivered: boolean }>;
-}
+export interface IpcSendMessageInput extends IpcSendItem, IpcDeliveryDeps {}
 
 export type IpcSendMessageOutcome =
   | { skippedFile: true }

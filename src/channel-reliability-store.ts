@@ -604,32 +604,6 @@ export function listChannelCursors(
   ).map(mapCursor);
 }
 
-/** Explicit CAS deletion for a decommissioned transport/scope. */
-export function deleteChannelCursor(input: {
-  provider: string;
-  accountId: string;
-  scope: string;
-  chatId?: string | null;
-  expectedPosition: number;
-  expectedTieBreaker?: string;
-}): boolean {
-  const changed = requireDatabase(database, 'Channel reliability')
-    .prepare(
-      `DELETE FROM channel_cursors
-       WHERE provider = ? AND account_id = ? AND scope = ? AND chat_id = ?
-         AND position = ? AND tie_breaker = ?`,
-    )
-    .run(
-      input.provider.trim(),
-      input.accountId.trim(),
-      input.scope.trim(),
-      input.chatId?.trim() || '',
-      input.expectedPosition,
-      input.expectedTieBreaker ?? '',
-    );
-  return changed.changes === 1;
-}
-
 interface InboxRow {
   id: string;
   provider: string;
@@ -735,13 +709,6 @@ export function recordChannelInbox(input: RecordChannelInboxInput): {
       .get(route.provider, route.accountId, externalMessageId) as InboxRow;
     return { created: inserted.changes === 1, item: mapInbox(row) };
   })();
-}
-
-export function getChannelInboxItem(id: string): ChannelInboxItem | undefined {
-  const row = requireDatabase(database, 'Channel reliability')
-    .prepare('SELECT * FROM channel_inbox WHERE id = ?')
-    .get(id) as InboxRow | undefined;
-  return row ? mapInbox(row) : undefined;
 }
 
 export function claimNextChannelInbox(
@@ -1225,37 +1192,23 @@ export function interruptChannelTurnRunsWithDeliveredEffects(
     .run(now, now, DELIVERED_EFFECT_RECONCILIATION_REASON, now).changes;
 }
 
-/**
- * Test entry point for the shared turn-run claim logic (lease, crash takeover).
- * Production never polls the next turn: turns are claimed by id through
- * `claimChannelTurnRunById`. Kept on purpose (ISSUE-21 B1); before wiring a
- * generic poller into production, decide whether it must filter by turn state.
- */
-export function claimNextChannelTurnRun(
-  owner: string,
-  leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string } = {},
-): ClaimedChannelTurnRun | undefined {
-  return claimChannelTurnRun(owner, leaseMs, options);
-}
-
 export function claimChannelTurnRunById(
   id: string,
   owner: string,
   leaseMs: number,
   now?: Date | string,
 ): ClaimedChannelTurnRun | undefined {
-  return claimChannelTurnRun(owner, leaseMs, { now }, id);
+  return claimChannelTurnRun(owner, leaseMs, now, id);
 }
 
 function claimChannelTurnRun(
   owner: string,
   leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string },
-  runId?: string,
+  nowInput: Date | string | undefined,
+  runId: string,
 ): ClaimedChannelTurnRun | undefined {
   const connection = requireDatabase(database, 'Channel reliability');
-  const now = isoNow(options.now);
+  const now = isoNow(nowInput);
   const expires = addMilliseconds(now, leaseMs);
   return connection.transaction(() => {
     const candidate = connection
@@ -1263,20 +1216,10 @@ function claimChannelTurnRun(
         `SELECT * FROM turn_runs
          WHERE status IN ('queued','retry_wait') AND available_at <= ?
            AND lease_owner IS NULL
-           AND (? IS NULL OR id = ?)
-           AND (? IS NULL OR provider = ?)
-           AND (? IS NULL OR account_id = ?)
+           AND id = ?
          ORDER BY available_at, created_at LIMIT 1`,
       )
-      .get(
-        now,
-        runId ?? null,
-        runId ?? null,
-        options.provider ?? null,
-        options.provider ?? null,
-        options.accountId ?? null,
-        options.accountId ?? null,
-      ) as TurnRow | undefined;
+      .get(now, runId) as TurnRow | undefined;
     if (!candidate) return undefined;
     const token = candidate.lease_token + 1;
     const changed = connection
@@ -1686,10 +1629,6 @@ export function getUncertainChannelOutboxForTurn(
   return row ? mapOutbox(row) : undefined;
 }
 
-export function hasUncertainChannelOutbox(turnRunId: string): boolean {
-  return Boolean(getUncertainChannelOutboxForTurn(turnRunId));
-}
-
 /**
  * Every uncertain side effect awaiting reconciliation, oldest first.
  *
@@ -1743,37 +1682,23 @@ export function listRetryableChannelOutboxForTerminalTurns(
   return rows.map(mapOutbox);
 }
 
-/**
- * Test entry point for the shared outbox claim logic (lease, retry wait,
- * crash takeover). Production — inline delivery and the ISSUE-14 worker —
- * claims by id through `claimChannelOutboxById`, because this poller cannot
- * filter by turn state. Kept on purpose (ISSUE-21 B1).
- */
-export function claimNextChannelOutbox(
-  owner: string,
-  leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string } = {},
-): ClaimedChannelOutboxItem | undefined {
-  return claimChannelOutbox(owner, leaseMs, options);
-}
-
 export function claimChannelOutboxById(
   id: string,
   owner: string,
   leaseMs: number,
   now?: Date | string,
 ): ClaimedChannelOutboxItem | undefined {
-  return claimChannelOutbox(owner, leaseMs, { now }, id);
+  return claimChannelOutbox(owner, leaseMs, now, id);
 }
 
 function claimChannelOutbox(
   owner: string,
   leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string },
-  itemId?: string,
+  nowInput: Date | string | undefined,
+  itemId: string,
 ): ClaimedChannelOutboxItem | undefined {
   const connection = requireDatabase(database, 'Channel reliability');
-  const now = isoNow(options.now);
+  const now = isoNow(nowInput);
   const expires = addMilliseconds(now, leaseMs);
   return connection.transaction(() => {
     const candidate = connection
@@ -1781,20 +1706,10 @@ function claimChannelOutbox(
         `SELECT * FROM channel_outbox
          WHERE status IN ('pending','retry_wait') AND available_at <= ?
            AND lease_owner IS NULL
-           AND (? IS NULL OR id = ?)
-           AND (? IS NULL OR provider = ?)
-           AND (? IS NULL OR account_id = ?)
+           AND id = ?
          ORDER BY available_at, turn_run_id, ordinal, created_at LIMIT 1`,
       )
-      .get(
-        now,
-        itemId ?? null,
-        itemId ?? null,
-        options.provider ?? null,
-        options.provider ?? null,
-        options.accountId ?? null,
-        options.accountId ?? null,
-      ) as OutboxRow | undefined;
+      .get(now, itemId) as OutboxRow | undefined;
     if (!candidate) return undefined;
     const token = candidate.lease_token + 1;
     const changed = connection

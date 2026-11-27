@@ -9,7 +9,6 @@ import {
   deleteSession,
   finalizeTaskRunNotificationIfPending,
   getHomeGroup,
-  type TaskRunNotificationReceipt,
 } from '../db.js';
 import { resolveBroadcastFolder } from '../task-routing.js';
 import {
@@ -18,10 +17,10 @@ import {
   tryCleanupCompletedIsolatedTaskRunIpc,
 } from '../isolated-task-ipc.js';
 import { cleanupContainerTaskRuntimeEnvDirs } from '../container-runner.js';
-import type { TaskNotificationDeliveryAttempt } from '../task-notification.js';
-import { type ChannelMessageDeliveryOptions } from '../im-channel.js';
-import { type TurnMessageDeliveryRole } from '../turn-output-coordinator.js';
-import type { MessageFinalizationReason, MessageSourceKind } from '../types.js';
+import {
+  type IpcDeliveryDeps,
+  type IpcSendImageDeps,
+} from './delivery-deps.js';
 import { processIpcSendMessage } from './message-delivery.js';
 import { processIpcSendImage } from './image-delivery.js';
 
@@ -215,15 +214,7 @@ export function closeIpcWatchers(): void {
   ipcWatcherManager?.closeAll();
 }
 
-// index.ts:2084 的 ChannelOutboxDeliveryRef 结构副本（同单元 4.3/4.4 留痕）。
-interface IpcChannelOutboxDeliveryRef {
-  scopeKey: string;
-  operationKey: string;
-  scopeToken: string;
-  ordinalSlot?: string;
-}
-
-export interface IpcWatcherDeps {
+export interface IpcWatcherDeps extends IpcDeliveryDeps {
   isShuttingDown: () => boolean;
   getRegisteredGroups: () => Record<string, RegisteredGroup>;
   cleanupStaleIpcMessageResults: (resultsDir: string) => Promise<void>;
@@ -242,95 +233,6 @@ export interface IpcWatcherDeps {
     requestId: string | undefined,
     payload: Record<string, unknown>,
   ) => void;
-  writeIpcMessageResult: (
-    resultsDir: string,
-    requestId: string | undefined,
-    payload: Record<string, unknown>,
-  ) => boolean;
-  REPLY_LIMIT_REACHED_ERROR: string;
-  activeImReplyRoutes: Map<string, string | null>;
-  canSendCrossGroupMessage: (
-    isHome: boolean,
-    sourceFolder: string,
-    targetGroup: RegisteredGroup | undefined,
-  ) => boolean;
-  getIpcDeliveryTargetGroup: (chatJid: string) => RegisteredGroup | undefined;
-  isRetryDuplicateIpcSend: (
-    sourceGroup: string,
-    chatJid: string,
-    text: string,
-  ) => boolean;
-  recordSuccessfulIpcSend: (
-    sourceGroup: string,
-    chatJid: string,
-    text: string,
-  ) => void;
-  taskRunAcceptsLateIpcOutput: (runId: string | null) => boolean;
-  resolveImRoute: (opts: {
-    ipcAgentId: string | null | undefined;
-    isHome: boolean;
-    chatJid: string;
-    sourceGroup: string;
-  }) => string | null;
-  extractFeishuCardText: (text: string) => string | null;
-  extractLocalImImagePaths: (text: string, groupFolder?: string) => string[];
-  channelOutboxRefForInput: (
-    scopeKey: string,
-    targetJid: string,
-    inputTurnId: unknown,
-    operationKey: string,
-  ) => IpcChannelOutboxDeliveryRef | undefined;
-  sendImWithRetry: (
-    imJid: string,
-    text: string,
-    localImagePaths: string[],
-    outbox?: IpcChannelOutboxDeliveryRef,
-    deliveryOptions?: ChannelMessageDeliveryOptions,
-    outboxMetadata?: {
-      deliveryRole?: TurnMessageDeliveryRole | null;
-      inputTurnId?: string | null;
-      logicalChatJid?: string | null;
-    },
-  ) => Promise<boolean>;
-  sendTaskImageWithRetry: (
-    targetJid: string,
-    imageBuffer: Buffer,
-    mimeType: string,
-    caption?: string,
-    fileName?: string,
-    outbox?: IpcChannelOutboxDeliveryRef,
-  ) => Promise<boolean>;
-  broadcastToOwnerIMChannels: (
-    userId: string,
-    sourceFolder: string,
-    alreadySentJids: Set<string>,
-    sendFn: (jid: string) => void,
-    notifyChannels?: string[] | null,
-  ) => void;
-  settleAndRecordTaskIpcDeliveries: (
-    runId: string | null,
-    attempts: TaskNotificationDeliveryAttempt[],
-  ) => Promise<{ accepted: boolean; receipt: TaskRunNotificationReceipt }>;
-  resolveIpcOutputRuntimeChatJid: (
-    sourceGroup: string,
-    ipcAgentId: string | null | undefined,
-    inputTurnId: unknown,
-    targetJid: string,
-  ) => string | null;
-  resolveIpcOutputWorkspaceJid: (chatJid: string) => string | null;
-  sendMessageWithOutcome: (
-    jid: string,
-    text: string,
-    options: {
-      sendToIM?: boolean;
-      messageId?: string;
-      messageMeta?: {
-        turnId?: string;
-        sourceKind?: MessageSourceKind;
-        finalizationReason?: MessageFinalizationReason;
-      };
-    },
-  ) => Promise<{ targetDelivered: boolean }>;
 }
 
 export function runIpcWatcher(deps: IpcWatcherDeps): void {
@@ -374,7 +276,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
   // ISSUE-12 波 4 单元 4.3：messages 侧投递分支的 index.ts 本地依赖注入
   // 对象（防 src/ipc/message-delivery.ts ↔ index.ts import 环）。运行期
   // 构造，函数声明提升使下方定义先于构造求值无碍。
-  const ipcMessageDeliveryDeps = {
+  const ipcMessageDeliveryDeps: IpcDeliveryDeps = {
     REPLY_LIMIT_REACHED_ERROR,
     activeImReplyRoutes,
     canSendCrossGroupMessage,
@@ -398,7 +300,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
 
   // ISSUE-12 波 4 单元 4.4：send_image 分支的 index.ts 本地依赖注入
   // 对象（防 src/ipc/image-delivery.ts ↔ index.ts import 环，4.3 同款）。
-  const ipcImageDeliveryDeps = {
+  const ipcImageDeliveryDeps: IpcSendImageDeps = {
     REPLY_LIMIT_REACHED_ERROR,
     canSendCrossGroupMessage,
     getIpcDeliveryTargetGroup,

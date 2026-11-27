@@ -836,8 +836,7 @@ describe('scheduled task workspace/session contract', () => {
       notification_status: 'pending',
     });
 
-    const notification = db.claimTaskRunNotificationById(
-      trigger.runId!,
+    const notification = db.claimNextTaskRunNotification(
       'group-cancel-workspace-projector',
       60_000,
     )!;
@@ -1512,8 +1511,7 @@ describe('scheduled task workspace/session contract', () => {
         },
       }),
     ).toBe(true);
-    const projectionClaim = db.claimTaskRunNotificationById(
-      created.run.id,
+    const projectionClaim = db.claimNextTaskRunNotification(
       'isolated-result-projector',
       60_000,
     )!;
