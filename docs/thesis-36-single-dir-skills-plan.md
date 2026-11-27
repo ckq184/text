@@ -1,0 +1,144 @@
+# THESIS-36 Skills 与 feishu-cli 单一目录 实施计划
+
+> 来源：[THESIS-36](issues4/THESIS-36-single-dir-skills.md)、[personal-slim 方案 P2、P8、§8.3](issues4/task-personal-slim-plan.md)。
+> 依赖：THESIS-19、20 已完成并合入 main。
+> 基线：`234ad7f`（main tip，开工前 HEAD，回滚点）。基线实测：`npm run verify` 结果见 §1 末尾。
+> 分支 / 工作树：`claude/thesis-36-single-dir-skills` / `.claude/worktrees/thesis-36`。
+> 版本：v1.0（2026-11-27）。
+
+## 1. 目标与完成条件
+
+个人托管 Skills 只存在一个固定目录 `data/skills/`（含 `.skills-manifest.json`），feishu-cli 登录态只存在一个固定目录 `data/config/user-cli/feishu-cli/`；Skills 的派生运行时缓存不再按账号分目录。旧的按账号目录不再读取，不写搬迁（方案 P8）。单账号下所有路径与沿途参数不再携带用户 id。
+
+完成条件：
+
+1. `src/` 不再构造 `data/skills/{userId}`、`data/config/user-cli/{ownerId}`；`data/skills/` 与 `data/config/user-cli/feishu-cli/` 成为唯一读写位置。`data/skills/{userId}` 的旧目录不被读取（其下没有根级 `SKILL.md`，扫描器自然不会把它当 Skill）。
+2. Skills 派生缓存改为 `data/agent-profile-runtime/{profileId}/v{N}/skills`，不再带 owner 段；旧缓存不被新代码读取。
+3. `src/routes/skills.ts` 的 install/list/detail/toggle/delete/import/reinstall 全程不再需要 userId；导出的 `installSkillForUser`、`deleteSkillForUser` 去掉 userId 参数，IPC 不再为安装 Skill 查找工作区 owner。
+4. `agent-profile-policy`、`agent-builder`、`agent-capability-preview`、`claude-context-resolver`、`container-runner` 的 Skills 路径与 `container-runner` 的 feishu-cli 挂载源都指向固定目录。
+5. `npm run verify` 六步全绿；`node scripts/check-scope.mjs` 通过；`CLAUDE.md` §7 目录树同步。
+6. 人工冒烟（用户）：能力页安装 Skill，挂到 Agent，在容器模式与宿主机模式各调用一次。
+
+基线实测：`npm run verify` 6/6 全绿（377 文件，3138 通过 / 23 跳过，45.2s）。
+
+## 2. 执行前核实（base `234ad7f`，issue 行号基于 `607d1b6` 已漂移）
+
+### 2.1 本机数据目录（只读）
+
+| 项                            | 核实结果                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `data/skills/`                | **不存在**。没有旧的按账号子目录，新固定目录与旧路径不会同名冲突，直接使用 `data/skills/` |
+| `data/config/user-cli/`       | **不存在**。没有旧的按账号 feishu-cli 状态，直接使用 `data/config/user-cli/feishu-cli/`   |
+| `data/agent-profile-runtime/` | **不存在**。没有旧派生缓存，不存在符号链接被误读的风险                                    |
+| `data/config/`                | 只有 provider、pi-agent、session secret；未读取内容，未写入                               |
+
+结论：issue §执行前核实 的两种冲突都不存在，不启用"专用子目录"备选。
+
+### 2.2 代码现状（按符号重定位）
+
+| 项                                | 现状                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/skills.ts`            | 1,551 行，`userId` 50 处；`getUserSkillsDir`/`getSkillsManifestPath` 在 :111/:119；锁 :563–:600；全部路由取 `authUser.id` 只为往下传                                            |
+| `src/ipc/skill-registry-ops.ts`   | 安装/卸载前查 `created_by` 作为 userId（:110–:135、:188–:212）；无 owner 时直接失败                                                                                             |
+| `src/agent-profile-policy.ts`     | `validateRuntimePolicyReferences` 用 `DATA_DIR/skills/{userId}`（:58）校验 Skill；userId 同时用于 MCP（THESIS-37 范围）                                                         |
+| `src/agent-builder.ts`            | 能力目录扫描 `DATA_DIR/skills/{actor.user.id}`（:199）                                                                                                                          |
+| `src/agent-capability-preview.ts` | managed 层 `DATA_DIR/skills/{owner_user_id}`（:160）；owner_user_id 同时用于 MCP 预览（THESIS-37 范围）                                                                         |
+| `src/claude-context-resolver.ts`  | `userSkillsDir` 由 `mountUserSkills && ownerId` 决定（:262–:267）；ownerId 只服务这一处                                                                                         |
+| `src/container-runner.ts`         | 自定义策略源 `DATA_DIR/skills/{ownerId}`（:578）、派生缓存 `agent-profile-runtime/{ownerId}/...`（:611–:621）、feishu-cli `config/user-cli/{ownerId}/feishu-cli`（:1157–:1170） |
+| 容器内路径                        | `/workspace/effective-skills/{id}`、`/home/node/.feishu-cli` 不含用户 id，`container/agent-runner` 不改                                                                         |
+
+受影响测试：`routes-skills-governance`、`routes-skills-reinstall-runtime`、`routes-skills-import`、`claude-context-resolver`、`agent-capability-preview`、`effective-skill-resolver`（路径夹具）；`agent-builder`、`routes-agent-profiles` 不直接断言 Skills 路径，预计不改。
+
+## 3. 设计决定
+
+**D1 固定目录与 manifest。**
+
+```ts
+function getUserSkillsDir(): string {
+  return path.join(DATA_DIR, 'skills');
+}
+function getSkillsManifestPath(): string {
+  return path.join(DATA_DIR, 'skills', '.skills-manifest.json');
+}
+```
+
+保留函数名（"user-level/managed Skill" 语义仍在，只是不再按账号隔离）。`validateSkillPath` 的 root 同步变为固定目录；`.skills-manifest.json` 是文件、隐藏备份目录以 `.` 开头，扫描器只看目录且要求根级 `SKILL.md`，不会误报。
+
+**D2 Skills 模块内锁去用户维度。**
+
+- `skillMutationLocks: Map<string, State>` 收成单个模块级 `State`（单账号下同一把进程内串行锁）。
+- `withUserSkillMutationLock(userId)` → `withSkillMutationLock()`；能力作用域锁键用 `ACCOUNT_CAPABILITY_LOCK_KEY`（`capability-lock.ts` 新增 `export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account'`，与并行 THESIS-35 的同一设计一致；本包只新增常量，不改其他锁调用方）。
+
+**D3 派生缓存去 owner 段。**
+
+`data/agent-profile-runtime/{profileId}/v{N}/skills`。缓存仍按 Agent 版本不可变；单账号下删掉 owner 段不会碰撞。`resolveAgentProfileUserSkillsPolicy(agentProfile?)` 不再接收 ownerId；`inherit`/无策略 → `{ mountUserSkills: true }`，`disabled` → `false`，`custom` → 校验固定目录并建缓存。
+
+**D4 挂载不再以 owner 身份为门槛。**
+
+`claude-context-resolver` 的 `userSkillsDir` 只由 `mountUserSkills` 与 override 决定；`container-runner` 的 feishu-cli 状态目录无条件挂载。原因是路径已与账号无关，继续用 `created_by` 决定是否挂载会保留"按用户"语义；单账号下所有工作区都应有同一份 Skills 与 CLI 登录态。IM 侧访问控制（`owner_im_id`、发送者白名单、Feishu 账号归属校验）不动。
+
+**D5 IPC 安装/卸载去 owner 查找。**
+
+`installSkillForUser(pkg)`、`deleteSkillForUser(skillId)` 直接操作固定目录；`skill-registry-ops` 删除 `created_by` 查找与"no user associated"失败分支。结果文件路径与 requestId 校验不变。
+
+**D6 兼容范围（须写进交付记录）。**
+
+- 旧 `data/skills/{userId}/`、`data/config/user-cli/{ownerId}/`、`data/agent-profile-runtime/{ownerId}/` 不再读取，不删除、不搬迁（方案 P8，用户已接受重新安装/重新登录）。
+- 本机实测这些目录都不存在，因此实际兼容影响为零；测试库/其他部署按方案 P8 处理。
+- Agent 档案的 `runtime_policy.skills.ids` 存储格式不变，仍是不带前缀的 Skill id。
+
+## 4. 改动范围
+
+| 文件                              | 改动                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------- |
+| `src/routes/skills.ts`            | 路径与 manifest 去 userId；锁收敛；所有路由删除 `authUser`；导出函数签名去 userId |
+| `src/capability-lock.ts`          | 新增 `ACCOUNT_CAPABILITY_LOCK_KEY`                                                |
+| `src/ipc/skill-registry-ops.ts`   | 删除 owner 查找与 userId 透传                                                     |
+| `src/agent-profile-policy.ts`     | Skills 校验根改固定目录（MCP 部分不动）                                           |
+| `src/agent-builder.ts`            | 能力目录 Skills 根改固定目录                                                      |
+| `src/agent-capability-preview.ts` | managed Skill 层根改固定目录（MCP 部分不动）                                      |
+| `src/claude-context-resolver.ts`  | `userSkillsDir` 改固定目录并去掉 ownerId 门槛                                     |
+| `src/container-runner.ts`         | 自定义策略源改固定目录；派生缓存去 owner 段；feishu-cli 固定目录                  |
+| `CLAUDE.md`                       | §7 `skills/{userId}/` → `skills/`；补 `config/user-cli/` 说明                     |
+| `tests/**`                        | 上列路径夹具改为固定目录；新增 THESIS-36 契约测试                                 |
+| `docs/**`                         | 本 plan、issue 状态与交付记录、README 索引、审查记录                              |
+
+## 5. 非目标
+
+- 不动 builtin（`data/builtin-skills`）、宿主机（`~/.claude/skills`）、项目（`container/skills`）、工作区（`.claude/skills`）四层 Skills。
+- 不删除磁盘上的旧目录、不写数据搬迁、不改数据库 schema。
+- 不动 MCP（THESIS-37）、不动 IM 访问控制与 Feishu 账号归属校验。
+- 不拆 `src/routes/skills.ts`、不改容器内路径、不新增依赖。
+- 不改 `src/index.ts`（THESIS-28 至 31 的范围）。
+
+## 6. TDD 用例
+
+新增 `tests/thesis-36-single-dir-skills.test.ts`：
+
+1. **Red（路由）**：mock 登录用户 id 为 `single-dir-user`，ZIP 导入 Skill 后目录落在 `data/skills/review`、manifest 落在 `data/skills/.skills-manifest.json`，且 `data/skills/single-dir-user` 不存在；列表、禁用、删除都在固定目录生效。
+2. **Red（Agent 选择与挂载）**：`buildVolumeMounts` 使用 custom Skills 策略时，`/workspace/effective-skills/{id}` 的宿主源指向 `data/skills/{id}`（经派生缓存符号链接 realpath），派生缓存路径不含 owner 段；`/home/node/.feishu-cli` 的宿主源为 `data/config/user-cli/feishu-cli`。
+3. **Red（resolver）**：`buildClaudeContextPlan` 在无 `created_by` 的工作区也返回固定 `userSkillsDir`，且该目录等于 `dataDir/skills`。
+
+既有测试同步改路径夹具；断言强度不降：`container-session-permissions` 对入口脚本的断言不变，`routes-skills-*` 的安全与运行时失效断言保留。
+
+## 7. 验收条件
+
+1. `npm run verify` 六步全绿；`node scripts/check-scope.mjs` 通过。
+2. 新增与改写用例覆盖：安装/列出/详情/禁用/删除/导入/重装均在固定目录；Agent 选择后可挂载；feishu-cli 挂载源固定。
+3. `git grep -n "skills', userId\|skills', ownerId\|user-cli', ownerId" -- src` 无命中；`data/skills/{userId}` 类路径只出现在测试的"不应存在"负向断言。
+4. **人工冒烟（用户）**：能力 → Skills 安装一个 Skill，给 Agent 选上并对话调用；容器模式与宿主机模式各一次。
+
+## 8. 风险与回滚
+
+- 合入后本机原先按账号安装的个人 Skills 与 feishu-cli 登录态不再显示/不再复用，需要重新安装与登录（方案 P8 已接受；本机当前无这些目录）。
+- 派生缓存路径变化后旧缓存不被读取；新路径首次使用会重建，旧目录留在磁盘不清理。
+- 回滚：`git revert <提交号>`。
+- 并行：THESIS-35 已完成但基线未含（main 正在合入），两者都改 `src/routes/skills.ts` 的锁导入与 `capability-lock.ts`；后合入方按"固定目录 + 账户锁键"合并。THESIS-37 与本包共享 `agent-profile-policy`/`agent-builder`/`agent-capability-preview`/`container-runner` 文件但不同区域（MCP vs Skills）。
+
+## 9. 执行偏差与审查处置
+
+（交付时填）
+
+## 10. 审查
+
+两轮独立会话审查（规格符合性 / 代码质量），输入限本 plan、`git diff 234ad7f..HEAD` 与门禁输出；结论追加到 `docs/审查记录.md`。
