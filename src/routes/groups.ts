@@ -2404,24 +2404,4 @@ groupRoutes.put('/:jid/env', authMiddleware, async (c) => {
   }
 });
 
-// --- MCP Configuration Routes (retired) ---
-
-// ISSUE-07 批次B 项2：这两条是假成功路由——PUT 曾回显请求值并返回
-// success:true，但 db 层 setRegisteredGroup 永远写入 mcp_mode='inherit' /
-// selected_mcps=null，行解析器也不映射这两列，GET 因此永远读不回。已拍板
-// 下线：固定返回 410，不再触达数据库，也不做鉴权/存在性检查。
-const MCP_LEGACY_ROUTE_GONE =
-  'This endpoint has been removed: it never persisted workspace MCP configuration ' +
-  '(storage always kept inherit). Use user-level MCP configuration (/api/mcp-servers) instead.';
-
-// GET /api/groups/:jid/mcp - 已下线（410）
-groupRoutes.get('/:jid/mcp', (c) => {
-  return c.json({ error: MCP_LEGACY_ROUTE_GONE }, 410);
-});
-
-// PUT /api/groups/:jid/mcp - 已下线（410）
-groupRoutes.put('/:jid/mcp', (c) => {
-  return c.json({ error: MCP_LEGACY_ROUTE_GONE }, 410);
-});
-
 export default groupRoutes;

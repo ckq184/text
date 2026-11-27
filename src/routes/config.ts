@@ -1251,20 +1251,7 @@ configRoutes.put('/system', authMiddleware, async (c) => {
   }
 
   try {
-    // Deprecated compatibility inputs. Accept them so stale Web clients do
-    // not fail the whole request, but never persist or apply them.
-    const effectiveSettings = { ...validation.data };
-    for (const key of [
-      'maxConcurrentHostProcesses',
-      'maxConcurrentScripts',
-      'scriptTimeout',
-      'taskBackfillGraceMs',
-      'maxRepliesPerTurn',
-      'maxTasksPerUser',
-    ] as const) {
-      delete effectiveSettings[key];
-    }
-    const saved = saveSystemSettings(effectiveSettings);
+    const saved = saveSystemSettings(validation.data);
     const response = toSystemSettingsResponse(saved);
     return c.json(response);
   } catch (err) {

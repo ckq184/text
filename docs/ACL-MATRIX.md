@@ -35,7 +35,7 @@
 ### 1.2 登录会话
 
 - Cookie 会话使用 HMAC 签名，密钥来自环境变量、持久文件或首次自动生成。
-- 除公开接口外，所有业务 API 路由都经过 `authMiddleware`：缺少有效 Cookie、会话过期、账号被禁用或删除时返回 401/403。历史兼容的 410 入口除外。
+- 除公开接口外，所有业务 API 路由都经过 `authMiddleware`：缺少有效 Cookie、会话过期、账号被禁用或删除时返回 401/403。
 - 登录失败统一返回泛化错误；密码校验始终执行 bcrypt 比较（含不存在的账号），避免时序侧信道。
 - 登录限流按 `username:ip` 与 `username` 两级计数：默认 5 次 / 15 分钟，按用户名的全局窗口为 1 小时；超限返回 429 与重试秒数。
 - 会话、个人资料、密码、头像等接口只作用于当前登录账号，不接受客户端指定其他 owner。
@@ -102,7 +102,7 @@ Host 执行是额外边界：真正启动 Host Runner 前用 `canExecuteOnHost()
 - 读取（列表、搜索、详情、versions）要求 `canAccessGroup()`；创建、更新、忘记要求 `canModifyGroup()`。
 - 没有跨 owner bypass；目标 Workspace 或 item 不存在、授权失败均返回 404。
 - Scheduled Run 与 SDK Task Sub-Agent 可以读取，但不能写入 Workspace Memory；限制由 MCP 暴露面与主进程 IPC broker 共同执行，不能由模型参数扩大。
-- 旧 `/api/memory/sources`、`/api/memory/search`、`/api/memory/file`、`/api/memory/global` 只要求有效登录，但固定返回 410，不提供旧文件读取或兼容写入。
+- 旧 `/api/memory/sources`、`/api/memory/search`、`/api/memory/file`、`/api/memory/global` 已删除（404），不提供旧文件读取或兼容写入。
 
 #### 1.5.5 CKQClaw Owner Profile
 

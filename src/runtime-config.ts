@@ -8,9 +8,6 @@ import { logger } from './logger.js';
 import { stripOneMillionSuffix } from './model-suffix.js';
 
 const MAX_FIELD_LENGTH = 2000;
-const DEFAULT_THIRD_PARTY_PROFILE_ID = 'default';
-const DEFAULT_THIRD_PARTY_PROFILE_NAME = '默认第三方';
-const OFFICIAL_CLAUDE_PROFILE_ID = '__official__';
 
 /**
  * 写加密 / OAuth / IM 凭据等含敏感数据的 JSON 配置文件。
@@ -66,10 +63,8 @@ const CLAUDE_CONFIG_AUDIT_FILE = path.join(
   CLAUDE_CONFIG_DIR,
   'claude-provider.audit.log',
 );
-const CLAUDE_CUSTOM_ENV_FILE = path.join(
-  CLAUDE_CONFIG_DIR,
-  'claude-custom-env.json',
-);
+// 非 V5 配置会在每次读取时命中；同一版本只报一次 error，避免监控轮询刷屏。
+const reportedUnsupportedConfigVersions = new Set<string>();
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RESERVED_CLAUDE_ENV_KEYS = new Set([
   'CLAUDE_CODE_OAUTH_TOKEN',
@@ -218,7 +213,6 @@ function isDangerousEnvKey(key: string): boolean {
   );
 }
 const MAX_CUSTOM_ENV_ENTRIES = 50;
-const MAX_THIRD_PARTY_PROFILES = 20;
 
 export interface ClaudeOAuthCredentials {
   accessToken: string;
@@ -245,16 +239,6 @@ export interface ClaudeProviderConfig {
   updatedAt: string | null;
 }
 
-interface ClaudeThirdPartyProfile {
-  id: string;
-  name: string;
-  anthropicBaseUrl: string;
-  anthropicAuthToken: string;
-  anthropicModel: string;
-  updatedAt: string | null;
-  customEnv: Record<string, string>;
-}
-
 interface SecretPayload {
   anthropicAuthToken: string;
   anthropicApiKey: string;
@@ -266,50 +250,6 @@ interface EncryptedSecrets {
   iv: string;
   tag: string;
   data: string;
-}
-
-interface StoredClaudeProviderConfigV2 {
-  version: 2;
-  anthropicBaseUrl: string;
-  updatedAt: string;
-  secrets: EncryptedSecrets;
-}
-
-interface StoredClaudeThirdPartyProfileV1 {
-  id: string;
-  name: string;
-  anthropicBaseUrl: string;
-  anthropicModel: string;
-  updatedAt: string;
-  secrets: EncryptedSecrets;
-  customEnv?: Record<string, string>;
-}
-
-interface StoredClaudeProviderConfigV3 {
-  version: 3;
-  activeProfileId: string;
-  profiles: StoredClaudeThirdPartyProfileV1[];
-  official: {
-    updatedAt: string;
-    secrets: EncryptedSecrets;
-    customEnv?: Record<string, string>;
-  };
-}
-
-interface StoredClaudeProviderConfigLegacy {
-  anthropicBaseUrl?: string;
-  anthropicAuthToken?: string;
-  anthropicApiKey?: string;
-  claudeCodeOauthToken?: string;
-  updatedAt?: string;
-}
-
-interface ClaudeStoredStateV3Resolved {
-  activeProfileId: string;
-  profiles: StoredClaudeThirdPartyProfileV1[];
-  officialSecrets: SecretPayload;
-  officialUpdatedAt: string | null;
-  officialCustomEnv: Record<string, string>;
 }
 
 // ─── V5 模型配置（每项都是一套完整 Provider 运行环境）──────────
@@ -326,7 +266,7 @@ const DEFAULT_BALANCING_CONFIG: BalancingConfig = {
   recoveryIntervalMs: 300_000,
 };
 
-/** V4 磁盘格式 — 每个供应商的 secrets 独立加密 */
+/** V5 文件中的 provider 结构（字段命名沿用自 V4） */
 interface StoredProviderV4 {
   id: string;
   name: string;
@@ -339,13 +279,6 @@ interface StoredProviderV4 {
   contextWindow?: ContextWindowPreset;
   secrets: EncryptedSecrets;
   customEnv?: Record<string, string>;
-  updatedAt: string;
-}
-
-interface StoredClaudeProviderConfigV4 {
-  version: 4;
-  providers: StoredProviderV4[];
-  balancing: BalancingConfig;
   updatedAt: string;
 }
 
@@ -397,7 +330,6 @@ export interface UnifiedProviderPublic {
 }
 
 const MAX_PROVIDERS = 20;
-const POOL_CONFIG_FILE = path.join(CLAUDE_CONFIG_DIR, 'provider-pool.json');
 
 interface ClaudeConfigAuditEntry {
   timestamp: string;
@@ -486,17 +418,6 @@ function normalizeProfileName(input: unknown): string {
   }
   if (value.length > 64) {
     throw new Error('Field too long: name');
-  }
-  return value;
-}
-
-function normalizeProfileId(input: unknown): string {
-  if (typeof input !== 'string') {
-    throw new Error('Invalid field: id');
-  }
-  const value = input.trim();
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(value)) {
-    throw new Error('Invalid field: id');
   }
   return value;
 }
@@ -646,306 +567,6 @@ function decryptSecrets(secrets: EncryptedSecrets): SecretPayload {
   return result;
 }
 
-function readLegacyConfig(
-  raw: StoredClaudeProviderConfigLegacy,
-): ClaudeProviderConfig {
-  return buildConfig(
-    {
-      anthropicBaseUrl: raw.anthropicBaseUrl ?? '',
-      anthropicAuthToken: raw.anthropicAuthToken ?? '',
-      anthropicApiKey: raw.anthropicApiKey ?? '',
-      claudeCodeOauthToken: raw.claudeCodeOauthToken ?? '',
-      claudeOAuthCredentials: null,
-      anthropicModel: process.env.ANTHROPIC_MODEL || '',
-    },
-    typeof raw.updatedAt === 'string' ? raw.updatedAt : null,
-  );
-}
-
-function toStoredProfile(
-  profile: ClaudeThirdPartyProfile,
-): StoredClaudeThirdPartyProfileV1 {
-  const sanitizedEnv = sanitizeCustomEnvMap(profile.customEnv || {}, {
-    skipReservedClaudeKeys: true,
-  });
-  return {
-    id: normalizeProfileId(profile.id),
-    name: normalizeProfileName(profile.name),
-    anthropicBaseUrl: normalizeBaseUrl(profile.anthropicBaseUrl),
-    anthropicModel: normalizeModel(profile.anthropicModel),
-    updatedAt: profile.updatedAt || new Date().toISOString(),
-    secrets: encryptSecrets({
-      anthropicAuthToken: normalizeSecret(
-        profile.anthropicAuthToken,
-        'anthropicAuthToken',
-      ),
-      anthropicApiKey: '',
-      claudeCodeOauthToken: '',
-      claudeOAuthCredentials: null,
-    }),
-    ...(Object.keys(sanitizedEnv).length > 0
-      ? { customEnv: sanitizedEnv }
-      : {}),
-  };
-}
-
-function fromStoredProfile(
-  stored: StoredClaudeThirdPartyProfileV1,
-): ClaudeThirdPartyProfile {
-  const secrets = decryptSecrets(stored.secrets);
-  return {
-    id: normalizeProfileId(stored.id),
-    name: normalizeProfileName(stored.name),
-    anthropicBaseUrl: normalizeBaseUrl(stored.anthropicBaseUrl),
-    anthropicAuthToken: secrets.anthropicAuthToken,
-    anthropicModel: normalizeModel(
-      stored.anthropicModel ?? (stored as any).ckqclawModel ?? '',
-    ),
-    updatedAt: stored.updatedAt || null,
-    customEnv: sanitizeCustomEnvMap(stored.customEnv || {}, {
-      skipReservedClaudeKeys: true,
-    }),
-  };
-}
-
-function makeDefaultThirdPartyProfile(
-  config: ClaudeProviderConfig,
-): ClaudeThirdPartyProfile {
-  return {
-    id: DEFAULT_THIRD_PARTY_PROFILE_ID,
-    name: DEFAULT_THIRD_PARTY_PROFILE_NAME,
-    anthropicBaseUrl: config.anthropicBaseUrl,
-    anthropicAuthToken: config.anthropicAuthToken,
-    anthropicModel: normalizeModel(
-      config.anthropicModel || process.env.ANTHROPIC_MODEL || '',
-    ),
-    updatedAt: config.updatedAt || new Date().toISOString(),
-    customEnv: {},
-  };
-}
-
-function normalizeOfficialSecrets(input: SecretPayload): SecretPayload {
-  return {
-    anthropicAuthToken: '',
-    anthropicApiKey: normalizeSecret(
-      input.anthropicApiKey ?? '',
-      'anthropicApiKey',
-    ),
-    claudeCodeOauthToken: normalizeSecret(
-      input.claudeCodeOauthToken ?? '',
-      'claudeCodeOauthToken',
-    ),
-    claudeOAuthCredentials: input.claudeOAuthCredentials ?? null,
-  };
-}
-
-function isOfficialClaudeMode(activeProfileId: string): boolean {
-  return activeProfileId === OFFICIAL_CLAUDE_PROFILE_ID;
-}
-
-function buildOfficialClaudeProviderConfig(
-  officialSecrets: SecretPayload,
-  officialUpdatedAt: string | null,
-): ClaudeProviderConfig {
-  return buildConfig(
-    {
-      anthropicBaseUrl: '',
-      anthropicAuthToken: '',
-      anthropicApiKey: officialSecrets.anthropicApiKey,
-      claudeCodeOauthToken: officialSecrets.claudeCodeOauthToken,
-      claudeOAuthCredentials: officialSecrets.claudeOAuthCredentials ?? null,
-      anthropicModel: '',
-    },
-    officialUpdatedAt,
-  );
-}
-
-function normalizeStoredState(
-  state: ClaudeStoredStateV3Resolved,
-): ClaudeStoredStateV3Resolved {
-  const normalizedProfiles = state.profiles
-    .map((item) => fromStoredProfile(item))
-    .slice(0, MAX_THIRD_PARTY_PROFILES)
-    .map((profile) => toStoredProfile(profile));
-
-  const officialSecrets = normalizeOfficialSecrets(state.officialSecrets);
-  const officialMode = isOfficialClaudeMode(state.activeProfileId);
-  let officialCustomEnv = sanitizeCustomEnvMap(state.officialCustomEnv || {}, {
-    skipReservedClaudeKeys: true,
-  });
-
-  // Lazy migration: if all profiles have empty customEnv, migrate from legacy global file
-  const allEmpty =
-    Object.keys(officialCustomEnv).length === 0 &&
-    normalizedProfiles.every(
-      (p) => !p.customEnv || Object.keys(p.customEnv).length === 0,
-    );
-  if (allEmpty) {
-    try {
-      if (fs.existsSync(CLAUDE_CUSTOM_ENV_FILE)) {
-        const parsed = JSON.parse(
-          fs.readFileSync(CLAUDE_CUSTOM_ENV_FILE, 'utf-8'),
-        ) as { customEnv?: Record<string, string> };
-        const legacyEnv = sanitizeCustomEnvMap(parsed.customEnv || {}, {
-          skipReservedClaudeKeys: true,
-        });
-        if (Object.keys(legacyEnv).length > 0) {
-          if (officialMode) {
-            officialCustomEnv = legacyEnv;
-          } else {
-            // Assign to the active profile
-            const activeIdx = normalizedProfiles.findIndex(
-              (p) => p.id === state.activeProfileId,
-            );
-            if (activeIdx >= 0) {
-              normalizedProfiles[activeIdx] = {
-                ...normalizedProfiles[activeIdx],
-                customEnv: legacyEnv,
-              };
-            }
-          }
-          logger.info('Migrated legacy global customEnv to active profile');
-        }
-      }
-    } catch (err) {
-      logger.warn({ err }, 'Failed to migrate legacy global customEnv');
-    }
-  }
-
-  if (normalizedProfiles.length === 0) {
-    if (officialMode) {
-      return {
-        activeProfileId: OFFICIAL_CLAUDE_PROFILE_ID,
-        profiles: [],
-        officialSecrets,
-        officialUpdatedAt: state.officialUpdatedAt,
-        officialCustomEnv,
-      };
-    }
-
-    const defaultProfile = toStoredProfile(
-      makeDefaultThirdPartyProfile({
-        anthropicBaseUrl: '',
-        anthropicAuthToken: '',
-        anthropicApiKey: '',
-        claudeCodeOauthToken: '',
-        claudeOAuthCredentials: null,
-        anthropicModel: process.env.ANTHROPIC_MODEL || '',
-        updatedAt: null,
-      }),
-    );
-    return {
-      activeProfileId: defaultProfile.id,
-      profiles: [defaultProfile],
-      officialSecrets,
-      officialUpdatedAt: state.officialUpdatedAt,
-      officialCustomEnv,
-    };
-  }
-
-  const hasActive = normalizedProfiles.some(
-    (item) => item.id === state.activeProfileId,
-  );
-  const activeProfileId = officialMode
-    ? OFFICIAL_CLAUDE_PROFILE_ID
-    : hasActive
-      ? state.activeProfileId
-      : normalizedProfiles[0].id;
-
-  return {
-    activeProfileId,
-    profiles: normalizedProfiles,
-    officialSecrets,
-    officialUpdatedAt: state.officialUpdatedAt,
-    officialCustomEnv,
-  };
-}
-
-function readStoredState(): ClaudeStoredStateV3Resolved | null {
-  if (!fs.existsSync(CLAUDE_CONFIG_FILE)) return null;
-  try {
-    const content = fs.readFileSync(CLAUDE_CONFIG_FILE, 'utf-8');
-    const parsed = JSON.parse(content) as Record<string, unknown>;
-
-    if (parsed.version === 3) {
-      const v3 = parsed as unknown as StoredClaudeProviderConfigV3;
-      const profiles = Array.isArray(v3.profiles) ? v3.profiles : [];
-      const officialSecrets = v3.official
-        ? decryptSecrets(v3.official.secrets)
-        : {
-            anthropicAuthToken: '',
-            anthropicApiKey: '',
-            claudeCodeOauthToken: '',
-            claudeOAuthCredentials: null,
-          };
-      return normalizeStoredState({
-        activeProfileId:
-          typeof v3.activeProfileId === 'string'
-            ? isOfficialClaudeMode(v3.activeProfileId)
-              ? OFFICIAL_CLAUDE_PROFILE_ID
-              : normalizeProfileId(v3.activeProfileId)
-            : DEFAULT_THIRD_PARTY_PROFILE_ID,
-        profiles: profiles as StoredClaudeThirdPartyProfileV1[],
-        officialSecrets,
-        officialUpdatedAt: v3.official?.updatedAt || null,
-        officialCustomEnv: v3.official?.customEnv || {},
-      });
-    }
-
-    if (parsed.version === 2) {
-      const v2 = parsed as unknown as StoredClaudeProviderConfigV2;
-      const secrets = decryptSecrets(v2.secrets);
-      const legacyConfig = buildConfig(
-        {
-          anthropicBaseUrl: v2.anthropicBaseUrl,
-          anthropicAuthToken: secrets.anthropicAuthToken,
-          anthropicApiKey: secrets.anthropicApiKey,
-          claudeCodeOauthToken: secrets.claudeCodeOauthToken,
-          claudeOAuthCredentials: secrets.claudeOAuthCredentials ?? null,
-          anthropicModel: process.env.ANTHROPIC_MODEL || '',
-        },
-        v2.updatedAt || null,
-      );
-      const profile = toStoredProfile(
-        makeDefaultThirdPartyProfile(legacyConfig),
-      );
-      return normalizeStoredState({
-        activeProfileId: profile.id,
-        profiles: [profile],
-        officialSecrets: {
-          anthropicAuthToken: '',
-          anthropicApiKey: legacyConfig.anthropicApiKey,
-          claudeCodeOauthToken: legacyConfig.claudeCodeOauthToken,
-          claudeOAuthCredentials: legacyConfig.claudeOAuthCredentials,
-        },
-        officialUpdatedAt: legacyConfig.updatedAt,
-        officialCustomEnv: {},
-      });
-    }
-
-    const legacy = readLegacyConfig(parsed as StoredClaudeProviderConfigLegacy);
-    const profile = toStoredProfile(makeDefaultThirdPartyProfile(legacy));
-    return normalizeStoredState({
-      activeProfileId: profile.id,
-      profiles: [profile],
-      officialSecrets: {
-        anthropicAuthToken: '',
-        anthropicApiKey: legacy.anthropicApiKey,
-        claudeCodeOauthToken: legacy.claudeCodeOauthToken,
-        claudeOAuthCredentials: legacy.claudeOAuthCredentials,
-      },
-      officialUpdatedAt: legacy.updatedAt,
-      officialCustomEnv: {},
-    });
-  } catch (err) {
-    logger.error(
-      { err, file: CLAUDE_CONFIG_FILE },
-      'Failed to read Claude provider config, falling back to defaults',
-    );
-    return null;
-  }
-}
-
 // ─── V5 模型配置 Read / Write / CRUD ───────────────────────────
 
 function toStoredProviderV4(provider: UnifiedProvider): StoredProviderV4 {
@@ -1006,107 +627,6 @@ function fromStoredProviderV4(stored: StoredProviderV4): UnifiedProvider {
   };
 }
 
-/** Migrate V3 stored state to V4 unified provider list */
-function migrateV3toV4(v3: ClaudeStoredStateV3Resolved): {
-  providers: UnifiedProvider[];
-  balancing: BalancingConfig;
-} {
-  const providers: UnifiedProvider[] = [];
-  const now = new Date().toISOString();
-
-  // 1. Official credentials → official provider (if any secret present)
-  const hasOfficial =
-    !!v3.officialSecrets.anthropicApiKey ||
-    !!v3.officialSecrets.claudeCodeOauthToken ||
-    !!v3.officialSecrets.claudeOAuthCredentials;
-  if (hasOfficial) {
-    providers.push({
-      id: OFFICIAL_CLAUDE_PROFILE_ID,
-      name: '官方 Claude',
-      type: 'official',
-      enabled: isOfficialClaudeMode(v3.activeProfileId),
-      weight: 1,
-      anthropicBaseUrl: '',
-      anthropicAuthToken: '',
-      anthropicModel: '',
-      anthropicApiKey: v3.officialSecrets.anthropicApiKey,
-      claudeCodeOauthToken: v3.officialSecrets.claudeCodeOauthToken,
-      claudeOAuthCredentials: v3.officialSecrets.claudeOAuthCredentials ?? null,
-      customEnv: v3.officialCustomEnv || {},
-      updatedAt: v3.officialUpdatedAt || now,
-    });
-  }
-
-  // 2. Each third-party profile → third_party provider
-  for (const stored of v3.profiles) {
-    const profile = fromStoredProfile(stored);
-    providers.push({
-      id: profile.id,
-      name: profile.name,
-      type: 'third_party',
-      enabled: profile.id === v3.activeProfileId,
-      weight: 1,
-      anthropicBaseUrl: profile.anthropicBaseUrl,
-      anthropicAuthToken: profile.anthropicAuthToken,
-      anthropicModel: profile.anthropicModel,
-      anthropicApiKey: '',
-      claudeCodeOauthToken: '',
-      claudeOAuthCredentials: null,
-      customEnv: profile.customEnv || {},
-      updatedAt: profile.updatedAt || now,
-    });
-  }
-
-  // 3. If provider-pool.json exists with mode=pool, use its members' enabled/weight
-  let balancing: BalancingConfig = { ...DEFAULT_BALANCING_CONFIG };
-  try {
-    if (fs.existsSync(POOL_CONFIG_FILE)) {
-      const poolContent = fs.readFileSync(POOL_CONFIG_FILE, 'utf-8');
-      const pool = JSON.parse(poolContent) as Record<string, unknown>;
-      if (pool.version === 1 && pool.mode === 'pool') {
-        const members = pool.members as Array<{
-          profileId: string;
-          weight: number;
-          enabled: boolean;
-        }>;
-        if (Array.isArray(members)) {
-          for (const member of members) {
-            const p = providers.find((pv) => pv.id === member.profileId);
-            if (p) {
-              p.enabled = member.enabled;
-              p.weight = Math.max(1, Math.min(100, member.weight || 1));
-            }
-          }
-        }
-        // Migrate strategy and thresholds
-        if (
-          typeof pool.strategy === 'string' &&
-          ['round-robin', 'weighted-round-robin', 'failover'].includes(
-            pool.strategy,
-          )
-        ) {
-          balancing.strategy = pool.strategy as BalancingConfig['strategy'];
-        }
-        if (typeof pool.unhealthyThreshold === 'number') {
-          balancing.unhealthyThreshold = pool.unhealthyThreshold;
-        }
-        if (typeof pool.recoveryIntervalMs === 'number') {
-          balancing.recoveryIntervalMs = pool.recoveryIntervalMs;
-        }
-      }
-    }
-  } catch (err) {
-    logger.warn({ err }, 'Failed to read provider-pool.json during migration');
-  }
-
-  // 4. Ensure at least one provider is enabled
-  if (providers.length > 0 && !providers.some((p) => p.enabled)) {
-    providers[0].enabled = true;
-  }
-
-  return { providers, balancing };
-}
-
 function resolveDefaultProviderId(
   providers: UnifiedProvider[],
   requestedId?: string | null,
@@ -1122,7 +642,11 @@ function resolveDefaultProviderId(
   );
 }
 
-/** Read V5 config, with automatic V3/V4 migration. */
+/**
+ * Read the V5 model configuration.
+ * Older formats are not migrated: they are reported as errors and treated as
+ * unconfigured, so the caller falls back to environment defaults.
+ */
 function readStoredStateV4(): {
   providers: UnifiedProvider[];
   balancing: BalancingConfig;
@@ -1133,74 +657,43 @@ function readStoredStateV4(): {
     const content = fs.readFileSync(CLAUDE_CONFIG_FILE, 'utf-8');
     const parsed = JSON.parse(content) as Record<string, unknown>;
 
-    if (parsed.version === 5) {
-      const v5 = parsed as unknown as StoredClaudeProviderConfigV5;
-      const providers = v5.providers.map(fromStoredProviderV4);
-      return {
-        providers,
-        defaultProviderId: resolveDefaultProviderId(
-          providers,
-          v5.defaultProviderId,
-        ),
-        balancing: {
-          strategy: v5.balancing?.strategy || DEFAULT_BALANCING_CONFIG.strategy,
-          unhealthyThreshold:
-            v5.balancing?.unhealthyThreshold ??
-            DEFAULT_BALANCING_CONFIG.unhealthyThreshold,
-          recoveryIntervalMs:
-            v5.balancing?.recoveryIntervalMs ??
-            DEFAULT_BALANCING_CONFIG.recoveryIntervalMs,
-        },
-      };
+    if (parsed.version !== 5) {
+      const version = parsed.version ?? null;
+      const reportKey = `${CLAUDE_CONFIG_FILE}:${String(version)}`;
+      const context = { file: CLAUDE_CONFIG_FILE, version };
+      if (!reportedUnsupportedConfigVersions.has(reportKey)) {
+        reportedUnsupportedConfigVersions.add(reportKey);
+        logger.error(
+          context,
+          'Unsupported Claude model configuration version; treating as unconfigured',
+        );
+      } else {
+        logger.debug(
+          context,
+          'Unsupported Claude model configuration version (already reported)',
+        );
+      }
+      return null;
     }
 
-    if (parsed.version === 4) {
-      const v4 = parsed as unknown as StoredClaudeProviderConfigV4;
-      const providers = v4.providers.map(fromStoredProviderV4);
-      const migrated = {
+    const v5 = parsed as unknown as StoredClaudeProviderConfigV5;
+    const providers = v5.providers.map(fromStoredProviderV4);
+    return {
+      providers,
+      defaultProviderId: resolveDefaultProviderId(
         providers,
-        defaultProviderId: resolveDefaultProviderId(providers),
-        balancing: {
-          strategy: v4.balancing?.strategy || DEFAULT_BALANCING_CONFIG.strategy,
-          unhealthyThreshold:
-            v4.balancing?.unhealthyThreshold ??
-            DEFAULT_BALANCING_CONFIG.unhealthyThreshold,
-          recoveryIntervalMs:
-            v4.balancing?.recoveryIntervalMs ??
-            DEFAULT_BALANCING_CONFIG.recoveryIntervalMs,
-        },
-      };
-      writeStoredStateV4(
-        migrated.providers,
-        migrated.balancing,
-        migrated.defaultProviderId,
-      );
-      logger.info(
-        { defaultProviderId: migrated.defaultProviderId },
-        'Migrated Claude model configuration from V4 to V5',
-      );
-      return migrated;
-    }
-
-    // V3 or older → read as V3, then migrate
-    const v3 = readStoredState();
-    if (!v3) return null;
-
-    const migrated = migrateV3toV4(v3);
-
-    const defaultProviderId = resolveDefaultProviderId(migrated.providers);
-    // Auto-save as V5 on first read (lazy migration)
-    writeStoredStateV4(
-      migrated.providers,
-      migrated.balancing,
-      defaultProviderId,
-    );
-    logger.info(
-      { providerCount: migrated.providers.length, defaultProviderId },
-      'Migrated Claude provider config from V3 to V5',
-    );
-
-    return { ...migrated, defaultProviderId };
+        v5.defaultProviderId,
+      ),
+      balancing: {
+        strategy: v5.balancing?.strategy || DEFAULT_BALANCING_CONFIG.strategy,
+        unhealthyThreshold:
+          v5.balancing?.unhealthyThreshold ??
+          DEFAULT_BALANCING_CONFIG.unhealthyThreshold,
+        recoveryIntervalMs:
+          v5.balancing?.recoveryIntervalMs ??
+          DEFAULT_BALANCING_CONFIG.recoveryIntervalMs,
+      },
+    };
   } catch (err) {
     logger.error(
       { err, file: CLAUDE_CONFIG_FILE },
@@ -1742,10 +1235,6 @@ export function getActiveProfileCustomEnv(): Record<string, string> {
   });
 }
 
-/**
- * Resolve config AND customEnv for a profileId in a single disk read.
- * Used by container-runner to avoid double readStoredState() calls.
- */
 export function appendClaudeConfigAudit(
   actor: string,
   action: string,

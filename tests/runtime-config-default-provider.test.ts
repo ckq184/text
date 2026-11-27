@@ -115,30 +115,6 @@ describe('default model configuration', () => {
     });
     expect(db.getSessionProviderId('model-workspace')).toBe(selected.id);
   });
-
-  test('migrates V4 by choosing the first enabled configuration', () => {
-    const stored = JSON.parse(fs.readFileSync(configFile, 'utf8')) as Record<
-      string,
-      unknown
-    >;
-    stored.version = 4;
-    delete stored.defaultProviderId;
-    fs.writeFileSync(configFile, `${JSON.stringify(stored, null, 2)}\n`);
-
-    const firstEnabledId = runtimeConfig
-      .getProviders()
-      .find((provider) => provider.enabled)!.id;
-    expect(runtimeConfig.getDefaultProviderId()).toBe(firstEnabledId);
-
-    const migrated = JSON.parse(fs.readFileSync(configFile, 'utf8')) as {
-      version: number;
-      defaultProviderId: string;
-    };
-    expect(migrated).toMatchObject({
-      version: 5,
-      defaultProviderId: firstEnabledId,
-    });
-  });
 });
 
 describe('provider context window declaration (任务AL)', () => {

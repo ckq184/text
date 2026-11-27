@@ -22,8 +22,8 @@ function config(patch: Partial<ClaudeProviderConfig>): ClaudeProviderConfig {
 
 // Always pass an explicit (empty) profileCustomEnv so buildClaudeEnvLines does
 // NOT fall through to getActiveProfileCustomEnv() → readStoredStateV4(), which
-// reads (and may lazily migrate-write) the real on-disk claude-provider.json.
-// Keeping the test hermetic avoids leaking ambient config and disk mutation.
+// reads the real on-disk claude-provider.json. Keeping the test hermetic avoids
+// leaking ambient config into the assertions.
 const NO_CUSTOM_ENV: Record<string, string> = {};
 
 describe('buildClaudeEnvLines', () => {

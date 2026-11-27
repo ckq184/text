@@ -91,13 +91,7 @@ export type SettingsTab =
   | 'preferences'
   | 'my-channels'
   | 'security'
-  | 'groups'
-  | 'agent-profiles'
-  | 'memory'
-  | 'skills'
-  | 'mcp-servers'
   | 'about'
-  | 'bindings'
   | 'monitor';
 
 export function getErrorMessage(err: unknown, fallback: string): string {

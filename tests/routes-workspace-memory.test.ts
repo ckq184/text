@@ -461,7 +461,7 @@ describe('Workspace Memory v2 routes', () => {
       ['/global', 'GET'],
       ['/global', 'PUT'],
     ]) {
-      expect((await request(url, method)).status).toBe(410);
+      expect((await request(url, method)).status).toBe(404);
     }
   });
 });

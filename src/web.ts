@@ -114,8 +114,6 @@ import {
   WEB_PORT,
   SESSION_COOKIE_NAME_SECURE,
   SESSION_COOKIE_NAME_PLAIN,
-  LEGACY_SESSION_COOKIE_NAME_SECURE,
-  LEGACY_SESSION_COOKIE_NAME_PLAIN,
 } from './config.js';
 import { logger } from './logger.js';
 import { RunStreamFence } from './run-stream-fence.js';
@@ -1049,27 +1047,22 @@ function setupWebSocket(server: any): WebSocketServer {
     }
 
     // Verify session cookie (HMAC signature + DB lookup).
-    // WebSocket upgrade cannot return Set-Cookie, so legacy cookies are
-    // accepted here but upgraded on the next HTTP request instead.
     const cookieHeader = request.headers.cookie as string | undefined;
     const allCookieValues = [
       ...getAllCookieValues(cookieHeader, SESSION_COOKIE_NAME_SECURE),
       ...getAllCookieValues(cookieHeader, SESSION_COOKIE_NAME_PLAIN),
-      ...getAllCookieValues(cookieHeader, LEGACY_SESSION_COOKIE_NAME_SECURE),
-      ...getAllCookieValues(cookieHeader, LEGACY_SESSION_COOKIE_NAME_PLAIN),
     ];
     if (allCookieValues.length === 0) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return;
     }
-    const verifyResult = tryVerifyAny(allCookieValues);
-    if (!verifyResult) {
+    const token = tryVerifyAny(allCookieValues);
+    if (!token) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return;
     }
-    const token = verifyResult.token;
 
     const session = getCachedSessionWithUser(token);
     if (!session) {

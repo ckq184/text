@@ -62,10 +62,11 @@ describe('THESIS-18 S1/S2: OAuth 用量死导出', () => {
 });
 
 describe('THESIS-18 S3: resolveProfileToConfig', () => {
-  test('无调用方函数删除，孤儿 helper 按非目标保留', () => {
+  test('无调用方函数删除', () => {
     expect(filesMatching(/\bresolveProfileToConfig\b/)).toEqual([]);
-    // 非目标：不做清单外清理，S3 产生的孤儿只登记不删。
-    expect(read('src/runtime-config.ts')).toMatch(
+    // 当时登记为"孤儿只登记不删"的 buildOfficialClaudeProviderConfig
+    // 已由 THESIS-23 随 pre-V5 供应商配置迁移一起删除。
+    expect(read('src/runtime-config.ts')).not.toMatch(
       /function buildOfficialClaudeProviderConfig\(/,
     );
   });

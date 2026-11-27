@@ -41,7 +41,7 @@ describe('settings information architecture', () => {
     );
   });
 
-  test('moves product resources out of settings while preserving old links', () => {
+  test('removes legacy settings links and route redirects', () => {
     const app = read('web/src/App.tsx');
     const settings = read('web/src/pages/SettingsPage.tsx');
     const navItems = read('web/src/components/layout/nav-items.ts');
@@ -52,18 +52,15 @@ describe('settings information architecture', () => {
     // THESIS-21：运行状态对唯一账号开放，不再有角色路由守卫。
     expect(app).toContain('path="/monitor"');
     expect(app).not.toContain('requireAdmin');
-    expect(settings).toContain("skills: '/capabilities/skills'");
-    expect(settings).toContain("'mcp-servers': '/capabilities/mcp'");
-    expect(settings).not.toContain("plugins: '/capabilities/plugins'");
-    expect(settings).toContain(
-      "bindings: '/settings?tab=my-channels&view=bindings'",
+    // THESIS-23：旧地址重定向已删除，未知路径由 `*` 兜底到 /chat。
+    expect(app).not.toMatch(/path="\/(groups|skills|mcp-servers)"/);
+    expect(app).toContain('path="*"');
+    expect(app).toContain('element={<Navigate to="/chat" replace />}');
+    expect(settings).not.toContain('LEGACY_TAB_ROUTES');
+    expect(settings).not.toContain("'automation'");
+    expect(settings).not.toMatch(
+      /'(groups|agent-profiles|memory|skills|mcp-servers|bindings)'/,
     );
-    // ISSUE-11 A6：LEGACY_TAB_ROUTES 全量映射补锁（skills/mcp/bindings 三条
-    // 已由上方锁定，此处补 groups/agent-profiles/memory 三条）。
-    expect(settings).toContain("groups: '/chat'");
-    expect(settings).toContain("'agent-profiles': '/agent-profiles'");
-    expect(settings).toContain("memory: '/memory'");
-    expect(settings).not.toContain("usage: '/usage'");
     expect(navItems).toContain("label: '能力库'");
     expect(capabilities).toMatch(/能力库[\s\S]*具体智能体的“能力配置”/);
   });
@@ -122,7 +119,8 @@ describe('settings information architecture', () => {
     )?.[1];
     expect(validTabs).toBeDefined();
     expect(validTabs).not.toContain("'automation'");
-    expect(page).toContain("rawTabValue === 'automation' ? 'system'");
+    // THESIS-23：automation 特判随旧 tab 重定向一起删除。
+    expect(page).not.toContain("'automation'");
     expect(system).toMatch(/Pi 运行时在上下文接近窗口\s+上限时自动压缩/);
     // ISSUE-04 ⑤：百分比/固定阈值旋钮已下线（注记如实说明，控件不再提供）
     expect(system).toMatch(/历史百分比与固定阈值配置已于 Pi 运行时下线/);
@@ -142,7 +140,7 @@ describe('settings information architecture', () => {
     expect(system).not.toContain('普通成员仍固定使用');
     // THESIS-21：单账号下设置页不再按角色回退或隐藏系统配置 tab。
     expect(page).not.toMatch(/isAdmin|canAccessSystemSettings|SYSTEM_TABS/);
-    expect(page).toContain('VALID_TABS.includes(raw)');
+    expect(page).toContain('VALID_TABS.includes(rawTab)');
     expect(page).toContain("return 'claude';");
   });
 

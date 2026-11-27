@@ -74,9 +74,6 @@ Public：
 - `GET /api/groups/:jid/messages`
 - `DELETE /api/groups/:jid/messages/:messageId`
 - `GET|PUT /api/groups/:jid/env`
-- `GET|PUT /api/groups/:jid/mcp`，已下线（410）：该路由从未真正持久化工作区
-  MCP 配置（数据库始终写 `inherit`），请改用用户级 MCP 配置
-  （`/api/mcp-servers`）
 - `POST /api/messages`
 - `GET /api/follow-ups`
 - `POST /api/follow-ups/:messageId/action`
@@ -489,7 +486,7 @@ idempotency key 被不同请求复用时返回 409 `idempotency_conflict`。校�
 400；无权访问和不存在统一返回 404，避免泄露 Workspace 是否存在。
 
 旧的 `/api/memory/sources`、`/api/memory/search`、`/api/memory/file` 和
-`/api/memory/global` 已退役并返回 410。旧文件只保留用于显式离线导出/迁移，
+`/api/memory/global` 已删除并返回 404。旧文件只保留用于显式离线导出/迁移，
 Web 和 Runtime 不再把它们当作第二个可写真相源。
 
 完整产品边界与交互约定见
@@ -501,7 +498,6 @@ Web 和 Runtime 不再把它们当作第二个可写真相源。
 
 - `GET /api/health`，Public
 - `GET /api/status`
-- `POST /api/status/groups/:folder/switch-provider`
 - `GET /api/status/channel-outbox/uncertain`
 - `POST /api/status/channel-outbox/:id/resolve`
 - `POST /api/docker/pull`
