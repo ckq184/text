@@ -18,7 +18,7 @@ const repoRoot = path.resolve(
 const read = (relative: string) =>
   fs.readFileSync(path.join(repoRoot, relative), 'utf8').replace(/\r\n/g, '\n');
 
-/** 被搬出 index.ts 的函数（issue 范围：分发、17 个 handler、recall/title/spawn）。 */
+/** 被搬出 index.ts 的函数（issue 范围：分发、15 个 handler、recall/title/spawn 与簇内 helper）。 */
 const MOVED_FUNCTIONS = [
   'handleCommand',
   'handleClearCommand',
@@ -39,6 +39,13 @@ const MOVED_FUNCTIONS = [
   'generateAndApplyLLMTitle',
   'resolveSpawnWorkspace',
   'handleSpawnCommand',
+  'collectWorkspaces',
+  'resolveBindingTarget',
+  'findWebJidForFolder',
+  'findGroupNameByFolder',
+  'getConversationContext',
+  'readChannelAccountOwnerOpenId',
+  'resolveFeishuOwnerOpenIdForGroup',
 ] as const;
 
 /** 新目录内每个文件应定义的函数（同目录内不得重复定义）。 */
@@ -88,8 +95,14 @@ function listImCommandFiles(): string[] {
     .map((entry) => path.posix.join('src/im-commands', entry.name));
 }
 
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
 function defines(source: string, name: string): boolean {
-  return new RegExp(`function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(`).test(source);
+  return new RegExp(`function\\s+${name}\\s*(?:<[^>]*>)?\\s*\\(`).test(
+    stripComments(source),
+  );
 }
 
 function filesDefining(name: string): string[] {
@@ -97,13 +110,16 @@ function filesDefining(name: string): string[] {
 }
 
 describe('THESIS-29 IM 命令拆分结构', () => {
-  test('src/index.ts 不再定义命令簇函数', () => {
+  test('src/index.ts 不再定义命令簇函数与非函数符号', () => {
     const source = read('src/index.ts');
     for (const name of MOVED_FUNCTIONS) {
       expect(defines(source, name), `${name} 应已搬出 src/index.ts`).toBe(
         false,
       );
     }
+    const stripped = stripComments(source);
+    expect(stripped).not.toMatch(/interface\s+SpawnWorkspace\b/);
+    expect(stripped).not.toMatch(/const\s+recallCooldowns\b/);
   });
 
   test('新目录按约定文件定义被搬函数，且全目录只有一处定义', () => {
@@ -139,6 +155,44 @@ describe('THESIS-29 IM 命令拆分结构', () => {
       'disallow',
       'allowlist',
     ]);
+  });
+
+  test('每个命令标签仍映射到对应 handler', () => {
+    const source = read('src/im-commands/index.ts');
+    const mapping: Record<string, string> = {};
+    let pending: string[] = [];
+    for (const line of source.split('\n')) {
+      const caseMatch = line.match(/^\s*case '([a-z_]+)':/);
+      if (caseMatch) {
+        pending.push(caseMatch[1]);
+        continue;
+      }
+      const returnMatch = line.match(/^\s*return (handle[A-Za-z]+)\(/);
+      if (returnMatch && pending.length > 0) {
+        for (const cmd of pending) mapping[cmd] = returnMatch[1];
+        pending = [];
+      }
+    }
+    expect(mapping).toEqual({
+      clear: 'handleClearCommand',
+      list: 'handleListCommand',
+      ls: 'handleListCommand',
+      status: 'handleStatusCommand',
+      recall: 'handleRecallCommand',
+      rc: 'handleRecallCommand',
+      where: 'handleWhereCommand',
+      unbind: 'handleUnbindCommand',
+      bind: 'handleBindCommand',
+      new: 'handleNewCommand',
+      require_mention: 'handleRequireMentionCommand',
+      owner_mention: 'handleOwnerMentionCommand',
+      release_owner: 'handleReleaseOwnerCommand',
+      sw: 'handleSpawnCommand',
+      spawn: 'handleSpawnCommand',
+      allow: 'handleAllowCommand',
+      disallow: 'handleDisallowCommand',
+      allowlist: 'handleAllowlistCommand',
+    });
   });
 
   test('命令模块不反向 import 宿主入口', () => {

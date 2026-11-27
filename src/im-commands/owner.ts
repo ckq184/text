@@ -16,6 +16,7 @@ import {
 import { getRegisteredGroups } from '../host-state.js';
 import { logger } from '../logger.js';
 import type { RegisteredGroup } from '../types.js';
+import type { ImMention } from './types.js';
 
 /**
  * Read the owner open_id from a Feishu channel account secret. A damaged
@@ -120,7 +121,7 @@ export function handleReleaseOwnerCommand(chatJid: string): string {
 export function handleAllowCommand(
   chatJid: string,
   senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
+  mentions?: ImMention[],
 ): string {
   if (!senderImId) return '无法识别发送者身份';
   let group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
@@ -177,7 +178,7 @@ export function handleAllowCommand(
 export function handleDisallowCommand(
   chatJid: string,
   senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
+  mentions?: ImMention[],
 ): string {
   if (!senderImId) return '无法识别发送者身份';
   const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);

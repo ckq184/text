@@ -1,5 +1,5 @@
 {
-  "task": "THESIS-29 index.ts 拆分（二）：IM 斜杠命令 - 把 handleCommand、17 个 handle*Command、/recall、对话标题生成与 /spawn 从 src/index.ts 搬到 src/im-commands/**，只搬代码不改行为；宿主动作经 ImCommandRuntime 显式注入；契约测试改读新路径",
+  "task": "THESIS-29 index.ts 拆分（二）：IM 斜杠命令 - 把 handleCommand、15 个 handle*Command（issue 旧口径写 17）、/recall、对话标题生成与 /spawn 从 src/index.ts 搬到 src/im-commands/**，只搬代码不改行为；宿主动作经 ImCommandRuntime 显式注入；契约测试改读新路径",
   "base": "e3aa7dc",
   "allow": [
     ".gatescope.json",

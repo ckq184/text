@@ -323,7 +323,8 @@ import {
   setRegisteredGroups,
   setSessions,
 } from './host-state.js';
-import { handleCommand, type ImCommandRuntime } from './im-commands/index.js';
+import { handleCommand } from './im-commands/index.js';
+import type { ImCommandRuntime, ImMention } from './im-commands/types.js';
 import { readChannelAccountOwnerOpenId } from './im-commands/owner.js';
 import { generateAndApplyLLMTitle } from './im-commands/title.js';
 import {
@@ -11590,11 +11591,7 @@ async function reloadChannelAccountById(accountId: string): Promise<boolean> {
       chatJid: string,
       command: string,
       senderImId?: string,
-      mentions?: Array<{
-        key?: string;
-        name?: string;
-        id?: { open_id?: string };
-      }>,
+      mentions?: ImMention[],
     ) =>
       handleCommand(imCommandRuntime, chatJid, command, senderImId, mentions),
     resolveGroupFolder: (jid: string) => resolveEffectiveFolder(jid),

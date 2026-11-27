@@ -28,11 +28,12 @@ import {
 import { handleRecallCommand } from './recall.js';
 import { handleRequireMentionCommand } from './activation.js';
 import { handleSpawnCommand } from './spawn.js';
-import type { ImCommandRuntime } from './types.js';
+import type { ImCommandRuntime, ImMention } from './types.js';
 
 /**
  * Slash command handler for IM channels (Feishu).
  * Returns a reply string on success, or null if command not recognized.
+ * @param runtime 宿主动作注入面（queue、群绑定收尾、策略与 runner 入口）
  * @param senderImId 发送者的 IM 标识符（如飞书 open_id），由支持的 IM 通道传入
  */
 export async function handleCommand(
@@ -40,7 +41,7 @@ export async function handleCommand(
   chatJid: string,
   command: string,
   senderImId?: string,
-  mentions?: Array<{ key?: string; name?: string; id?: { open_id?: string } }>,
+  mentions?: ImMention[],
 ): Promise<string | null> {
   const parts = command.split(/\s+/);
   const cmd = parts[0].toLowerCase();
@@ -118,5 +119,3 @@ export async function handleCommand(
       return null;
   }
 }
-
-export type { ImCommandRuntime } from './types.js';

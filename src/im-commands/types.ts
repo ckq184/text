@@ -1,6 +1,13 @@
 import type { GroupQueue } from '../group-queue.js';
 import type { MessageCursor, RegisteredGroup } from '../types.js';
 
+/** IM 通道传入的 @提及成员（飞书 open_id）。 */
+export interface ImMention {
+  key?: string;
+  name?: string;
+  id?: { open_id?: string };
+}
+
 /**
  * THESIS-29：IM 命令模块需要的宿主动作。
  *

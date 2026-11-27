@@ -4,7 +4,7 @@
 > 依赖：THESIS-28 已完成并合入 main（`4a2a185`）；THESIS-19 至 37 中所有会改 `src/index.ts` 的包均已合入。
 > 基线：`e3aa7dc`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（1m22s）。
 > 分支 / 工作树：`claude/thesis-29-index-split-im-commands` / `.claude/worktrees/thesis-29`。
-> 版本：v1.0（2026-11-27，立项）。
+> 版本：v1.1（2026-11-27，交付：补执行偏差、审查处置与交付记录）。
 
 ## 1. 目标与完成条件
 
@@ -12,7 +12,7 @@
 
 完成条件：
 
-1. `handleCommand` 及 17 个 `handle*Command`、`/recall`（`handleRecallCommand` + `summarizeWithClaude`）、对话标题 `generateAndApplyLLMTitle`、`/spawn`（`resolveSpawnWorkspace` + `handleSpawnCommand`）全部从 `src/index.ts` 移除，改由 `src/im-commands/**` 定义。
+1. `handleCommand` 及 15 个 `handle*Command`（issue 写的 17 个为旧调查口径，基线实际 15 个）、`/recall`（`handleRecallCommand` + `summarizeWithClaude`）、对话标题 `generateAndApplyLLMTitle`、`/spawn`（`resolveSpawnWorkspace` + `handleSpawnCommand`）全部从 `src/index.ts` 移除，改由 `src/im-commands/**` 定义。
 2. 被搬函数体、日志文案、错误码逐字不变；仅依赖注入带来的 `runtime.` 前缀、`queue` 实例化位置和 import 组织发生变化。
 3. 新模块不反向 import `src/index.ts`；所需的宿主动作经 `ImCommandRuntime` 显式传入。
 4. 读源码文本的契约测试改读新文件，断言内容不变；新增结构契约测试锁定拆分边界与分发命令集。
@@ -26,10 +26,10 @@
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 基线门禁        | `npm run verify` 6/6 全绿，1m22s                                                                                                                                                                                                                                                                                                                                           |
 | 簇位置          | `src/index.ts:2661-3799`（连续块）：`handleCommand` 到 `handleSpawnCommand`，约 1,139 行；issue 的 `248c7cb` 行号已漂移，按符号定位                                                                                                                                                                                                                                        |
-| 命令集          | 分发 switch 17 个 handler、18 个 case 标签（`list`/`ls`、`recall`/`rc`、`sw`/`spawn` 为别名）                                                                                                                                                                                                                                                                              |
+| 命令集          | 分发 switch 15 个 handler、18 个 case 标签（`list`/`ls`、`recall`/`rc`、`sw`/`spawn` 为别名）                                                                                                                                                                                                                                                                              |
 | 宿主内部依赖    | 12 项：`queue`（`getStatus`/`enqueueTask`/`stopGroup`）、`isAdminHostOnlyPolicyActive`、`setCursors`、`resolveRegisteredWorkspaceJid`、`markThreadMapWorkspace`、`persistActivationAwareGroupUpdate`、`unbindImGroup`、`registerGroup`、`imSendFailCounts`/`imHealthCheckFailCounts`、`createAutoImConversationAgent`、`resolveEffectiveGroup`、`processAgentConversation` |
 | 簇内私有 helper | `collectWorkspaces`、`resolveBindingTarget`、`findWebJidForFolder`、`findGroupNameByFolder`、`getConversationContext`、`readChannelAccountOwnerOpenId`、`resolveFeishuOwnerOpenIdForGroup`、`recallCooldowns`、`SpawnWorkspace`、`resolveSpawnWorkspace`                                                                                                                   |
-| 读源码文本测试  | `tests/im-owner-gate.test.ts`（`handleCommand` 切片）、`tests/group-created-ws.test.ts`（`handleNewCommand` 切片）、`tests/thesis-22-im-config-single-source.test.ts`（`readChannelAccountOwnerOpenId` 切片）                                                                                                                                                              |
+| 读源码文本测试  | `tests/im-owner-gate.test.ts`（`handleCommand` 切片）、`tests/group-created-ws.test.ts`（`handleNewCommand` 切片）、`tests/thesis-22-im-config-single-source.test.ts`（`readChannelAccountOwnerOpenId` 切片）、`tests/channel-unbind-default-contract.test.ts`（`/unbind` 返回文案）                                                                                       |
 | 其它契约测试    | `tests/no-duplicate-helpers-contract.test.ts` 钉死的 helper 均不在本簇；`tests/ipc-type-bidirectional-contract.test.ts` 的 `indexSource` 未参与断言                                                                                                                                                                                                                        |
 | `CLAUDE.md`     | §6.4 写"命令由 `src/index.ts` 的 `handleCommand()` 分发"，需同步改为新路径                                                                                                                                                                                                                                                                                                 |
 | 基线未用局部    | `npx tsc --noEmit --noUnusedLocals` 共 9 条，全部在 `feishu.ts`、`qq-streaming-card.ts`、`routes/agent-profiles.ts`、`wechat-poller.ts`；`src/index.ts` 为 0                                                                                                                                                                                                               |
@@ -51,7 +51,7 @@
 | `spawn.ts`      | `SpawnWorkspace`、`resolveSpawnWorkspace`、`/spawn`                                                                         |
 | `shared.ts`     | `collectWorkspaces`、`resolveBindingTarget`、`findWebJidForFolder`、`findGroupNameByFolder`                                 |
 
-**D2 宿主依赖显式注入。** 新模块不 import `src/index.ts`。`handleCommand(runtime, ...)` 与全部 handler 增加 `runtime: ImCommandRuntime` 首参，原函数体只做机械替换：
+**D2 宿主依赖显式注入。** 新模块不 import `src/index.ts`。`handleCommand(runtime, ...)` 与需要宿主动作的 7 个 handler（`/clear` `/status` `/unbind` `/bind` `/new` `/require_mention` `/spawn`）及 `resolveSpawnWorkspace` 增加 `runtime: ImCommandRuntime` 首参；`/list` `/where` `/recall` 与 owner 类 handler 不触宿主内部函数，保持原签名。原函数体只做机械替换：
 
 - `queue` → `runtime.queue`；`setCursors` → `runtime.setCursors`；
 - `unbindImGroup` / `registerGroup` / `markThreadMapWorkspace` / `persistActivationAwareGroupUpdate` / `resolveRegisteredWorkspaceJid` / `isAdminHostOnlyPolicyActive` / `createAutoImConversationAgent` / `resolveEffectiveGroup` / `processAgentConversation` 加 `runtime.` 前缀；
@@ -60,17 +60,18 @@
 
 **D3 留在 `index.ts` 的部分。** `queue` 实例、`isAdminHostOnlyPolicyActive`（其它 5 处宿主代码在用）、`setCursors`、群绑定/mount 收尾 helper、`registerGroup`、`createAutoImConversationAgent`（THESIS-31 范围）、`resolveEffectiveGroup`、`processAgentConversation` 均原地保留，只通过 runtime 暴露给命令模块；本包不搬这些函数。
 
-**D4 契约测试改读新路径。** 三处切片按新文件重接，断言内容逐字保留：
+**D4 契约测试改读新路径。** 四处源码断言按新文件重接，断言内容逐字保留：
 
 - `tests/im-owner-gate.test.ts`：`handleCommand` 切片改读 `src/im-commands/index.ts`，owner_mention 切片改读 `src/im-commands/owner.ts`；
 - `tests/group-created-ws.test.ts`：`handleNewCommand` 切片改读 `src/im-commands/change.ts`；
-- `tests/thesis-22-im-config-single-source.test.ts`：`/allow` 回填切片改读 `src/im-commands/owner.ts`，admission 切片仍读 `src/index.ts`（`readChannelAccountOwnerOpenId` 以 import 形式出现，断言不变）。
+- `tests/thesis-22-im-config-single-source.test.ts`：`/allow` 回填切片改读 `src/im-commands/owner.ts`，admission 切片仍读 `src/index.ts`（`readChannelAccountOwnerOpenId` 以 import 形式出现，断言不变）；
+- `tests/channel-unbind-default-contract.test.ts`：`/unbind` 返回文案改读 `src/im-commands/change.ts`，`unbindImGroup` / 健康检查 / detach 断言仍读 `src/index.ts`。
 
 **D5 新增结构契约测试。** `tests/thesis-29-im-commands-split.test.ts`（先写，红）：
 
-1. `src/index.ts` 不再定义命令簇函数，`handleCommand` 由新模块 import；
+1. `src/index.ts` 不再定义命令簇函数与 `SpawnWorkspace` / `recallCooldowns`，`handleCommand` 由新模块 import；
 2. 新文件按 D1 定义对应函数；
-3. 分发 switch 的 case 标签集合与基线完全一致（18 个标签、17 个 handler）；
+3. 分发 switch 的 case 标签与「标签 → handler」映射均与基线完全一致（18 个标签、15 个 handler）；
 4. `src/im-commands/**` 不出现 `from '../index`。
 
 **D6 文档同步。** `CLAUDE.md` §6.4 的路径改为 `src/im-commands/index.ts`；`src/index.ts` 顶部导览把 IM 命令处理标注为已迁出。
@@ -88,6 +89,7 @@
 | `tests/im-owner-gate.test.ts`                       | 切片改读新文件                                                          |
 | `tests/group-created-ws.test.ts`                    | 切片改读新文件                                                          |
 | `tests/thesis-22-im-config-single-source.test.ts`   | `/allow` 切片改读新文件                                                 |
+| `tests/channel-unbind-default-contract.test.ts`     | `/unbind` 返回文案改读 `src/im-commands/change.ts`                      |
 | `CLAUDE.md`                                         | §6.4 路径                                                               |
 | `docs/thesis-29-index-split-im-commands-plan.md`    | 本文件                                                                  |
 | `docs/issues4/THESIS-29-index-split-im-commands.md` | 状态、领取人与交付记录                                                  |
