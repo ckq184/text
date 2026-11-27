@@ -78,13 +78,16 @@ describe('ISSUE-26 删除契约', () => {
     }
   });
 
-  test('db.ts 删除 updateTaskAfterRun / pauseTaskAfterRun，任务入口保留', () => {
+  test('db.ts/tasks.ts 删除 updateTaskAfterRun / pauseTaskAfterRun，任务入口保留', () => {
     const source = read('src/db.ts');
+    // THESIS-32 把任务域搬到 src/db/tasks.ts，源码断言随之覆盖两份实现文件。
+    const taskSource = read('src/db/tasks.ts');
     for (const symbol of ['updateTaskAfterRun', 'pauseTaskAfterRun']) {
       expect(source, symbol).not.toContain(symbol);
+      expect(taskSource, symbol).not.toContain(symbol);
     }
-    expect(source).toContain('export function createTask(');
-    expect(source).toContain('export function completeTaskRun(');
+    expect(taskSource).toContain('export function createTask(');
+    expect(taskSource).toContain('export function completeTaskRun(');
   });
 });
 

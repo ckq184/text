@@ -50,7 +50,8 @@ Agent Profile（身份、四段 Prompt、能力策略）
 | ---------------------------------- | ------------------------------------------------------ |
 | `src/index.ts`                     | 启动、消息消费、渠道路由、IPC、调度与 Agent 运行编排   |
 | `src/web.ts`                       | Hono 应用、路由挂载、Cookie 认证、WebSocket 与静态资源 |
-| `src/db.ts`                        | SQLite Schema、迁移和持久化访问器                      |
+| `src/db.ts`                        | SQLite Schema、迁移与持久化访问器的再导出入口          |
+| `src/db/tasks.ts`                  | 定时任务定义 / 运行 / 通知 / 日志访问器                |
 | `src/group-queue.ts`               | Session 串行、Runner 生命周期、重试与容量控制          |
 | `src/container-runner.ts`          | Host/Container Runner、挂载、环境与能力快照            |
 | `src/task-scheduler.ts`            | Cron、interval、once 调度和重启恢复                    |
