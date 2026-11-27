@@ -178,9 +178,43 @@
 - **B5 路径校验顺序**：edit 的 `isSystemPath` 必须在 resolve 之前，download/preview/content 的 404 文案与顺序不变；新增行为用例覆盖 traversal 与 missing file。
 - **B8 头像白名单**：只复用 4 项基础映射，feishu 的 bmp/tiff 不得进入头像接受集。
 - **B4 类型环**：共享文件只含类型导入；`import type` 在编译后擦除，避免 watcher ↔ delivery 运行时环。
-- **并行 35**：双方都改 `.gatescope.json`、`docs/issues4/README.md`、方案台账与审查记录；后合入方 rebase 并保留两边章节。26 不改 `src/index.ts`/`src/web.ts`/`src/im-manager.ts`，与 35 的代码冲突面为零。
+- **并行 35**：双方都改 `.gatescope.json`、`docs/issues4/README.md`、方案台账与审查记录；THESIS-35 同时改 `src/ipc/{watcher,message-delivery,image-delivery}.ts`（去 `broadcastToOwnerIMChannels` 的 userId 参数与调用点）。后合入方 rebase，保留两边章节与签名；26 不改 `src/index.ts`/`src/web.ts`/`src/im-manager.ts`。
 - 回滚：`git revert <提交号>`；无数据、schema 与外部依赖变更。
 
 ## 8. 执行偏差
 
-（实现后填写）
+### 8.1 行数与估算
+
+- 实际（含审查处置后工作树）：`src/` 107,659 → **107,095**（−564）；runner 7,428 → **7,284**（−144）；生产合计 **−708**；`tests/` 84,503 → **84,450**（−53，含新增审查用例）。issue 估算生产 −660，实际 −708；测试估算"小"，实际净减 53 行。
+- B4 实测净减约 −167（新共享文件 +144，三处原接口 −311），高于 issue 的 ~100。
+- B5 实测净减约 −7（新 helper 31 行，路由侧只合并了 4 段完整前置段与 5 处解码/根目录片段），远低于 issue 的 ~80；未为凑行数把 delete/open-directory 的不同前置强行并入。
+- B7 实测净减约 −49（三个 helper 骨架约 100 行抵掉重复段），低于 issue 的 ~70。
+- 实现提交 `8ebc434` 的提交信息写"生产 src −539"，是按当时 `git diff --numstat` 的口径；审查改用 `find src` 实测后为 −564（含审查处置的 channel-reliability 简化）。交付记录以实测为准。
+
+### 8.2 B3 测试改写与意图信号
+
+- `updateTaskRunNotification` 的 3 处测试：1 处（cancelled 后不可领）改为 `claimNextTaskRunNotification` 为 undefined；2 处（partial/all-failed 摘要、coarse success 守卫）随函数删除。摘要写入/读回仍由 `tests/task-notification-receipt.test.ts`、`tests/task-scheduler-contract.test.ts` 覆盖；coarse success 守卫只存在于被删 API，生产 claim/complete 路径不暴露状态-only 写入。
+- `claimTaskRunNotificationById` 的 24 处调用改为 `claimNextTaskRunNotification`；因测试共享库会残留可领取 run，`tests/task-runs-v2.test.ts` 与 `tests/routes-tasks-contract.test.ts` 改为**每个用例重建临时库**（替代 plan §1.2 的"软删+永久删 helper"），保证 targeted claim 语义确定。`task-notification-wake`/`task-scheduler-contract` 保持共享库，默认顺序与 shuffle 抽查均通过。
+- `script-runner-revocation.test.ts` 整文件删除；`runScript` 的 `ownerId` 选项与 `activeScriptRuns`/计数状态一并删除，`src/task-scheduler.ts` 调用点去参。AbortSignal 语义仍由 `tests/script-runner-abort.test.ts` 覆盖；revocation 测试里的 Windows `/bin/sh` 硬编码跟进候选随文件删除，未另立 issue。
+- `claimNextChannelTurnRun`/`claimNextChannelOutbox` 的注释原写"Kept on purpose (ISSUE-21 B1)"；本包按 THESIS-26 清单删除，视为新决策覆盖 ISSUE-21 B1。删除后 `claimChannelTurnRun`/`claimChannelOutbox` 的 `provider`/`accountId` 过滤与参数已无调用方可达，审查后一并删除，只保留按 id claim。
+- `scanChannelReliabilityNonterminal` 按意图信号保留；`getChannelInboxItem` 的测试改用 `recordChannelInbox` 重复分支读回（测试注释已说明写入口语义）。
+- `routes-workspace-memory` 的保留键断言在首轮实现里误用 `listWorkspaceMemoryItems`（该访问器排除保留键，断言恒假）；审查后改用 `getCkqclawOwnerAddressMemoryItem(...).item` 的 null 断言，能发现"400 但已落库"的回归。
+- 审查后补：B7 幂等重放/版本/tombstone 计数用例；B5 绝对路径拒绝用例；B6 `formatElapsed`/`collectWorkspaceRuntimeJids` 单一实现断言。
+
+### 8.3 B6 过时项与范围外
+
+- `runtimeMutationFailure` 在 `src/routes/skills.ts` 的副本已不存在（仅 mcp-servers 一份），不属本包。
+- `sendFile` 的飞书/微信实现已分叉（30MB + `file.create` vs context_token + CDN），未合并。
+- `src/ipc/file-delivery.ts` 仍有第四份 `IpcChannelOutboxDeliveryRef` 结构副本；不在本包 allow，登记为 THESIS-28（B1）之后的顺手项。
+- `tests/schema-v46-migration`、`canonical-workspace-mirrors` 的 mount 负向断言以硬编码 workspace jid 查询；正向断言可部分抵消，未加 raw 行数前置，登记为残余测试风险。
+
+### 8.4 审查结论
+
+- 规格符合性：有条件通过（Critical 0 / Major 2 / Minor 4）。Major 1（B5/B6/B7 用例缺失）与 Major 2（保留键断言恒假）已在审查处置提交中修复；Minor 已修或登记。
+- 代码质量：有条件通过（Critical 0 / Major 1 / Minor 7）。Major（同一恒假断言）已修；Minor 2（未用 import）、Minor 3（claim 死参数）已修；其余登记（见审查记录）。
+- 终验：`npm run verify` 6/6 全绿；`node scripts/check-scope.mjs` 通过；无人工冒烟（无界面变化）。
+
+### 8.5 并行与交付
+
+- 与 THESIS-35 的 `git merge-tree` 预演冲突 5 个文件：`.gatescope.json`、`docs/issues4/README.md`、`src/ipc/{watcher,message-delivery,image-delivery}.ts`。合并时保留双方 allow/索引，IPC 三文件取"共享 deps 结构 + 35 去掉 userId 参数"的组合，并重跑 `tests/ipc-*`、`task-notification-*`。
+- 未推送、未合入 main；由用户验收后发起。

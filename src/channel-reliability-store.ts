@@ -1198,17 +1198,17 @@ export function claimChannelTurnRunById(
   leaseMs: number,
   now?: Date | string,
 ): ClaimedChannelTurnRun | undefined {
-  return claimChannelTurnRun(owner, leaseMs, { now }, id);
+  return claimChannelTurnRun(owner, leaseMs, now, id);
 }
 
 function claimChannelTurnRun(
   owner: string,
   leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string },
-  runId?: string,
+  nowInput: Date | string | undefined,
+  runId: string,
 ): ClaimedChannelTurnRun | undefined {
   const connection = requireDatabase(database, 'Channel reliability');
-  const now = isoNow(options.now);
+  const now = isoNow(nowInput);
   const expires = addMilliseconds(now, leaseMs);
   return connection.transaction(() => {
     const candidate = connection
@@ -1216,20 +1216,10 @@ function claimChannelTurnRun(
         `SELECT * FROM turn_runs
          WHERE status IN ('queued','retry_wait') AND available_at <= ?
            AND lease_owner IS NULL
-           AND (? IS NULL OR id = ?)
-           AND (? IS NULL OR provider = ?)
-           AND (? IS NULL OR account_id = ?)
+           AND id = ?
          ORDER BY available_at, created_at LIMIT 1`,
       )
-      .get(
-        now,
-        runId ?? null,
-        runId ?? null,
-        options.provider ?? null,
-        options.provider ?? null,
-        options.accountId ?? null,
-        options.accountId ?? null,
-      ) as TurnRow | undefined;
+      .get(now, runId) as TurnRow | undefined;
     if (!candidate) return undefined;
     const token = candidate.lease_token + 1;
     const changed = connection
@@ -1698,17 +1688,17 @@ export function claimChannelOutboxById(
   leaseMs: number,
   now?: Date | string,
 ): ClaimedChannelOutboxItem | undefined {
-  return claimChannelOutbox(owner, leaseMs, { now }, id);
+  return claimChannelOutbox(owner, leaseMs, now, id);
 }
 
 function claimChannelOutbox(
   owner: string,
   leaseMs: number,
-  options: { provider?: string; accountId?: string; now?: Date | string },
-  itemId?: string,
+  nowInput: Date | string | undefined,
+  itemId: string,
 ): ClaimedChannelOutboxItem | undefined {
   const connection = requireDatabase(database, 'Channel reliability');
-  const now = isoNow(options.now);
+  const now = isoNow(nowInput);
   const expires = addMilliseconds(now, leaseMs);
   return connection.transaction(() => {
     const candidate = connection
@@ -1716,20 +1706,10 @@ function claimChannelOutbox(
         `SELECT * FROM channel_outbox
          WHERE status IN ('pending','retry_wait') AND available_at <= ?
            AND lease_owner IS NULL
-           AND (? IS NULL OR id = ?)
-           AND (? IS NULL OR provider = ?)
-           AND (? IS NULL OR account_id = ?)
+           AND id = ?
          ORDER BY available_at, turn_run_id, ordinal, created_at LIMIT 1`,
       )
-      .get(
-        now,
-        itemId ?? null,
-        itemId ?? null,
-        options.provider ?? null,
-        options.provider ?? null,
-        options.accountId ?? null,
-        options.accountId ?? null,
-      ) as OutboxRow | undefined;
+      .get(now, itemId) as OutboxRow | undefined;
     if (!candidate) return undefined;
     const token = candidate.lease_token + 1;
     const changed = connection

@@ -82,6 +82,13 @@ describe('THESIS-26 shared request file path helpers (B5)', () => {
       'Path traversal detected',
     );
   });
+
+  test('rejects an absolute path that escapes the root', () => {
+    const group = hostGroup(tmpRoot);
+    expect(() => resolveFilePath(group, '/etc/passwd')).toThrow(
+      'Path traversal detected',
+    );
+  });
 });
 
 describe('THESIS-26 shared elapsed formatter (B6)', () => {

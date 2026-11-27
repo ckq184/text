@@ -415,6 +415,16 @@ describe('each converged helper family has exactly one implementation', () => {
     );
   });
 
+  test('THESIS-26 deduped helpers live in exactly one module', () => {
+    expect(filesDefining('formatElapsed')).toEqual(['src/utils.ts']);
+    expect(filesDefining('collectWorkspaceRuntimeJids')).toEqual([
+      'src/agent-profile-runtime.ts',
+    ]);
+    expect(read('src/admin-host-only-runtime.ts')).toContain(
+      'collectWorkspaceRuntimeJids',
+    );
+  });
+
   test('cross-process canonical functions exist only as the synced trio', () => {
     expect(filesDefining('normalizeForCanonicalJson').sort()).toEqual([
       'container/agent-runner/src/canonical-json.ts',

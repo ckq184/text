@@ -6,7 +6,6 @@ import {
   latestIpcInputMessage,
   orderIpcInputMessages,
   parseIpcReceipt,
-  type IpcDeliveryReceipt,
   type IpcInputMessage,
 } from '../container/agent-runner/src/ipc-delivery.js';
 

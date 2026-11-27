@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 
 import {
   afterAll,
@@ -46,16 +47,12 @@ const memoryRoutes = (await import('../src/routes/memory.js')).default;
 const memoryService = await import('../src/memory-service.js');
 const memoryStore = await import('../src/memory-store.js');
 
-/** THESIS-26：hasRecallableWorkspaceMemoryCanonicalKey 已删；用列表访问器等价断言。 */
-function hasActiveMemoryCanonicalKey(
-  workspaceJid: string,
-  canonicalKey: string,
-): boolean {
-  return memoryStore
-    .listWorkspaceMemoryItems({ workspaceJid, limit: 100 })
-    .items.some(
-      (item) => item.canonicalKey === canonicalKey && item.status === 'active',
-    );
+/**
+ * THESIS-26：hasRecallableWorkspaceMemoryCanonicalKey 已删；改用按保留键查询
+ * 的只读访问器。listWorkspaceMemoryItems 会排除保留键，不能用它做该断言。
+ */
+function readReservedOwnerAddressItem(workspaceJid: string) {
+  return memoryStore.getCkqclawOwnerAddressMemoryItem(workspaceJid).item;
 }
 
 const WORKSPACE_A = 'web:memory-a';
@@ -125,12 +122,7 @@ afterAll(() => {
 
 describe('Workspace Memory v2 routes', () => {
   test('generic memory route cannot write the reserved Owner Profile key', async () => {
-    expect(
-      hasActiveMemoryCanonicalKey(
-        WORKSPACE_A,
-        memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
-      ),
-    ).toBe(false);
+    expect(readReservedOwnerAddressItem(WORKSPACE_A)).toBeNull();
     const created = await create(WORKSPACE_A, '主人希望被称为小何', {
       title: '主人称呼',
       canonicalKey: memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
@@ -139,12 +131,7 @@ describe('Workspace Memory v2 routes', () => {
       status: 400,
       body: { error: 'reserved_canonical_key' },
     });
-    expect(
-      hasActiveMemoryCanonicalKey(
-        WORKSPACE_A,
-        memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
-      ),
-    ).toBe(false);
+    expect(readReservedOwnerAddressItem(WORKSPACE_A)).toBeNull();
   });
 
   test('a workspace that does not exist is 404 on every memory route', async () => {
@@ -493,5 +480,73 @@ describe('Workspace Memory v2 routes', () => {
     ]) {
       expect((await request(url, method)).status).toBe(404);
     }
+  });
+
+  test('update/forget idempotent replay keeps one version each and one tombstone', () => {
+    const context = {
+      actorId: 'alice',
+      sourceType: 'web_user' as const,
+      sourceId: 'thesis-26-idempotency',
+    };
+    const created = memoryStore.createWorkspaceMemoryItem({
+      workspaceJid: WORKSPACE_B,
+      value: {
+        kind: 'fact',
+        title: 'Idempotency',
+        content: 'initial content',
+      },
+      context,
+    });
+
+    const update = () =>
+      memoryStore.updateWorkspaceMemoryItem({
+        workspaceJid: WORKSPACE_B,
+        itemId: created.item.id,
+        expectedRevision: created.item.revision,
+        patch: { content: 'updated content' },
+        context,
+        idempotencyKey: 'thesis-26-update',
+        requestHash: 'hash-update',
+      });
+    const firstUpdate = update();
+    expect(firstUpdate.replayed).toBe(false);
+    const updateReplay = update();
+    expect(updateReplay.replayed).toBe(true);
+    expect(updateReplay.item.revision).toBe(firstUpdate.item.revision);
+    expect(updateReplay.store.revision).toBe(firstUpdate.store.revision);
+
+    const probe = new Database(path.join(storeDir, 'messages.db'), {
+      readonly: true,
+    });
+    const count = (
+      table: 'workspace_memory_versions' | 'workspace_memory_tombstones',
+    ) =>
+      (
+        probe
+          .prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE item_id = ?`)
+          .get(created.item.id) as { n: number }
+      ).n;
+    expect(count('workspace_memory_versions')).toBe(2);
+    expect(count('workspace_memory_tombstones')).toBe(0);
+
+    const forget = () =>
+      memoryStore.forgetWorkspaceMemoryItem({
+        workspaceJid: WORKSPACE_B,
+        itemId: created.item.id,
+        expectedRevision: firstUpdate.item.revision,
+        reason: 'thesis-26 test',
+        context,
+        idempotencyKey: 'thesis-26-forget',
+        requestHash: 'hash-forget',
+      });
+    const forgotten = forget();
+    expect(forgotten.replayed).toBe(false);
+    expect(count('workspace_memory_versions')).toBe(3);
+    expect(count('workspace_memory_tombstones')).toBe(1);
+    const forgetReplay = forget();
+    expect(forgetReplay.replayed).toBe(true);
+    expect(count('workspace_memory_versions')).toBe(3);
+    expect(count('workspace_memory_tombstones')).toBe(1);
+    probe.close();
   });
 });
