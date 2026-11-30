@@ -5,6 +5,7 @@
 > 基线：`df2c8a1`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（385 文件，3,215 通过 / 23 跳过，40.2s）。
 > 分支 / 工作树：`claude/thesis-38-personal-slim-closeout` / `.claude/worktrees/thesis-38`。
 > 版本：v1.1（2026-11-30，补 §8 审查处置与执行偏差）。
+> 合入：main `5b15df5`（`--no-ff`），对应提交 `5cff289` / `09e9ae7` / `26997f9`。
 > 用户拍板（2026-11-30）：宿主机开关改看唯一账号；删 `agentProfilePromptsFromLegacy`，常量改由 schema 引用；THESIS-34、35 的可选建议不做；新建 THESIS-38 并写进 issues4 索引。
 
 ## 1. 目标与完成条件

@@ -65,7 +65,7 @@
 
 ## 交付记录
 
-- 状态：已完成（2026-11-30），未合入 main、未推送，由用户发起。
+- 状态：已完成（2026-11-30）；合入 main `5b15df5`（`--no-ff`，无冲突，合并树与分支树一致；合并树 `npm run verify` 6/6 全绿（386 文件 3,225 通过 / 23 跳过，34.0s）、`check-scope` 25 路径、`docs:check` 177 个 Markdown）；未推送。
 - 分支 / 提交：`claude/thesis-38-personal-slim-closeout`（工作树 `.claude/worktrees/thesis-38`，基线 `df2c8a1`）；立项 `5cff289`、实现 `09e9ae7`、审查处置与交付记录（本记录所在提交）。
 - 验收 1：`npm run verify` 6/6 全绿、`node scripts/check-scope.mjs` 通过（终验数字见本记录所在提交的提交信息）。基线 385 文件 / 3,215 通过；新增 `tests/thesis-38-personal-slim-closeout.test.ts`，`agent-profile-runtime` 用例拆为两条，飞书 CLI 增 1 删 1，删 legacy 映射 1 条。
 - 验收 2：issue 列出的 `git grep` 零命中。
