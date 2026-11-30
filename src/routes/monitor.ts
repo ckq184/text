@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 import readline from 'readline';
 import { promisify } from 'util';
 
@@ -66,20 +68,50 @@ async function getLatestPiRuntimeVersion(): Promise<string | null> {
   }
 }
 
-/** Get the host-installed Pi Runtime version. */
-async function getHostPiRuntimeVersion(): Promise<string | null> {
+// Pi's package.json `exports` omits "./package.json", so a bare
+// require('@earendil-works/pi-coding-agent/package.json') always throws
+// ERR_PACKAGE_PATH_NOT_EXPORTED (BUG-03). Read the manifest by path instead.
+const PI_PACKAGE_JSON =
+  'node_modules/@earendil-works/pi-coding-agent/package.json';
+
+/** Pi Runtime version the host-mode runner uses (container/agent-runner). */
+export function readHostPiRuntimeVersion(
+  projectRoot: string = process.cwd(),
+): string | null {
   try {
-    const { stdout } = await execFileAsync(
-      'node',
-      ['-p', "require('@earendil-works/pi-coding-agent/package.json').version"],
-      { timeout: 10000 },
-    );
-    return stdout.trim()
-      ? `@earendil-works/pi-coding-agent ${stdout.trim()}`
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        path.join(projectRoot, 'container', 'agent-runner', PI_PACKAGE_JSON),
+        'utf8',
+      ),
+    ) as { version?: unknown };
+    return typeof manifest.version === 'string' && manifest.version
+      ? `@earendil-works/pi-coding-agent ${manifest.version}`
       : null;
   } catch {
     return null;
   }
+}
+
+async function getHostPiRuntimeVersion(): Promise<string | null> {
+  return readHostPiRuntimeVersion();
+}
+
+/**
+ * `docker run` args probing the image's Pi Runtime version. The image
+ * WORKDIR is /workspace/group while dependencies live in /app, and the
+ * exports map blocks the bare subpath — so require the absolute path.
+ */
+export function containerPiRuntimeVersionArgs(image: string): string[] {
+  return [
+    'run',
+    '--rm',
+    '--entrypoint',
+    'node',
+    image,
+    '-p',
+    `require('/app/${PI_PACKAGE_JSON}').version`,
+  ];
 }
 
 // /api/status 由前端 10 秒轮询；每次请求都 fork 一个 docker CLI 子进程
@@ -115,15 +147,7 @@ async function getContainerPiRuntimeVersion(): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync(
       'docker',
-      [
-        'run',
-        '--rm',
-        '--entrypoint',
-        'node',
-        CONTAINER_IMAGE,
-        '-p',
-        "require('@earendil-works/pi-coding-agent/package.json').version",
-      ],
+      containerPiRuntimeVersionArgs(CONTAINER_IMAGE),
       { timeout: 30000 },
     );
     return stdout.trim() || null;
