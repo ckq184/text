@@ -1,14 +1,15 @@
 {
-  "task": "THESIS-31 index.ts 拆分（四）：IM 连接回调与渠道重载 - 24 个函数 + 2 个健康检查状态搬至 src/im-callbacks/**，index 仅保留导入、host 注入与 4 处计数复位",
-  "base": "e63bdfa",
+  "task": "THESIS-33 合入 main - db.ts 其余领域拆分合并树声明：154 函数 + 2 接口 + VALID_ACTIVATION_MODES 搬至 src/db/ 10 个领域模块，connection.ts 由 db.ts 绑定唯一连接，db.ts 5,779→716 行；base 为合并前 main，allow 覆盖 THESIS-33 全部路径与簿记文件",
+  "base": "3bde28d",
   "allow": [
     ".gatescope.json",
+    "CLAUDE.md",
     "docs/issues4/README.md",
-    "docs/issues4/THESIS-31-index-split-im-callbacks.md",
-    "docs/thesis-31-index-split-im-callbacks-plan.md",
+    "docs/issues4/THESIS-33-db-split-rest.md",
+    "docs/thesis-33-db-split-rest-plan.md",
     "docs/审查记录.md",
-    "src/index.ts",
-    "src/im-callbacks/**",
+    "src/db.ts",
+    "src/db/**",
     "tests/**"
   ]
 }

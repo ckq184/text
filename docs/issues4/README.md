@@ -37,7 +37,7 @@
 | [THESIS-30](THESIS-30-index-split-im-delivery.md)  | index.ts 拆分（三）：IM 投递与指示器         | P7         | P2     | 29                           | 搬约 1,200            | 否                 | 已完成 |
 | [THESIS-31](THESIS-31-index-split-im-callbacks.md) | index.ts 拆分（四）：IM 连接回调与重载       | P7         | P2     | 30                           | 搬约 1,800            | 否                 | 已完成 |
 | [THESIS-32](THESIS-32-db-split-tasks.md)           | db.ts 拆分（一）：任务域                     | P7         | P2     | 19、20、26、34               | 搬约 3,400            | 否                 | 已完成 |
-| [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否                 | 待领取 |
+| [THESIS-33](THESIS-33-db-split-rest.md)            | db.ts 拆分（二）：其余领域                   | P7         | P3     | 32                           | 搬约 4,500            | 否                 | 已完成 |
 | [THESIS-34](THESIS-34-drop-ownership-checks.md)    | 去数据归属：检查与过滤                       | P2、P10    | P1     | 19、20                       | −1,000~1,400 / −4,000 | 否                 | 已完成 |
 | [THESIS-35](THESIS-35-drop-per-user-runtime.md)    | 运行时结构去用户维度                         | P2         | P2     | 19、20、22、34               | −450 / −500           | 否                 | 已完成 |
 | [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否                 | 已完成 |
