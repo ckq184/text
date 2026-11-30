@@ -59,9 +59,19 @@ describe('WeChat context token wiring', () => {
     });
   });
 
-  test('index.ts restores and persists tokens through the account secret', () => {
+  test('channel account reload restores and persists tokens through the account secret', () => {
+    // THESIS-31：微信连接装配随 reloadChannelAccountById 搬到 im-callbacks。
     const source = fs
-      .readFileSync(path.join(__dirname, '..', 'src', 'index.ts'), 'utf8')
+      .readFileSync(
+        path.join(
+          __dirname,
+          '..',
+          'src',
+          'im-callbacks',
+          'channel-accounts.ts',
+        ),
+        'utf8',
+      )
       .replace(/\r\n/g, '\n');
     const start = source.indexOf("account.provider === 'wechat'");
     const branch = source.slice(

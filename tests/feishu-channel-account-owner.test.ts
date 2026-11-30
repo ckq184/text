@@ -158,11 +158,11 @@ describe('Feishu owner discovery is per channel account', () => {
 
   test('first-class reload persists discovery to that account secret and account-scoped backfill', () => {
     const source = fs.readFileSync(
-      new URL('../src/index.ts', import.meta.url),
+      new URL('../src/im-callbacks/channel-accounts.ts', import.meta.url),
       'utf8',
     );
     const start = source.indexOf('async function reloadChannelAccountById');
-    const end = source.indexOf('async function main()', start);
+    const end = source.length;
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     const reload = source.slice(start, end);

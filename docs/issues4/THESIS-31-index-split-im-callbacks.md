@@ -1,17 +1,17 @@
 # THESIS-31 index.ts 拆分（四）：IM 连接回调与渠道重载
 
-| 字段          | 值                                                        |
-| ------------- | --------------------------------------------------------- |
-| 状态          | 待领取                                                    |
-| 领取人 / 分支 | —                                                         |
-| 优先级        | P2                                                        |
-| 类型          | 结构重构（搬代码，不改行为）                              |
-| 依赖          | THESIS-30                                                 |
-| 阻塞          | 无                                                        |
-| 可并行        | 见 [README 3.1](README.md#31-并行矩阵) 第 31 行           |
-| 预计改动路径  | `src/index.ts`、`src/im-callbacks/**`（新建）、`tests/**` |
-| 需用户决策    | 否                                                        |
-| 来源          | 方案 P7、§7.2                                             |
+| 字段          | 值                                                                          |
+| ------------- | --------------------------------------------------------------------------- |
+| 状态          | 已完成                                                                      |
+| 领取人 / 分支 | `claude/thesis-31-index-split-im-callbacks` / `.claude/worktrees/thesis-31` |
+| 优先级        | P2                                                                          |
+| 类型          | 结构重构（搬代码，不改行为）                                                |
+| 依赖          | THESIS-30                                                                   |
+| 阻塞          | 无                                                                          |
+| 可并行        | 见 [README 3.1](README.md#31-并行矩阵) 第 31 行                             |
+| 预计改动路径  | `src/index.ts`、`src/im-callbacks/**`（新建）、`tests/**`                   |
+| 需用户决策    | 否                                                                          |
+| 来源          | 方案 P7、§7.2                                                               |
 
 ## 目标
 
@@ -46,4 +46,11 @@
 
 ## 交付记录
 
-（待填）
+- 提交：立项 `9f69ef7`、实现 `f5b96b6`、审查处置 `df7a095`、交付（本 docs 提交）；分支 `claude/thesis-31-index-split-im-callbacks`，工作树 `.claude/worktrees/thesis-31`；未合入 main、未推送（待用户冒烟）。
+- 搬运：24 个函数 + 2 个健康检查状态搬入 `src/im-callbacks/{host,new-chat,authorization,native-context,routing,gates,channel-accounts,health}.ts`（1,857 行）；`src/index.ts` 11,718 → 10,169（−1,549）。生产 src +2,003 / −1,695（净 +308）；测试 +349 / −53（净 +296）。本轮四个拆分包合计：`src/index.ts` 15,036 → 10,169（−4,867）。
+- 接线：`ImCallbacksHost` 21 项（queue、消息投递、follow-up、群绑定收尾与策略判定）；`setImCallbacksHost` 在模块加载期、`main()` 前一次注入；健康检查计数移入 health 模块，index 四处复位改为 `clearImHealthCheckFailureCount(jid)`；新模块无反向 import。
+- 契约测试：新增 `tests/thesis-31-im-callbacks-split.test.ts` 7 用例；13 个既有源码断言测试改读新路径/切片并补最小守卫（issue21、no-duplicate-helpers、thesis-29、thesis-30、wechat-context-token-wiring 5 个为立项后补记）。
+- 验证：`npm run verify` 6/6 全绿（384 文件 3,200 通过 / 23 跳过，38.3s）；`node scripts/check-scope.mjs` 27 路径通过；`docs:check` 174 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 基线 9 条均在包外。
+- 审查：规格符合性有条件通过（Critical 0 / Major 1 / Minor 4）、代码质量有条件通过（Critical 0 / Major 1 / Minor 6）、复核通过（Critical 0 / Major 0 / Minor 0）；处置见 `docs/审查记录.md` 与 plan §9。
+- 偏差：issue 估算约 1,800 行，实际搬 1,516 行（index 落在 10,169）；host 实际 21 项；新增 `clearImHealthCheckFailureCount`；`EMPTY_CURSOR` 经 host 传原引用不复制。
+- 人工冒烟（待用户）：把机器人拉进一个新飞书群并 @ 它；QQ 或微信私聊配对；在设置页停用再启用一个渠道账号，确认重连。

@@ -50,9 +50,13 @@ describe('ISSUE-21 A3: npm scripts and CI only run files that exist', () => {
 
 describe('ISSUE-21 A4: auto-created IM conversation log is channel-neutral', () => {
   test('the /new log line no longer claims every chat is Feishu', () => {
-    const index = read('src/index.ts');
-    expect(index).not.toContain('for Feishu IM chat');
-    expect(index).toMatch(
+    // THESIS-31：自动 IM 会话的创建日志随 createAutoImConversationAgent 搬出 index。
+    const source = read('src/im-callbacks/new-chat.ts');
+    expect(source).not.toContain('for Feishu IM chat');
+    expect(read('src/index.ts')).not.toContain(
+      'Auto-created isolated conversation agent for IM chat',
+    );
+    expect(source).toMatch(
       /channel: getChannelType\(input\.sourceJid\)[\s\S]{0,200}'Auto-created isolated conversation agent for IM chat'/,
     );
   });

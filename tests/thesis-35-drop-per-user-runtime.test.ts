@@ -134,18 +134,20 @@ describe('THESIS-35 source contract: per-user runtime symbols are gone', () => {
   });
 
   test('runtime owner builders have no userId parameter', () => {
-    const source = read('src/index.ts');
-    for (const name of [
-      'buildOnNewChat',
-      'buildIsChatAuthorized',
-      'buildOnPairAttempt',
-      'learnDirectMessageOwners',
-    ]) {
+    const builders: Array<[string, string]> = [
+      ['buildOnNewChat', 'src/im-callbacks/new-chat.ts'],
+      ['buildIsChatAuthorized', 'src/im-callbacks/authorization.ts'],
+      ['buildOnPairAttempt', 'src/im-callbacks/authorization.ts'],
+      ['learnDirectMessageOwners', 'src/index.ts'],
+    ];
+    for (const [name, file] of builders) {
+      const source = read(file);
       const start = source.indexOf(`function ${name}(`);
       expect(start, name).toBeGreaterThanOrEqual(0);
       const end = source.indexOf('\n}\n', start);
       expect(source.slice(start, end), name).not.toContain('userId');
     }
+    const source = read('src/index.ts');
     expect(source).not.toContain('buildFeishuBotAddedHandler');
     expect(source).not.toContain('getFeishuChatInfo');
     expect(source).not.toContain('syncUserImGroups');
