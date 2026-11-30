@@ -351,29 +351,15 @@ export async function runPiQueryAttempt(
   let prematureEnded = false;
   let prematureTerminal = false;
 
-  // A finished `stop` message awaiting its result. Only events showing Pi
-  // still progressing clear it; queue updates (a user's follow-up arriving
-  // during the stall) do not. Background subagents may legitimately hold the
-  // run open after the final message, so the watchdog stays disarmed while
-  // any is running.
+  // A finished `stop` message awaiting its result. Any later runtime event
+  // clears it except queue updates (a user's follow-up arriving during the
+  // stall), which show no progress of the stalled run.
   let finalCandidate: { text: string; at: number } | undefined;
   let finalizedByWatchdog = false;
-  const runningSubagents = new Set<string>();
   const stallMs = options.finalMessageStallMs ?? FINAL_MESSAGE_STALL_MS;
   const settleMs = options.stalledPromptSettleMs ?? STALLED_PROMPT_SETTLE_MS;
 
   const unsubscribe = session.subscribe((event) => {
-    if (event.type === 'subagent') {
-      const id = event.agentId ?? 'anonymous';
-      if (event.lifecycle === 'created' || event.lifecycle === 'started') {
-        runningSubagents.add(id);
-      } else if (
-        event.lifecycle === 'completed' ||
-        event.lifecycle === 'failed'
-      ) {
-        runningSubagents.delete(id);
-      }
-    }
     if (
       event.type === 'message_boundary' &&
       event.boundary === 'stop' &&
@@ -513,7 +499,6 @@ export async function runPiQueryAttempt(
       }
       if (
         finalCandidate &&
-        runningSubagents.size === 0 &&
         !completionPublished &&
         Date.now() - finalCandidate.at >= stallMs
       ) {

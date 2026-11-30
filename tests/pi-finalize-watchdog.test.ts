@@ -205,31 +205,6 @@ describe('final-message stall watchdog', () => {
     expect(watchdogLog(logs)).toHaveLength(1);
   });
 
-  test('stays disarmed while a background subagent is running', async () => {
-    const { terminals, logs } = await run(
-      fakeSession([
-        {
-          type: 'subagent',
-          sessionId: 's',
-          lifecycle: 'started',
-          agentId: 'a1',
-        },
-        start,
-        stop('stop', '已派出子代理'),
-        { wait: STALL_MS * 3 },
-        {
-          type: 'subagent',
-          sessionId: 's',
-          lifecycle: 'completed',
-          agentId: 'a1',
-        },
-        result,
-      ]),
-    );
-    expect(terminals.map((t) => t.result)).toEqual(['最终回答']);
-    expect(watchdogLog(logs)).toEqual([]);
-  });
-
   test('a late result with a queued follow-up neither duplicates nor acks it', async () => {
     const first: IpcInputMessage = { text: '取消任务' };
     const followUp: IpcInputMessage = { text: '在吗' };
