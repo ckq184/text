@@ -1,15 +1,27 @@
 {
-  "task": "THESIS-33 合入 main - db.ts 其余领域拆分合并树声明：154 函数 + 2 接口 + VALID_ACTIVATION_MODES 搬至 src/db/ 10 个领域模块，connection.ts 由 db.ts 绑定唯一连接，db.ts 5,779→716 行；base 为合并前 main，allow 覆盖 THESIS-33 全部路径与簿记文件",
-  "base": "3bde28d",
+  "task": "THESIS-38 personal-slim 收尾：resolveEffectiveAgentProfile 改看唯一账号、飞书 CLI 绑定去归属比对、AgentSkillsPolicyEditor 删 hostAvailable 死分支、MonitorPage 注释、e2e 夹具去 member、删 agentProfilePromptsFromLegacy 并让 schema 引用提示词长度常量；同步 CLAUDE.md §8、ACL-MATRIX、方案文件头与 §2 台账、THESIS-23 元信息与 README 索引",
+  "base": "df2c8a1",
   "allow": [
     ".gatescope.json",
     "CLAUDE.md",
+    "docs/ACL-MATRIX.md",
     "docs/issues4/README.md",
-    "docs/issues4/THESIS-33-db-split-rest.md",
-    "docs/thesis-33-db-split-rest-plan.md",
+    "docs/issues4/THESIS-23-compat-leftovers.md",
+    "docs/issues4/THESIS-38-personal-slim-closeout.md",
+    "docs/issues4/task-personal-slim-plan.md",
+    "docs/thesis-38-personal-slim-closeout-plan.md",
     "docs/审查记录.md",
-    "src/db.ts",
-    "src/db/**",
+    "src/agent-profile-prompts.ts",
+    "src/agent-profile-runtime.ts",
+    "src/container-runner.ts",
+    "src/feishu-cli-runtime.ts",
+    "src/schemas.ts",
+    "web/src/components/agents/AgentCapabilitiesSection.tsx",
+    "web/src/components/agents/AgentSkillsPolicyEditor.tsx",
+    "web/src/components/settings/MainAgentCapabilitiesSection.tsx",
+    "web/src/pages/MonitorPage.tsx",
+    "web/tests/e2e/mobile-chat-harness.tsx",
+    "web/tests/e2e/mobile-chat.spec.ts",
     "tests/**"
   ]
 }
