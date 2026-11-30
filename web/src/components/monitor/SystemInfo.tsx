@@ -1,6 +1,20 @@
+import { useEffect, useState } from 'react';
 import { Activity } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
+import { api } from '../../api/client';
+import type { ChannelAccount } from '../../stores/channel-accounts';
 import { SystemStatus } from '../../stores/monitor';
+import {
+  describeFeishuConnection,
+  type ConnectionTone,
+} from './feishu-connection';
+
+const CONNECTION_TONE_CLASS: Record<ConnectionTone, string> = {
+  success: 'bg-success-bg text-success',
+  warning: 'bg-warning-bg text-warning',
+  error: 'bg-error-bg text-error',
+  muted: 'bg-muted text-muted-foreground',
+};
 
 interface SystemInfoProps {
   status: SystemStatus;
@@ -59,6 +73,25 @@ export function SystemInfo({ status }: SystemInfoProps) {
   };
 
   const versions = status.piRuntimeVersions;
+
+  const [channelAccounts, setChannelAccounts] = useState<
+    ChannelAccount[] | null
+  >(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ accounts: ChannelAccount[] }>('/api/channel-accounts')
+      .then((data) => {
+        if (!cancelled) setChannelAccounts(data.accounts);
+      })
+      .catch(() => {
+        if (!cancelled) setChannelAccounts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const feishuConnection = describeFeishuConnection(channelAccounts);
 
   return (
     <Card>
@@ -122,8 +155,10 @@ export function SystemInfo({ status }: SystemInfoProps) {
 
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">飞书连接</span>
-            <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-success-bg text-success">
-              已连接
+            <span
+              className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${CONNECTION_TONE_CLASS[feishuConnection.tone]}`}
+            >
+              {feishuConnection.label}
             </span>
           </div>
         </div>
