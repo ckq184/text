@@ -6,7 +6,10 @@
 import { describe, expect, test } from 'vitest';
 import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import type { ContainerOutput } from '../container/agent-runner/src/types.js';
-import { IpcTurnDeliveryTracker } from '../container/agent-runner/src/ipc-delivery.js';
+import {
+  IpcTurnDeliveryTracker,
+  type IpcInputMessage,
+} from '../container/agent-runner/src/ipc-delivery.js';
 import type {
   RuntimeEvent,
   RuntimeSession,
@@ -14,7 +17,8 @@ import type {
 import { PiRuntimeSession } from '../container/agent-runner/src/runtime/pi/pi-session.js';
 import { runPiQueryAttempt } from '../container/agent-runner/src/runtime/pi/pi-runner.js';
 
-const STALL_MS = 100;
+const STALL_MS = 300;
+const SETTLE_MS = 300;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Step = RuntimeEvent | { wait: number };
@@ -50,7 +54,11 @@ const result: RuntimeEvent = {
 
 function fakeSession(
   steps: Step[],
-  options: { hangAfterScript?: boolean; resolveOnAbort?: boolean } = {},
+  options: {
+    hangAfterScript?: boolean;
+    resolveOnAbort?: boolean;
+    abortHangs?: boolean;
+  } = {},
 ) {
   const listeners = new Set<(event: RuntimeEvent) => void>();
   let aborted = false;
@@ -82,6 +90,8 @@ function fakeSession(
     async abort() {
       aborted = true;
       if (options.resolveOnAbort) releasePrompt();
+      // Real Pi abort() waits for idle, which a stalled run never reaches.
+      if (options.abortHangs) await new Promise<void>(() => {});
     },
     async compact() {},
     dispose() {},
@@ -89,28 +99,42 @@ function fakeSession(
   return session;
 }
 
-async function run(session: RuntimeSession) {
+async function run(
+  session: RuntimeSession,
+  ipc: {
+    initial?: IpcInputMessage[];
+    followUps?: IpcInputMessage[];
+  } = {},
+) {
   const outputs: ContainerOutput[] = [];
   const logs: string[] = [];
   const startedAt = Date.now();
-  await runPiQueryAttempt({
+  let pendingFollowUps = [...(ipc.followUps ?? [])];
+  const attempt = await runPiQueryAttempt({
     runtime: { createSession: async () => session } as never,
     sessionOptions: { cwd: '/tmp', sessionDir: '/tmp/pi' },
     prompt: 'p',
     containerInput: { prompt: 'p', groupFolder: 'g', chatJid: 'c' },
-    tracker: new IpcTurnDeliveryTracker(),
+    tracker: new IpcTurnDeliveryTracker(ipc.initial ?? []),
     emit: (output) => outputs.push(output),
     log: (line) => logs.push(line),
-    drainInput: () => [],
+    drainInput: () => {
+      const drained = pendingFollowUps;
+      pendingFollowUps = [];
+      return drained;
+    },
     shouldClose: () => false,
     shouldInterrupt: () => false,
-    acceptIpcMessagesDuringQuery: false,
+    acceptIpcMessagesDuringQuery: ipc.followUps !== undefined,
     onSessionId: () => {},
     onTurnActivated: () => {},
     onTurnCompleted: () => {},
     finalMessageStallMs: STALL_MS,
+    stalledPromptSettleMs: SETTLE_MS,
   });
   return {
+    attempt,
+    outputs,
     terminals: outputs.filter((output) => output.status !== 'stream'),
     logs,
     elapsedMs: Date.now() - startedAt,
@@ -147,16 +171,95 @@ describe('final-message stall watchdog', () => {
     const { terminals, elapsedMs } = await run(session);
 
     expect(terminals.map((t) => t.status)).toEqual(['success']);
-    expect(elapsedMs).toBeLessThan(STALL_MS + 6_000);
-  }, 10_000);
+    expect(elapsedMs).toBeLessThan(STALL_MS + SETTLE_MS + 1_000);
+  });
+
+  test('returns even if abort itself never settles (Pi waits for idle)', async () => {
+    const session = fakeSession([start, stop('stop', '回复')], {
+      hangAfterScript: true,
+      abortHangs: true,
+    });
+    const { terminals, elapsedMs } = await run(session);
+
+    expect(terminals.map((t) => t.status)).toEqual(['success']);
+    expect(session.wasAborted).toBe(true);
+    expect(elapsedMs).toBeLessThan(STALL_MS + SETTLE_MS + 1_000);
+  });
+
+  test('a queue update after the final message keeps the watchdog armed', async () => {
+    const { terminals, logs } = await run(
+      fakeSession(
+        [
+          start,
+          stop('stop', '回复'),
+          {
+            type: 'status',
+            sessionId: 's',
+            statusText: 'queued: 0 steer / 1 follow-up',
+          },
+        ],
+        { hangAfterScript: true, resolveOnAbort: true },
+      ),
+    );
+    expect(terminals.map((t) => t.result)).toEqual(['回复']);
+    expect(watchdogLog(logs)).toHaveLength(1);
+  });
+
+  test('stays disarmed while a background subagent is running', async () => {
+    const { terminals, logs } = await run(
+      fakeSession([
+        {
+          type: 'subagent',
+          sessionId: 's',
+          lifecycle: 'started',
+          agentId: 'a1',
+        },
+        start,
+        stop('stop', '已派出子代理'),
+        { wait: STALL_MS * 3 },
+        {
+          type: 'subagent',
+          sessionId: 's',
+          lifecycle: 'completed',
+          agentId: 'a1',
+        },
+        result,
+      ]),
+    );
+    expect(terminals.map((t) => t.result)).toEqual(['最终回答']);
+    expect(watchdogLog(logs)).toEqual([]);
+  });
+
+  test('a late result with a queued follow-up neither duplicates nor acks it', async () => {
+    const first: IpcInputMessage = { text: '取消任务' };
+    const followUp: IpcInputMessage = { text: '在吗' };
+    const { terminals, attempt } = await run(
+      fakeSession([
+        start,
+        stop('stop', '回复1'),
+        { wait: STALL_MS * 1.5 },
+        result,
+      ]),
+      { initial: [first], followUps: [followUp] },
+    );
+
+    expect(terminals).toEqual([
+      expect.objectContaining({ status: 'success', result: '回复1' }),
+    ]);
+    // The follow-up stays unacknowledged so pi-index requeues it.
+    expect(attempt.pipedMessagesDuringQuery).toEqual([followUp]);
+  });
 
   test('does not fire when the result arrives in time', async () => {
-    const { terminals, logs } = await run(
+    const { terminals, logs, outputs } = await run(
       fakeSession([start, stop('stop', '最终回答'), { wait: 20 }, result]),
     );
     expect(terminals).toEqual([
       expect.objectContaining({ status: 'success', result: '最终回答' }),
     ]);
+    expect(
+      outputs.filter((o) => o.streamEvent?.eventType === 'usage'),
+    ).toHaveLength(1);
     expect(watchdogLog(logs)).toEqual([]);
   });
 
@@ -187,7 +290,7 @@ describe('final-message stall watchdog', () => {
       fakeSession([
         start,
         stop('stop', '草稿'),
-        { wait: STALL_MS / 2 },
+        { wait: STALL_MS / 3 },
         start,
         { wait: STALL_MS * 3 },
         stop('stop', '最终回答'),
