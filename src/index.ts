@@ -4836,6 +4836,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     );
   } finally {
     runEnded = true;
+    steeringTransitions.releaseAfterRunnerExit(chatJid);
     if (idleTimer) clearTimeout(idleTimer);
     activeRouteUpdaters.delete(effectiveGroup.folder);
     activeRouteAdmissions.delete(mainAdmissionKey);
@@ -8221,6 +8222,7 @@ async function processAgentConversation(
         agentKind: agent.kind,
       },
     );
+    steeringTransitions.releaseAfterRunnerExit(virtualChatJid);
     const output = runnerOutcome.output;
     if (!output) {
       // B 模式全路径携带原始 runner 输出；此分支仅类型收窄，运行时不可达。
