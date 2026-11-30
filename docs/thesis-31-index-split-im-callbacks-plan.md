@@ -185,12 +185,13 @@ interface ImCallbacksHost {
 
 ## 8. 交付记录
 
-- 提交：立项 `9f69ef7`、实现 `f5b96b6`、审查处置 `df7a095`、交付（本 docs 提交）。分支 `claude/thesis-31-index-split-im-callbacks`，工作树 `.claude/worktrees/thesis-31`；未推送、未合入 main。
+- 提交：立项 `9f69ef7`、实现 `f5b96b6`、审查处置 `df7a095`、复核加固 `9b8dbf1`、交付 `a57ed2b`；合入 `d785fc4`（`--no-ff`，无冲突）。分支 `claude/thesis-31-index-split-im-callbacks`，工作树 `.claude/worktrees/thesis-31`；未推送。
 - 搬运范围：24 个函数 + 2 个健康检查状态，按 D1 分入 `src/im-callbacks/{host,new-chat,authorization,native-context,routing,gates,channel-accounts,health}.ts`（1,857 行）。逐函数与 base `e63bdfa` 比对：17 个原文完全一致，9 个仅有 `export`、host 解构、`../types.js` 路径与 `shuttingDown()`/`dispatchImCommand(...)` 注入差异；日志文案、错误码、判断条件、副作用顺序无变化；函数级注释逐字保留。
 - 行数：`src/index.ts` 11,718 → 10,169（−1,549）。生产 src +2,003 / −1,695（净 +308，含 8 个新模块 1,857 行与 index 导入/接线）；测试 +349 / −53（净 +296）；文档与声明 +206 / −22。本轮四个拆分包合计：`src/index.ts` 15,036 → 10,169（−4,867；THESIS-28 −1,139、29 −1,132、30 −1,047、31 −1,549）。
 - 依赖接线：`ImCallbacksHost` 21 项，`queue`/`activeAgentAdmissionHooks` 传同一实例、`emptyCursor` 传原 `EMPTY_CURSOR` 引用、`shuttingDown` 为运行期 getter；`setImCallbacksHost` 在模块加载期、`main()` 前执行，所有读取都在回调调用时。健康检查计数移入 `health.ts`，index 四处复位改为 `clearImHealthCheckFailureCount(jid)`；`disconnectChannelAccountById` 等非目标原地保留。
 - 契约测试：新增 `tests/thesis-31-im-callbacks-split.test.ts` 7 用例；13 个既有测试改读新路径/切片并按需补最小断言（D4 补记 5 个）；审查处置强化接线断言为块内切片 + 逐项校验、`stripComments` 先剥行注释，复核后再对接线切片剥注释。
 - 门禁（交付前）：`npm run verify` 6/6 全绿（384 文件 3,200 通过 / 23 跳过，38.3s）；`node scripts/check-scope.mjs` 27 路径通过；`docs:check` 174 个 Markdown 通过；`tsc --noEmit --noUnusedLocals` 仍为基线 9 条（均在包外）。
+- 合入：main `d785fc4`（`--no-ff`，无冲突；合并树 `npm run verify` 6/6 全绿（384 文件 3,200 通过 / 23 跳过，34.1s）、`check-scope` 28 路径、`docs:check` 174 个 Markdown；未推送）。
 - 审查：规格符合性有条件通过（Critical 0 / Major 1 / Minor 4）→ 修复后复核通过；代码质量有条件通过（Critical 0 / Major 1 / Minor 6）→ 修复后复核通过；复核结论通过（Critical 0 / Major 0 / Minor 0），1 条残留观察已在交付提交加固。详见 `docs/审查记录.md`。
 - 未实机验收：待用户冒烟——把机器人拉进一个新飞书群并 @ 它；QQ 或微信私聊配对；在设置页停用再启用一个渠道账号，确认重连。
 
