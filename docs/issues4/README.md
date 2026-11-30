@@ -42,7 +42,7 @@
 | [THESIS-35](THESIS-35-drop-per-user-runtime.md)    | 运行时结构去用户维度                         | P2         | P2     | 19、20、22、34               | −450 / −500           | 否                     | 已完成 |
 | [THESIS-36](THESIS-36-single-dir-skills.md)        | Skills 与 feishu-cli 单一目录                | P2、P8     | P2     | 19、20                       | −150~200 / −100       | 否                     | 已完成 |
 | [THESIS-37](THESIS-37-single-scope-mcp.md)         | MCP 单一作用域                               | P2、P8、P9 | P2     | 19、20                       | −500 / −700           | 否                     | 已完成 |
-| [THESIS-38](THESIS-38-personal-slim-closeout.md)   | personal-slim 收尾：残留归属判断与文档漂移   | P1、P2     | P3     | 19 至 37                     | −50~100 / 小          | **已决**（2026-11-30） | 进行中 |
+| [THESIS-38](THESIS-38-personal-slim-closeout.md)   | personal-slim 收尾：残留归属判断与文档漂移   | P1、P2     | P3     | 19 至 37                     | −50~100 / 小          | **已决**（2026-11-30） | 已完成 |
 
 合计：生产代码约 −7.5k 至 −9.5k 行，测试约 −7k 至 −9k 行；`src/index.ts` 由 15,036 行降到约 10k，`src/db.ts` 变为再导出入口加按领域的模块。
 

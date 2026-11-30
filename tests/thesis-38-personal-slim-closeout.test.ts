@@ -21,8 +21,9 @@ describe('no ownership checks remain in runtime resolution', () => {
     expect(read('src/feishu-cli-runtime.ts')).not.toContain(
       'does not belong to the workspace owner',
     );
-    expect(read('src/container-runner.ts')).not.toMatch(
-      /=\s*group\.created_by\b/,
+    expect(read('src/container-runner.ts')).not.toMatch(/group\.created_by\b/);
+    expect(read('src/routes/agent-profiles.ts')).not.toContain(
+      'current owner status',
     );
   });
 });
@@ -87,7 +88,9 @@ describe('docs describe the delivered single-account storage', () => {
 
   test('personal-slim plan header no longer says the packages are not started', () => {
     const plan = read('docs/issues4/task-personal-slim-plan.md');
-    const header = plan.slice(0, plan.indexOf('## 1.'));
+    const headerEnd = plan.indexOf('## 1.');
+    expect(headerEnd).toBeGreaterThan(0);
+    const header = plan.slice(0, headerEnd);
     expect(header).not.toContain('尚未立项');
   });
 

@@ -4,7 +4,7 @@
 > 依赖：THESIS-19 至 37 已全部合入 main。
 > 基线：`df2c8a1`（main tip，开工前 HEAD，回滚点）。基线 `npm run verify` 6/6 全绿（385 文件，3,215 通过 / 23 跳过，40.2s）。
 > 分支 / 工作树：`claude/thesis-38-personal-slim-closeout` / `.claude/worktrees/thesis-38`。
-> 版本：v1.0（2026-11-30）。
+> 版本：v1.1（2026-11-30，补 §8 审查处置与执行偏差）。
 > 用户拍板（2026-11-30）：宿主机开关改看唯一账号；删 `agentProfilePromptsFromLegacy`，常量改由 schema 引用；THESIS-34、35 的可选建议不做；新建 THESIS-38 并写进 issues4 索引。
 
 ## 1. 目标与完成条件
@@ -74,3 +74,9 @@ THESIS-19 至 37 交付后剩下的多用户残留与文档漂移一次收掉。
 - 遗留多账号库里，归属于已停用账号的档案重新获得宿主机能力；飞书 CLI 不再拒绝归属于其他账号 id 的渠道账号。单账号下两者都等价，方案 v1.1 已接受同类变化（THESIS-34、35）。
 - e2e 能否在本机跑取决于 Playwright 浏览器是否已安装；跑不了时只做静态核对并在交付记录说明。
 - 回滚：`git revert <提交号>`。
+
+## 8. 审查处置与执行偏差（v1.1）
+
+- 规格审查通过（Minor 2）、质量审查通过（Minor 3），见 `docs/审查记录.md`。
+- 已修：`src/routes/agent-profiles.ts:84` 注释改为账号状态（范围扩一个路径，待用户追认）；契约改为扫描任意 `group.created_by`、方案文件头位置先断言；方案 §2 台账 P3、P4、P5、P9 追加合入号。
+- 登记为后续项：`src/im-commands/change.ts`、`spawn.ts` 与 `src/ipc/{file,image,message}-delivery.ts` 仍以 `created_by` 为前提，超出 §5 范围，不在本包处理。

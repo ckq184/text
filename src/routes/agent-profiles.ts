@@ -81,7 +81,7 @@ agentProfileRoutes.get('/', authMiddleware, (c) => {
     profiles: profiles.map((profile) => ({
       ...profile,
       // Persisted policy is kept for editing. The effective policy includes
-      // system defaults and the current owner status used at execution time.
+      // system defaults and the current account status used at execution time.
       effective_runtime_policy:
         resolveEffectiveAgentProfile(profile)?.runtime_policy ??
         profile.runtime_policy,
