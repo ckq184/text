@@ -5,6 +5,7 @@
 > 基线：`8beee34`（main tip，开工前 HEAD，回滚点）。
 > 分支 / 工作树：`claude/thesis-33-db-split-rest` / `.claude/worktrees/thesis-33`。
 > 版本：v1.1（2026-11-30；v1.0 实施后按两轮审查与干净树重验修正事实，补 §9/§10）。
+> 合入：main `4177a40`（`--no-ff`，未推送）。
 
 ## 1. 目标与完成条件
 

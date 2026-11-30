@@ -56,7 +56,7 @@
 
 ## 交付记录
 
-- 分支 / 工作树：`claude/thesis-33-db-split-rest` / `.claude/worktrees/thesis-33`。提交：立项 `c9812fa`、批次 A `ddf6595`、B1+B2 `4437f31`、审查处置 `c7aba16`、交付文档本次提交；基线 `8beee34`；未合入 main、未推送。
+- 分支 / 工作树：`claude/thesis-33-db-split-rest` / `.claude/worktrees/thesis-33`。提交：立项 `c9812fa`、批次 A `ddf6595`、B1+B2 `4437f31`、审查处置 `c7aba16`、交付文档本次提交；基线 `8beee34`；已合入 main `4177a40`（`--no-ff`），未推送。
 - 符号搬迁：154 个函数 + 2 个接口（`WorkspaceRecord`、`AgentChannelMountRecord`）+ `VALID_ACTIVATION_MODES` 从 `src/db.ts` 搬到 10 个领域模块：`chats` 27、`sessions` 18、`agent-profiles` 28、`workspaces` 6+2 类型、`channel-accounts` 11、`group-registry` 24+常量、`workspace-lifecycle` 2、`web-accessors` 8、`accounts` 15、`sub-agents` 15；新增 `src/db/connection.ts` 承载共享连接。`src/db.ts` 5,779 → 716 行（B1+B2 时 717，审查处置删除一行解绑调用），只剩 schema/迁移前备份/`initDatabase`/`closeDatabase`/`isDatabaseInitialized`/`CURRENT_SCHEMA_VERSION` 与再导出。
 - 连接与依赖：`initDatabase()` 在 PRAGMA/外键修复后、迁移 ctx 与 `ensureCoreTables` 前调用 `bindDatabase(db)`；`closeDatabase()` 不解绑（保留已关闭句柄，复现基线 better-sqlite3 错误文案），并清空 chats/accounts 两个语句缓存；`tasks.ts` 的 `bindTasksDatabase` 未动。领域模块只经 `getDatabase()` 取用，不各自开连接，也不运行时导入 `../db.js`。
 - 语句缓存：`stmts()` 9 条 SQL 按使用方拆为 `chats.ts` 5 条 + `accounts.ts` 4 条，文本逐字一致；`getNewMessagesStmt` 的 LRU 原样随 `chats.ts`。
@@ -66,5 +66,6 @@
 - 过程偏差：B1/B2 首次提交漏掉 `src/db.ts`（`git add -A src/db` 不匹配 `src/db.ts`），审查判定不通过后压缩为 `4437f31` 并在干净树重验；`users.ts`/`registered-groups.ts` 改名 `accounts.ts`/`group-registry.ts` 以避开文档禁用路由子串。详见计划 §9。
 - 审查：规格符合性首轮不通过（Critical 2：漏提交、日志归因），修复后复核通过（Critical 0 / Major 0 / Minor 11）；代码质量审查通过（Critical 0 / Major 0 / Minor 6），可修 Minor 已在 `c7aba16` 关闭；处置见 `docs/审查记录.md` 同名小节与计划 §10。
 - 已知差异：`closeDatabase()` 不解绑，访问器关闭后错误文案与基线一致；`db.ts` 保留私有 `getRouterStateInternal`（迁移前备份专用，不导出）。
+- 合入：main `4177a40`（`--no-ff`；冲突仅 `.gatescope.json` 与审查记录，保留 THESIS-29/30/31 全部小节并追加 THESIS-33；合并树 `npm run verify` 6/6 全绿（385 文件 3,215 通过 / 23 跳过，34.5s）、`check-scope` 22 路径、`docs:check` 172 个 Markdown；未推送）。
 - 人工冒烟（用户）：登录、新建工作区、对话、绑定渠道群、新建与编辑 Agent、记忆页浏览各一次；重启后数据都在。
 - 未实机验收。
