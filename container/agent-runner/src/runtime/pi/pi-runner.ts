@@ -397,6 +397,9 @@ export async function runPiQueryAttempt(
         },
       });
     }
+    options.log(
+      `Pi turn result published: status=${inputTurnCompleted ? 'success' : 'error'} finalization=${result.finalizationReason}`,
+    );
     options.emit({
       status: inputTurnCompleted ? 'success' : 'error',
       result: result.text || null,
@@ -434,11 +437,13 @@ export async function runPiQueryAttempt(
 
     while (true) {
       if (options.shouldClose()) {
+        options.log('Pi turn close requested by host; aborting query');
         closedDuringQuery = true;
         await session.abort().catch(() => undefined);
         break;
       }
       if (options.shouldInterrupt()) {
+        options.log('Pi turn interrupt requested by host; aborting query');
         interruptedDuringQuery = true;
         const cancelled = options.tracker.cancelCurrentTurn();
         cancelledIpcReceipts = cancelled
