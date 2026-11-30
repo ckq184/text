@@ -8,7 +8,7 @@
  *    `../db.js`，也不各自打开连接。
  *
  * 批次（plan D7）：A = chats / channel-accounts / sub-agents；
- * B1 = workspaces / group-registry / agent-profiles / users / sessions；
+ * B1 = workspaces / group-registry / agent-profiles / accounts / sessions；
  * B2 = workspace-lifecycle / web-accessors。本文件随批次增量扩展。
  */
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ import * as chats from '../src/db/chats.js';
 import * as registeredGroups from '../src/db/group-registry.js';
 import * as sessions from '../src/db/sessions.js';
 import * as subAgents from '../src/db/sub-agents.js';
-import * as users from '../src/db/accounts.js';
+import * as accounts from '../src/db/accounts.js';
 import * as webAccessors from '../src/db/web-accessors.js';
 import * as workspaceLifecycle from '../src/db/workspace-lifecycle.js';
 import * as workspaces from '../src/db/workspaces.js';
@@ -218,7 +218,7 @@ const DOMAINS: DomainSpec[] = [
   },
   {
     module: 'src/db/accounts.ts',
-    namespace: users,
+    namespace: accounts,
     functions: [
       'getActiveAccount',
       'createUser',
@@ -325,6 +325,17 @@ describe('THESIS-33 领域定义与再导出', () => {
       expect(source).toMatch(pattern);
     }
   });
+
+  test('连接在迁移 ctx 前绑定，close 清空两域语句缓存且不解绑', () => {
+    const source = read('src/db.ts');
+    const bindAt = source.indexOf('bindDatabase(db);');
+    expect(bindAt).toBeGreaterThan(-1);
+    expect(bindAt).toBeLessThan(source.indexOf('ensureCoreTables(ctx);'));
+    expect(source).toContain('resetChatStatementCaches();');
+    expect(source).toContain('resetUserStatementCaches();');
+    // 关闭后保留已关闭句柄，访问器错误文案与基线一致（D2/§9）。
+    expect(source).not.toContain('bindDatabase(null)');
+  });
 });
 
 describe('THESIS-33 生产入口与连接纪律', () => {
@@ -334,7 +345,7 @@ describe('THESIS-33 生产入口与连接纪律', () => {
       if (file === 'src/db.ts' || file.startsWith('src/db/')) continue;
       const source = read(file);
       const match = source.match(
-        /(?:from\s+|import\s*\(\s*)['"][^'"]*\/?(?:\.\/|\.\.\/)?db\/(?!\.)[^'"]*['"]/,
+        /(?:from\s+|import\s*\(\s*|import\s+)['"][^'"]*\/?(?:\.\/|\.\.\/)?db\/(?!\.)[^'"]*['"]/,
       );
       if (match) offenders.push([file, match[0]]);
     }
@@ -344,9 +355,16 @@ describe('THESIS-33 生产入口与连接纪律', () => {
   test('新领域模块不反向运行时导入 ../db.js', () => {
     for (const domain of DOMAINS) {
       const source = read(domain.module);
-      expect(source, `${domain.module} 不得 import ../db.js`).not.toMatch(
+      for (const pattern of [
         /from\s+['"]\.\.\/db\.js['"]/,
-      );
+        /import\s*\(\s*['"]\.\.\/db\.js['"]/,
+        /require\s*\(\s*['"]\.\.\/db\.js['"]/,
+      ]) {
+        expect(
+          source,
+          `${domain.module} 不得反向导入 ../db.js（${pattern}）`,
+        ).not.toMatch(pattern);
+      }
     }
   });
 

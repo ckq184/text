@@ -5,7 +5,7 @@
  * 经 `getDatabase()` 取用；`src/db.ts` 是唯一对外入口。
  */
 import { getDatabase } from './connection.js';
-import { AgentProfile, RegisteredGroup } from '../types.js';
+import { RegisteredGroup } from '../types.js';
 import { ensureChatExists } from '../db/chats.js';
 import { sessionChannelOwnerKey } from '../db/sessions.js';
 import { setRegisteredGroup } from '../db/group-registry.js';

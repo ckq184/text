@@ -6,7 +6,6 @@
  */
 import { getDatabase } from './connection.js';
 import { syncWorkspaceRuntimeSessionProjection } from './workspaces.js';
-import path from 'path';
 
 export function getRouterState(key: string): string | undefined {
   const row = getDatabase()

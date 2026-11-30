@@ -11,7 +11,7 @@
  *   逐版本迁移至 head → 回写 schema_version
  * - 领域访问器在 `src/db/` 下按领域分模块（chats / sessions / agent-profiles /
  *   workspaces / channel-accounts / group-registry / workspace-lifecycle /
- *   web-accessors / users / sub-agents / tasks），本文件只负责连接与启动，
+ *   web-accessors / accounts / sub-agents / tasks），本文件只负责连接与启动，
  *   并把它们的公开符号再导出（`Domain re-exports` 区块）。
  *
  * 迁移纪律（宪法第 2 条）：
@@ -705,7 +705,6 @@ export {
  */
 export function closeDatabase(): void {
   bindTasksDatabase(null);
-  bindDatabase(null);
   resetChatStatementCaches();
   resetUserStatementCaches();
   bindChannelReliabilityDatabase(null);
