@@ -273,12 +273,33 @@ export class PiRuntimeSession implements RuntimeSession {
   private readonly unsubscribeFromPi: () => void;
   private readonly unsubscribeFromSubagents: () => void;
   private disposed = false;
+  /** Messages of attempts Pi will auto-retry; billed with the turn's final result. */
+  private retriedAttemptMessages: Extract<
+    AgentSessionEvent,
+    { type: 'agent_end' }
+  >['messages'] = [];
 
   constructor(
     private readonly session: AgentSession,
     eventBus?: ConstructorParameters<typeof PiSubAgentAdapter>[0],
   ) {
     this.unsubscribeFromPi = session.subscribe((event) => {
+      if (event.type === 'agent_end') {
+        // BUG-05: Pi emits agent_end for a failed attempt before auto-retrying
+        // it. That attempt does not end the turn — publishing it as the result
+        // dropped the retried answer — so hold its messages for the final one.
+        if (event.willRetry) {
+          this.retriedAttemptMessages.push(...event.messages);
+          return;
+        }
+        if (this.retriedAttemptMessages.length > 0) {
+          event = {
+            ...event,
+            messages: [...this.retriedAttemptMessages, ...event.messages],
+          };
+          this.retriedAttemptMessages = [];
+        }
+      }
       const mapped = mapPiEvent(event, session.sessionId);
       if (mapped) this.emit(mapped);
     });
