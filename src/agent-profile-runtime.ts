@@ -5,10 +5,11 @@ import {
   computeAgentProfileIdentityHash,
   getAllRegisteredGroups,
   getJidsByFolder,
+  getActiveAccount,
   getOrCreateDefaultAgentProfile,
-  getUserById,
   getWorkspaceAgentProfileId,
 } from './db.js';
+import { canExecuteOnHost } from './host-execution-policy.js';
 import { getSystemSettings } from './runtime-config.js';
 import type { AgentProfile, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
@@ -41,15 +42,15 @@ export interface WorkspaceRuntimeQuiesceTarget {
 
 /**
  * Resolve security-sensitive policy at execution time. Persisted profile data
- * is never sufficient authorization: owner status changes must take effect without
- * rewriting every historical profile.
+ * is never sufficient authorization: account status changes must take effect
+ * without rewriting every historical profile. Host resources follow the
+ * single CKQClaw account, not the profile's legacy owner_user_id column.
  */
 export function resolveEffectiveAgentProfile(
   profile: AgentProfile | undefined,
 ): AgentProfile | undefined {
   if (!profile) return undefined;
-  const owner = getUserById(profile.owner_user_id);
-  const canUseHostResources = owner?.status === 'active';
+  const canUseHostResources = canExecuteOnHost(getActiveAccount());
   const contextSource = !canUseHostResources
     ? 'managed'
     : profile.is_default

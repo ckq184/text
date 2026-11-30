@@ -33,7 +33,6 @@ interface FeishuCliBindingDependencies {
 }
 
 interface ResolveFeishuCliRuntimeBindingInput {
-  ownerUserId?: string | null;
   channelContext?: ChannelTurnContext;
   workspaceChannelAccountId?: string | null;
 }
@@ -101,11 +100,6 @@ export function resolveFeishuCliRuntimeBinding(
   if (account.provider !== 'feishu') {
     throw new FeishuCliCredentialBindingError(
       'The channel account bound to this Feishu turn has the wrong provider',
-    );
-  }
-  if (!input.ownerUserId || account.owner_user_id !== input.ownerUserId) {
-    throw new FeishuCliCredentialBindingError(
-      'The Feishu account bound to this run does not belong to the workspace owner',
     );
   }
   if (!account.enabled) {

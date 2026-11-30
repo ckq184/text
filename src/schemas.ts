@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { AGENT_EFFORT_LEVELS } from './agent-effort.js';
+import { AGENT_PROMPT_SECTION_MAX_LENGTH } from './agent-profile-prompts.js';
 import { MAX_GROUP_NAME_LEN } from './web-context.js';
 
 const ChannelProviderSchema = z.enum(['feishu', 'qq', 'wechat']);
@@ -321,7 +322,7 @@ export const AgentProfileRuntimePolicySchema = z
   })
   .strict();
 
-const AgentPromptTextSchema = z.string().max(20000);
+const AgentPromptTextSchema = z.string().max(AGENT_PROMPT_SECTION_MAX_LENGTH);
 const AgentPromptModeSchema = z.enum(['append', 'replace']);
 
 function validatePromptModeCompatibility(

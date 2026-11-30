@@ -45,7 +45,7 @@ export function MonitorPage() {
   }, [loadStatus]);
 
   // 待人工确认的渠道投递（uncertain Channel Outbox）：与系统状态共用
-  // 10 秒节奏；页面路由已由 admin 角色守卫。
+  // 10 秒节奏；页面只要求有效登录会话。
   useEffect(() => {
     loadUncertainOutbox();
     const interval = setInterval(() => {

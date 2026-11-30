@@ -105,23 +105,23 @@ describe('AgentProfile runtime invalidation', () => {
     );
   });
 
-  test('disabling the owner forces persisted host context back to managed', () => {
-    const userId = 'agent-profile-runtime-role-downgrade';
+  // THESIS-38：宿主机能力只看唯一账号是否 active，不再看档案的 owner_user_id。
+  function createHostProfile(ownerUserId: string, name: string) {
     const now = new Date().toISOString();
     db.createUser({
-      id: userId,
-      username: userId,
+      id: ownerUserId,
+      username: ownerUserId,
       password_hash: 'hash',
-      display_name: userId,
+      display_name: ownerUserId,
       role: 'admin',
       status: 'active',
       created_at: now,
       updated_at: now,
       must_change_password: false,
     });
-    const profile = db.createAgentProfile({
-      ownerUserId: userId,
-      name: 'Host Agent',
+    return db.createAgentProfile({
+      ownerUserId,
+      name,
       runtimePolicy: {
         context: { source: 'host_claude' },
         skills: {
@@ -129,21 +129,55 @@ describe('AgentProfile runtime invalidation', () => {
         },
       },
     });
-    expect(
-      runtime.resolveEffectiveAgentProfile(profile)?.runtime_policy.context
-        .source,
-    ).toBe('host_claude');
-    const adminEffectiveHash =
-      runtime.resolveEffectiveAgentProfile(profile)?.identity_hash;
+  }
 
-    db.updateUserFields(userId, { status: 'disabled' });
-    const disabledEffective = runtime.resolveEffectiveAgentProfile(profile);
-    expect(disabledEffective?.runtime_policy.context.source).toBe('managed');
-    expect(disabledEffective?.runtime_policy.skills.host).toEqual({
-      mode: 'disabled',
+  test('host context follows the active account, not the profile owner row', () => {
+    const ownerId = 'agent-profile-runtime-legacy-owner';
+    const profile = createHostProfile(ownerId, 'Legacy Owner Host Agent');
+    const before = runtime.resolveEffectiveAgentProfile(profile)!;
+
+    // A legacy owner row that is no longer active must not change the result
+    // while the account (the oldest active row) is still active.
+    db.updateUserFields(ownerId, { status: 'disabled' });
+    expect(db.getActiveAccount()?.id).not.toBe(ownerId);
+    const after = runtime.resolveEffectiveAgentProfile(profile)!;
+
+    expect(after.runtime_policy.context.source).toBe('host_claude');
+    expect(after.runtime_policy.skills.host).toEqual({
+      mode: 'custom',
       ids: ['native-review'],
     });
-    expect(disabledEffective?.identity_hash).not.toBe(adminEffectiveHash);
+    expect(after.identity_hash).toBe(before.identity_hash);
+  });
+
+  test('no active account forces persisted host context back to managed', () => {
+    const profile = createHostProfile(
+      'agent-profile-runtime-no-active-account',
+      'Host Agent',
+    );
+    const activeEffective = runtime.resolveEffectiveAgentProfile(profile)!;
+    expect(activeEffective.runtime_policy.context.source).toBe('host_claude');
+
+    const disabled: string[] = [];
+    try {
+      for (
+        let account = db.getActiveAccount();
+        account;
+        account = db.getActiveAccount()
+      ) {
+        disabled.push(account.id);
+        db.updateUserFields(account.id, { status: 'disabled' });
+      }
+      const noAccount = runtime.resolveEffectiveAgentProfile(profile)!;
+      expect(noAccount.runtime_policy.context.source).toBe('managed');
+      expect(noAccount.runtime_policy.skills.host).toEqual({
+        mode: 'disabled',
+        ids: ['native-review'],
+      });
+      expect(noAccount.identity_hash).not.toBe(activeEffective.identity_hash);
+    } finally {
+      for (const id of disabled) db.updateUserFields(id, { status: 'active' });
+    }
   });
 
   test('legacy missing host Skill policy follows the effective context source', () => {

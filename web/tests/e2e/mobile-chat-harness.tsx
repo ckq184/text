@@ -7,29 +7,21 @@ import { useFileStore, type FileEntry } from '../../src/stores/files';
 import '../../src/styles/globals.css';
 
 const params = new URLSearchParams(window.location.search);
-const role = params.get('role') === 'member' ? 'member' : 'admin';
 const executionMode = params.get('runtime') === 'host' ? 'host' : 'container';
 const groupJid = 'web:e2e-mobile';
 
 const user: UserPublic = {
-  id: `${role}-user`,
-  username: role,
-  display_name: role === 'admin' ? '管理员' : '成员',
-  role,
+  id: 'admin-user',
+  username: 'admin',
+  display_name: '管理员',
+  role: 'admin',
   status: 'active',
-  disable_reason: null,
-  notes: null,
   created_at: '2026-01-01T00:00:00.000Z',
   last_login_at: null,
   last_active_at: null,
-  deleted_at: null,
   avatar_emoji: null,
   avatar_color: null,
   avatar_url: null,
-  ai_name: null,
-  ai_avatar_emoji: null,
-  ai_avatar_color: null,
-  ai_avatar_url: null,
   default_require_mention: false,
 };
 

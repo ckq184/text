@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   AGENT_PROMPT_SECTION_MAX_LENGTH,
-  agentProfilePromptsFromLegacy,
   buildAgentProfilePrompt,
   normalizeAgentProfilePrompts,
 } from '../src/agent-profile-prompts.js';
@@ -41,16 +40,6 @@ describe('AgentProfile four-part prompt contract', () => {
     expect(buildAgentProfilePrompt(prompts)).toBe(
       '## IDENTITY\n\n  Keep these edges  \n',
     );
-  });
-
-  test('maps the legacy all-in-one prompt losslessly into AGENTS', () => {
-    expect(agentProfilePromptsFromLegacy('\nlegacy\n', false)).toEqual({
-      identity_prompt: '',
-      soul_prompt: '',
-      agents_prompt: '\nlegacy\n',
-      tools_prompt: '',
-      prompt_mode: 'replace',
-    });
   });
 
   test('never silently truncates an existing prompt document', () => {

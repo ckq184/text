@@ -32,7 +32,6 @@ const MINIMAL_PDF = createMinimalPdf();
 async function prepareHarness(
   page: Page,
   options: {
-    role?: 'admin' | 'member';
     runtime?: 'container' | 'host';
     deferPdfResponse?: boolean;
   } = {},
@@ -73,7 +72,6 @@ async function prepareHarness(
   });
 
   const query = new URLSearchParams({
-    role: options.role ?? 'admin',
     runtime: options.runtime ?? 'container',
   });
   await page.goto(`${HARNESS_PATH}?${query}`);
@@ -314,15 +312,13 @@ test('audio and video controls can take focus without escaping the sheet scope',
 
 for (const visibility of [
   {
-    label: 'admin container',
-    role: 'admin' as const,
+    label: 'container runtime',
     runtime: 'container' as const,
     env: true,
     terminal: true,
   },
   {
-    label: 'admin host',
-    role: 'admin' as const,
+    label: 'host runtime',
     runtime: 'host' as const,
     env: true,
     terminal: false,
