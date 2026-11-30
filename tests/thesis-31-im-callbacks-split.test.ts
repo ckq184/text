@@ -169,7 +169,7 @@ describe('THESIS-31 IM 连接回调拆分边界', () => {
     const end = index.indexOf('\n});', start);
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
-    const wiring = index.slice(start, end);
+    const wiring = stripComments(index.slice(start, end));
     for (const member of [
       'removeImGroupRecord,',
       'markThreadMapWorkspace,',
