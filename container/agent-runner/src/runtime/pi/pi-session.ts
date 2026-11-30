@@ -209,10 +209,17 @@ function mapPiEvent(
       if ((event.message as { role?: unknown }).role !== 'assistant') {
         return undefined;
       }
+      if (event.type === 'message_start') {
+        return { type: 'message_boundary', boundary: 'start', sessionId };
+      }
       return {
         type: 'message_boundary',
-        boundary: event.type === 'message_start' ? 'start' : 'stop',
+        boundary: 'stop',
         sessionId,
+        stopReason: String(
+          (event.message as { stopReason?: unknown }).stopReason,
+        ),
+        text: textFromMessage(event.message),
       };
     }
     case 'message_update': {

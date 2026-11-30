@@ -68,6 +68,10 @@ export type RuntimeEvent =
       type: 'message_boundary';
       boundary: 'start' | 'stop';
       sessionId: string;
+      /** Stop boundaries only: the finished message's stop reason and text,
+       *  read by the runner's final-message stall watchdog (BUG-05). */
+      stopReason?: string;
+      text?: string;
     }
   | {
       type: 'tool_start' | 'tool_update' | 'tool_end';
