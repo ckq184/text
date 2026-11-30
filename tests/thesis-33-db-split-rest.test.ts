@@ -8,7 +8,7 @@
  *    `../db.js`，也不各自打开连接。
  *
  * 批次（plan D7）：A = chats / channel-accounts / sub-agents；
- * B1 = workspaces / registered-groups / agent-profiles / users / sessions；
+ * B1 = workspaces / group-registry / agent-profiles / users / sessions；
  * B2 = workspace-lifecycle / web-accessors。本文件随批次增量扩展。
  */
 import fs from 'node:fs';
@@ -16,9 +16,16 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 import * as db from '../src/db.js';
+import * as agentProfiles from '../src/db/agent-profiles.js';
 import * as channelAccounts from '../src/db/channel-accounts.js';
 import * as chats from '../src/db/chats.js';
+import * as registeredGroups from '../src/db/group-registry.js';
+import * as sessions from '../src/db/sessions.js';
 import * as subAgents from '../src/db/sub-agents.js';
+import * as users from '../src/db/accounts.js';
+import * as webAccessors from '../src/db/web-accessors.js';
+import * as workspaceLifecycle from '../src/db/workspace-lifecycle.js';
+import * as workspaces from '../src/db/workspaces.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (relative: string) =>
@@ -31,6 +38,8 @@ interface DomainSpec {
   functions: string[];
   /** 由该模块定义、且经 db.ts 再导出的类型。 */
   types?: string[];
+  /** 由该模块定义、且经 db.ts 再导出的常量。 */
+  constants?: string[];
 }
 
 const DOMAINS: DomainSpec[] = [
@@ -105,6 +114,148 @@ const DOMAINS: DomainSpec[] = [
       'deleteAgent',
     ],
   },
+  {
+    module: 'src/db/sessions.ts',
+    namespace: sessions,
+    functions: [
+      'getRouterState',
+      'setRouterState',
+      'setRouterStateBatch',
+      'getAllChatJids',
+      'deleteRouterState',
+      'getRouterStateByPrefix',
+      'getSession',
+      'getSessionChannelOwner',
+      'setSessionChannelOwnerOnce',
+      'setSession',
+      'deleteSession',
+      'clearSessionChannelOwner',
+      'deleteWorkspaceSessions',
+      'getSessionProviderId',
+      'setSessionProviderId',
+      'getSessionAgentIdentity',
+      'deleteSessionsByProviderIdAroundCommit',
+      'getAllSessions',
+    ],
+  },
+  {
+    module: 'src/db/agent-profiles.ts',
+    namespace: agentProfiles,
+    functions: [
+      'normalizeAgentProfileRuntimePolicy',
+      'mergeAgentProfileRuntimePolicy',
+      'migrateAgentProfileAutoCompactWindow',
+      'computeAgentProfileIdentityHash',
+      'listAgentProfilePromptVersions',
+      'getAgentProfilePromptVersion',
+      'getAgentProfile',
+      'getActiveAgentProfile',
+      'getAgentBuilderDraft',
+      'listReadyAgentBuilderDrafts',
+      'saveAgentBuilderDraft',
+      'discardAgentBuilderDraft',
+      'commitAgentBuilderDraft',
+      'getOrCreateDefaultAgentProfile',
+      'listAgentProfiles',
+      'createAgentProfile',
+      'updateAgentProfile',
+      'countAgentProfilesByModelConfigId',
+      'archiveAgentProfile',
+      'assignWorkspaceAgentProfile',
+      'getWorkspaceAgentProfileBinding',
+      'getWorkspaceAgentProfileId',
+      'getWorkspaceInteractionMode',
+      'setWorkspaceInteractionMode',
+      'deleteWorkspaceAgentProfile',
+      'countWorkspaceAgentProfileMappings',
+      'peekAgentProfileForWorkspace',
+      'getAgentProfileForWorkspace',
+    ],
+  },
+  {
+    module: 'src/db/workspaces.ts',
+    namespace: workspaces,
+    functions: [
+      'getWorkspaceRecord',
+      'listWorkspaceRecords',
+      'getWorkspaceRuntimeSession',
+      'listWorkspaceRuntimeSessionsByWorkspace',
+      'listAgentChannelMountsForProfile',
+      'listAgentChannelMountsByWorkspace',
+    ],
+    types: ['WorkspaceRecord', 'AgentChannelMountRecord'],
+  },
+  {
+    module: 'src/db/group-registry.ts',
+    namespace: registeredGroups,
+    functions: [
+      'getRegisteredGroup',
+      'setRegisteredGroup',
+      'updateRegisteredGroupAvatar',
+      'deleteRegisteredGroup',
+      'backfillEmptyAllowlistsForChannelAccount',
+      'getJidsByFolder',
+      'hasContainerModeGroups',
+      'forceActiveAdminRuntimesToHost',
+      'getAllRegisteredGroups',
+      'getGroupsByTargetAgent',
+      'getGroupsByTargetMainJid',
+      'upsertChannelMount',
+      'getChannelMount',
+      'listChannelMountsByWorkspace',
+      'listChannelMountsBySession',
+      'getImContextBinding',
+      'getImContextBindingByRootMessageId',
+      'upsertImContextBinding',
+      'listImContextBindingsByWorkspace',
+      'listImContextBindingsByAgent',
+      'touchImContextBindingActivity',
+      'getHomeGroup',
+      'ensureUserHomeGroup',
+      'deleteImGroupRecord',
+    ],
+    constants: ['VALID_ACTIVATION_MODES'],
+  },
+  {
+    module: 'src/db/accounts.ts',
+    namespace: users,
+    functions: [
+      'getActiveAccount',
+      'createUser',
+      'createInitialAdminUser',
+      'getUserById',
+      'getUserByUsername',
+      'getUserCount',
+      'updateUserFields',
+      'createUserSession',
+      'getSessionWithUser',
+      'getUserSessions',
+      'deleteUserSession',
+      'deleteUserSessionsByUserId',
+      'updateSessionLastActive',
+      'getExpiredSessionIds',
+      'deleteExpiredSessions',
+    ],
+  },
+  {
+    module: 'src/db/web-accessors.ts',
+    namespace: webAccessors,
+    functions: [
+      'getPinnedGroups',
+      'pinGroup',
+      'unpinGroup',
+      'getMessagesPage',
+      'getMessagesAfter',
+      'getLatestMessagePreviewPerChat',
+      'getMessagesPageMulti',
+      'getMessagesAfterMulti',
+    ],
+  },
+  {
+    module: 'src/db/workspace-lifecycle.ts',
+    namespace: workspaceLifecycle,
+    functions: ['rebuildWorkspacePersistentState', 'deleteGroupData'],
+  },
 ];
 
 function listTsFiles(dir: string): string[] {
@@ -140,6 +291,18 @@ describe('THESIS-33 领域定义与再导出', () => {
         expect(moduleSource, `${name} 应定义在 ${domain.module}`).toMatch(
           new RegExp(`export (?:interface|type) ${name}\\b`),
         );
+      }
+      for (const name of domain.constants ?? []) {
+        expect(moduleSource, `${name} 应定义在 ${domain.module}`).toMatch(
+          new RegExp(`export const ${name}\\b`),
+        );
+        expect(dbSource, `${name} 不应仍定义在 src/db.ts`).not.toMatch(
+          new RegExp(`(?:export\\s+)?const ${name}\\b`),
+        );
+        expect(
+          db[name as keyof typeof db],
+          `${name} 应经 src/db.ts 再导出`,
+        ).toBe(domain.namespace[name]);
       }
       const reexportPath = path.posix
         .basename(domain.module)

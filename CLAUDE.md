@@ -50,8 +50,19 @@ Agent Profile（身份、四段 Prompt、能力策略）
 | ---------------------------------- | ------------------------------------------------------ |
 | `src/index.ts`                     | 启动、消息消费、渠道路由、IPC、调度与 Agent 运行编排   |
 | `src/web.ts`                       | Hono 应用、路由挂载、Cookie 认证、WebSocket 与静态资源 |
-| `src/db.ts`                        | SQLite Schema、迁移与持久化访问器的再导出入口          |
+| `src/db.ts`                        | SQLite Schema、迁移、启动与持久化访问器的再导出入口    |
 | `src/db/tasks.ts`                  | 定时任务定义 / 运行 / 通知 / 日志访问器                |
+| `src/db/chats.ts`                  | 聊天元数据、消息读写、追问队列                         |
+| `src/db/sessions.ts`               | router state 与 sessions、provider 会话清理            |
+| `src/db/agent-profiles.ts`         | Agent 档案、运行策略、Prompt 版本、Builder 草稿        |
+| `src/db/workspaces.ts`             | 工作区记录、运行会话与 Agent 挂载投影                  |
+| `src/db/group-registry.ts`         | 注册群、渠道挂载、IM 上下文绑定                        |
+| `src/db/channel-accounts.ts`       | 渠道账号 CRUD                                          |
+| `src/db/accounts.ts`               | 账号与用户会话                                         |
+| `src/db/sub-agents.ts`             | 子 Agent 记录与状态迁移                                |
+| `src/db/web-accessors.ts`          | 置顶与 Web 消息分页/增量/预览                          |
+| `src/db/workspace-lifecycle.ts`    | 工作区重建与删除                                       |
+| `src/db/connection.ts`             | 领域模块共享连接（由 `db.ts` 绑定）                    |
 | `src/group-queue.ts`               | Session 串行、Runner 生命周期、重试与容量控制          |
 | `src/container-runner.ts`          | Host/Container Runner、挂载、环境与能力快照            |
 | `src/task-scheduler.ts`            | Cron、interval、once 调度和重启恢复                    |
