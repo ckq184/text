@@ -322,7 +322,6 @@ export function MainAgentCapabilitiesSection() {
         hostOptions={hostSkillOptions}
         loading={skillsLoading}
         error={skillsError}
-        hostAvailable
         managedError={managedSkillsError}
         hostError={hostSkillsError}
       />

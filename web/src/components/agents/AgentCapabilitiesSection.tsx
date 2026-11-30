@@ -111,7 +111,6 @@ export function AgentCapabilitiesSection(props: AgentCapabilitiesSectionProps) {
           hostOptions={hostSkillOptions}
           loading={skillsLoading}
           error={skillsError}
-          hostAvailable
           hostAutoSave={!draftMode}
           hostSaving={hostSkillsSaving || runtimeCleanupRepairing}
           hostSaveStatus={hostSkillsSaveStatus}

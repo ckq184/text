@@ -996,7 +996,6 @@ export function buildVolumeMounts(
   const mounts: VolumeMount[] = [];
   let feishuCliBinding: FeishuCliRuntimeBinding | null = null;
   const projectRoot = process.cwd();
-  const ownerId = group.created_by;
 
   if (isHome) {
     // Home gets the entire project root mounted
@@ -1138,7 +1137,6 @@ export function buildVolumeMounts(
     readonly: false,
   });
   feishuCliBinding = resolveFeishuCliRuntimeBinding({
-    ownerUserId: ownerId,
     channelContext,
     workspaceChannelAccountId: group.channel_account_id,
   });

@@ -20,7 +20,6 @@ interface AgentSkillsPolicyEditorProps {
   hostOptions: PolicyResourceOption[];
   loading?: boolean;
   error?: string | null;
-  hostAvailable: boolean;
   hostAutoSave?: boolean;
   hostSaving?: boolean;
   hostSaveStatus?: HostSkillSaveStatus;
@@ -47,7 +46,6 @@ export function AgentSkillsPolicyEditor({
   hostOptions,
   loading,
   error,
-  hostAvailable,
   hostAutoSave = false,
   hostSaving,
   hostSaveStatus = 'idle',
@@ -101,121 +99,115 @@ export function AgentSkillsPolicyEditor({
         title="宿主机 Skills"
         description="来自 ~/.claude/skills，可单独启用；不会同时加载宿主机 CLAUDE.md 或 Rules。"
       >
-        {hostAvailable ? (
-          <>
-            <PolicyModeCards
-              label="宿主机 Skills 使用方式"
-              value={hostPolicy.mode}
-              onChange={onHostModeChange}
+        <>
+          <PolicyModeCards
+            label="宿主机 Skills 使用方式"
+            value={hostPolicy.mode}
+            onChange={onHostModeChange}
+            disabled={hostSaving}
+            options={[
+              {
+                value: 'disabled',
+                label: '不使用',
+                description: '这个智能体不加载宿主机 Skill。',
+              },
+              {
+                value: 'custom',
+                label: '选择部分',
+                description: '只加载明确选择的宿主机 Skills。',
+                recommended: true,
+              },
+              {
+                value: 'inherit',
+                label: '全部使用',
+                description: '当前及以后新增的宿主机 Skills 都会自动生效。',
+              },
+            ]}
+          />
+          {hostPolicy.mode === 'custom' && (
+            <PolicyResourcePicker
+              label="选择宿主机 Skills"
+              options={hostOptions}
+              selectedIds={hostPolicy.ids}
+              onChange={onHostIdsChange}
+              loading={loading}
+              error={error}
               disabled={hostSaving}
-              options={[
-                {
-                  value: 'disabled',
-                  label: '不使用',
-                  description: '这个智能体不加载宿主机 Skill。',
-                },
-                {
-                  value: 'custom',
-                  label: '选择部分',
-                  description: '只加载明确选择的宿主机 Skills。',
-                  recommended: true,
-                },
-                {
-                  value: 'inherit',
-                  label: '全部使用',
-                  description: '当前及以后新增的宿主机 Skills 都会自动生效。',
-                },
-              ]}
+              emptyText="未在 ~/.claude/skills 检测到有效 Skill"
             />
-            {hostPolicy.mode === 'custom' && (
-              <PolicyResourcePicker
-                label="选择宿主机 Skills"
-                options={hostOptions}
-                selectedIds={hostPolicy.ids}
-                onChange={onHostIdsChange}
-                loading={loading}
-                error={error}
-                disabled={hostSaving}
-                emptyText="未在 ~/.claude/skills 检测到有效 Skill"
-              />
-            )}
-            {hostError && <InlineError message={hostError} />}
-            {!hostError && (
-              <p
-                aria-live="polite"
-                className={`flex min-h-5 items-center gap-1.5 text-[11px] ${
-                  hostSaveStatus === 'error'
-                    ? 'text-destructive'
-                    : hostSaveStatus === 'warning' ||
-                        hostSaveStatus === 'uncertain'
-                      ? 'text-warning'
-                      : hostSaveStatus === 'saved'
-                        ? 'text-primary'
-                        : 'text-muted-foreground'
-                }`}
-              >
-                {hostSaving ? (
-                  <>
-                    <Loader2 className="size-3 animate-spin" />
-                    正在保存并应用宿主机 Skills…
-                  </>
-                ) : hostSaveStatus === 'saved' ? (
-                  <>
-                    <Check className="size-3" />
-                    已保存并生效；新会话会使用这项策略。
-                  </>
-                ) : hostSaveStatus === 'error' ? (
-                  <>
-                    保存失败，当前选择尚未生效。
-                    {onRetryHostSave && (
-                      <button
-                        type="button"
-                        className="font-medium underline underline-offset-2"
-                        onClick={onRetryHostSave}
-                      >
-                        重试保存
-                      </button>
-                    )}
-                  </>
-                ) : hostSaveStatus === 'warning' ? (
-                  <>
-                    配置已保存，但工作区运行时清理未完成。
-                    {onRetryHostSave && (
-                      <button
-                        type="button"
-                        className="font-medium underline underline-offset-2"
-                        onClick={onRetryHostSave}
-                      >
-                        重试清理
-                      </button>
-                    )}
-                  </>
-                ) : hostSaveStatus === 'uncertain' ? (
-                  <>
-                    连接中断，暂时无法确认服务端状态。
-                    {onRetryHostSave && (
-                      <button
-                        type="button"
-                        className="font-medium underline underline-offset-2"
-                        onClick={onRetryHostSave}
-                      >
-                        重新确认并应用
-                      </button>
-                    )}
-                  </>
-                ) : hostAutoSave ? (
-                  '修改后会自动保存；“全部使用”也会自动包含以后新增的宿主机 Skills。'
-                ) : (
-                  '修改后需保存或创建智能体才会生效。'
-                )}
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-xs leading-5 text-muted-foreground">
-            当前无法查看和授权宿主机 Skills。
-          </p>
-        )}
+          )}
+          {hostError && <InlineError message={hostError} />}
+          {!hostError && (
+            <p
+              aria-live="polite"
+              className={`flex min-h-5 items-center gap-1.5 text-[11px] ${
+                hostSaveStatus === 'error'
+                  ? 'text-destructive'
+                  : hostSaveStatus === 'warning' ||
+                      hostSaveStatus === 'uncertain'
+                    ? 'text-warning'
+                    : hostSaveStatus === 'saved'
+                      ? 'text-primary'
+                      : 'text-muted-foreground'
+              }`}
+            >
+              {hostSaving ? (
+                <>
+                  <Loader2 className="size-3 animate-spin" />
+                  正在保存并应用宿主机 Skills…
+                </>
+              ) : hostSaveStatus === 'saved' ? (
+                <>
+                  <Check className="size-3" />
+                  已保存并生效；新会话会使用这项策略。
+                </>
+              ) : hostSaveStatus === 'error' ? (
+                <>
+                  保存失败，当前选择尚未生效。
+                  {onRetryHostSave && (
+                    <button
+                      type="button"
+                      className="font-medium underline underline-offset-2"
+                      onClick={onRetryHostSave}
+                    >
+                      重试保存
+                    </button>
+                  )}
+                </>
+              ) : hostSaveStatus === 'warning' ? (
+                <>
+                  配置已保存，但工作区运行时清理未完成。
+                  {onRetryHostSave && (
+                    <button
+                      type="button"
+                      className="font-medium underline underline-offset-2"
+                      onClick={onRetryHostSave}
+                    >
+                      重试清理
+                    </button>
+                  )}
+                </>
+              ) : hostSaveStatus === 'uncertain' ? (
+                <>
+                  连接中断，暂时无法确认服务端状态。
+                  {onRetryHostSave && (
+                    <button
+                      type="button"
+                      className="font-medium underline underline-offset-2"
+                      onClick={onRetryHostSave}
+                    >
+                      重新确认并应用
+                    </button>
+                  )}
+                </>
+              ) : hostAutoSave ? (
+                '修改后会自动保存；“全部使用”也会自动包含以后新增的宿主机 Skills。'
+              ) : (
+                '修改后需保存或创建智能体才会生效。'
+              )}
+            </p>
+          )}
+        </>
       </SkillSourceSection>
 
       <SkillSourceSection

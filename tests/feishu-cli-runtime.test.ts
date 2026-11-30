@@ -83,7 +83,6 @@ describe('Feishu CLI runtime identity binding', () => {
   test('prefers the exact turn account over the workspace account', () => {
     const binding = resolveFeishuCliRuntimeBinding(
       {
-        ownerUserId: 'owner-1',
         channelContext: context(),
         workspaceChannelAccountId: 'account-workspace',
       },
@@ -101,13 +100,23 @@ describe('Feishu CLI runtime identity binding', () => {
   test('uses the workspace account when the turn has no Feishu identity', () => {
     const binding = resolveFeishuCliRuntimeBinding(
       {
-        ownerUserId: 'owner-1',
         workspaceChannelAccountId: 'account-current',
       },
       dependencies(),
     );
 
     expect(binding?.source).toBe('channel_account');
+    expect(binding?.appId).toBe('cli_current');
+  });
+
+  // THESIS-38：单账号下不再比对渠道账号与工作区的归属账号 id。
+  test('binds an account whose owner id differs from the workspace creator', () => {
+    const binding = resolveFeishuCliRuntimeBinding(
+      { channelContext: context() },
+      dependencies(account({ owner_user_id: 'legacy-owner-2' })),
+    );
+
+    expect(binding?.accountId).toBe('account-current');
     expect(binding?.appId).toBe('cli_current');
   });
 
@@ -150,11 +159,6 @@ describe('Feishu CLI runtime identity binding', () => {
       dependencies(account({ id: 'different' })),
       /no longer exists/,
     ],
-    [
-      'wrong owner',
-      dependencies(account({ owner_user_id: 'owner-2' })),
-      /does not belong/,
-    ],
     ['disabled account', dependencies(account({ enabled: false })), /disabled/],
     [
       'incomplete secret',
@@ -181,7 +185,6 @@ describe('Feishu CLI runtime identity binding', () => {
     expect(() =>
       resolveFeishuCliRuntimeBinding(
         {
-          ownerUserId: 'owner-1',
           channelContext: context(),
         },
         deps,
@@ -192,7 +195,6 @@ describe('Feishu CLI runtime identity binding', () => {
   test('overlays the bound Bot and removes inherited user-token overrides', () => {
     const binding = resolveFeishuCliRuntimeBinding(
       {
-        ownerUserId: 'owner-1',
         channelContext: context(),
       },
       dependencies(),

@@ -68,16 +68,3 @@ export function buildAgentProfilePrompt(
     .map(([title, text]) => `## ${title}\n${text}`)
     .join('\n\n');
 }
-
-export function agentProfilePromptsFromLegacy(
-  identityPrompt: string | undefined,
-  includeClaudePreset: boolean | undefined,
-): AgentProfilePrompts {
-  return normalizeAgentProfilePrompts({
-    // The old all-in-one identity prompt mostly described operating behavior,
-    // so migrate it losslessly into AGENTS instead of pretending it was the
-    // new, deliberately narrow IDENTITY section.
-    agents_prompt: identityPrompt ?? '',
-    prompt_mode: promptModeFromLegacyPreset(includeClaudePreset),
-  });
-}

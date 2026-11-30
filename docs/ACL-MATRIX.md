@@ -15,7 +15,7 @@
 2. **宿主机执行**：Host Runner、Host 目录挂载与 Script 任务的执行许可。
 3. **IM 侧访问控制**：渠道消息的发送者身份与命令约束。
 
-Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构也不再按用户分组：IM 连接池按渠道账号（`channel_accounts.id`）管理，WebSocket 广播发给所有已登录会话。按用户存储（Skills、容器上下文的目录；MCP 已收口为 `data/mcp-servers/` 单一存储）以及 AgentProfile 的 Host 上下文与 Host Skills 开关（按 `owner_user_id` 对应账号的状态）仍按这些列取值，归后续的存储收口包，不属于本文的授权判断。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
+Web 账号侧没有“这个资源属于哪个用户”的判断：登录之后，工作区、Agent、渠道账号、定时任务等资源只要存在就可达，不存在返回 404。`created_by`、`owner_user_id`、`user_id` 这类归属列仍在写入时填入唯一账号 id，但 Web 路由与 DB 访问器的读路径、列表过滤与授权不再使用它们。运行时结构也不再按用户分组：IM 连接池按渠道账号（`channel_accounts.id`）管理，WebSocket 广播发给所有已登录会话。按用户存储已收口为单一位置（Skills 在 `data/skills/`、MCP 在 `data/mcp-servers/`、feishu-cli 登录状态在 `data/config/user-cli/feishu-cli/`），不再按账号分目录。AgentProfile 的 Host 上下文与 Host Skills 开关只看唯一账号是否 active（`canExecuteOnHost(getActiveAccount())`），没有 active 账号时回落 managed 并关掉宿主机 Skills；飞书 CLI 绑定渠道账号时也不再比对归属账号。本文的“IM owner（主人）”指工作区上 `owner_im_id` 记录的渠道侧身份，与 Web 账号无关。
 
 ## 1. 第一层：登录会话
 
