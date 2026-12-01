@@ -382,10 +382,26 @@ export async function runPiQueryAttempt(
       // stream cut deserves a fresh auto-retry.
       prematureEndCounts.clear();
     }
+    options.log(
+      `Pi turn result published: status=${inputTurnCompleted ? 'success' : 'error'} finalization=${result.finalizationReason}`,
+    );
+    options.emit({
+      status: inputTurnCompleted ? 'success' : 'error',
+      result: result.text || null,
+      newSessionId: result.sessionId,
+      sourceKind: options.sourceKindOverride ?? 'sdk_final',
+      finalizationReason: result.finalizationReason,
+      inputTurnCompleted,
+      queryIdle: !options.tracker.hasPendingTurns,
+      ...(receipts.length > 0 ? { ipcReceipts: receipts } : {}),
+      ...(result.error ? { error: result.error } : {}),
+    });
     // The Pi runtime folds turn usage into RuntimeResult instead of streaming
-    // it. Re-emit it as the same `usage` StreamEvent the Claude path produces
-    // (and the host ledger consumes) BEFORE the terminal output, mirroring the
-    // legacy runner's "ledger first, result second" ordering.
+    // it. Re-emit it as a `usage` StreamEvent AFTER the terminal output
+    // (NEW-06): the host binds usage to the reply the result has just
+    // persisted (lastReplyMsgId), Web patches the final bubble, and Feishu
+    // patches the finalized card. Emitting it first attached every turn's
+    // duration to the previous reply.
     if (result.usage) {
       const usage = result.usage;
       options.emit({
@@ -428,20 +444,6 @@ export async function runPiQueryAttempt(
         },
       });
     }
-    options.log(
-      `Pi turn result published: status=${inputTurnCompleted ? 'success' : 'error'} finalization=${result.finalizationReason}`,
-    );
-    options.emit({
-      status: inputTurnCompleted ? 'success' : 'error',
-      result: result.text || null,
-      newSessionId: result.sessionId,
-      sourceKind: options.sourceKindOverride ?? 'sdk_final',
-      finalizationReason: result.finalizationReason,
-      inputTurnCompleted,
-      queryIdle: !options.tracker.hasPendingTurns,
-      ...(receipts.length > 0 ? { ipcReceipts: receipts } : {}),
-      ...(result.error ? { error: result.error } : {}),
-    });
     if (inputTurnCompleted) {
       options.onTurnCompleted();
       if (options.tracker.hasPendingTurns) {

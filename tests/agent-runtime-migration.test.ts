@@ -152,12 +152,16 @@ describe('agent runtime migration contracts', () => {
     expect(outputs.some((output) => output.streamEvent?.text === 'hello')).toBe(
       true,
     );
-    expect(outputs.at(-1)).toMatchObject({
-      status: 'success',
-      result: 'hello',
-      newSessionId: 'pi-session-1',
-      inputTurnCompleted: true,
-    });
+    // NEW-06: the turn's usage event follows the terminal output, so locate
+    // the terminal by status rather than position.
+    expect(outputs.find((output) => output.status === 'success')).toMatchObject(
+      {
+        status: 'success',
+        result: 'hello',
+        newSessionId: 'pi-session-1',
+        inputTurnCompleted: true,
+      },
+    );
     expect(result.newSessionId).toBe('pi-session-1');
     expect(disposed).toBe(true);
   });
