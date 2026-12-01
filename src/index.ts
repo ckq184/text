@@ -227,6 +227,7 @@ import {
   canAppendStreamingAnswerText,
   createStreamingCardOnTurnStart,
   isLateStreamingCardCallback,
+  patchHeldUsageNote,
   readStreamingSessionState,
   rollbackIdleCardReservation,
   finalizeStreamingCardOnExit,
@@ -3795,7 +3796,11 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               streamingSession = undefined;
               activeDurableCardLifecycle = undefined;
             }
-            if (streamingSession) {
+            // NEW-06 ②：定稿后 streamingSession 已解绑，迟到 usage 直接补到
+            // 定稿时记下的卡上，不再依赖当前会话仍绑定。
+            if (patchHeldUsageNote(heldUsagePatchTarget, result.streamEvent)) {
+              heldUsagePatchTarget = null;
+            } else if (streamingSession) {
               const se = result.streamEvent;
               // runEnded 之后到达的迟到回调不得再触碰尚未发出（idle）的会话
               // （防僵尸「生成中」卡）：idle 卡一旦被迟到事件建出，就永远无人
@@ -3814,16 +3819,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
                 streamingSession.append(answerProjection.visibleAnswerText);
               }
               if (
-                se.eventType === 'usage' &&
-                se.usage &&
-                heldUsagePatchTarget
-              ) {
-                // 回合刚定稿：把迟到的 usage 补丁打到已定稿的旧卡上
-                //（session 已轮换，正常喂卡会打到新空卡上 no-op）。
-                const target = heldUsagePatchTarget;
-                heldUsagePatchTarget = null;
-                void target.patchUsageNote(se.usage);
-              } else if (
                 !skipLateStreamEvent &&
                 !(se.eventType === 'text_delta' && !se.parentToolUseId)
               ) {
@@ -6931,7 +6926,8 @@ async function processAgentConversation(
   // "reconnecting" instead of leaving a zombie 生成中 card.
   let agentClosed = false;
   // 定稿后等待最终 usage 事件做合并补丁（Sub 路径 session 不轮换，引用即当前卡）
-  let heldAgentUsagePatchPending = false;
+  // NEW-06 ②：记下已定稿的卡本身（而非布尔标志），迟到 usage 补到这张卡。
+  let heldAgentUsagePatchTarget: StreamingSession | null = null;
   if (agentStreamingSession && streamingSessionJid) {
     registerStreamingSession(streamingSessionJid, agentStreamingSession);
     agentStreamingSessionsByInput.set(lastProcessed.id, {
@@ -7036,7 +7032,7 @@ async function processAgentConversation(
     // Proactive output has no framework-owned answer lane. Reset any
     // legacy warm-process residue at the durable input completion boundary.
     agentStreamingAccText = '';
-    heldAgentUsagePatchPending = false;
+    heldAgentUsagePatchTarget = null;
   };
   bindAgentTurnOutputCoordinator(lastProcessed.id);
   activeRouteAdmissions.set(
@@ -7491,7 +7487,11 @@ async function processAgentConversation(
       }
 
       // ── Feed stream events into Feishu streaming card ──
-      if (agentStreamingSession) {
+      // NEW-06 ②：定稿后 agentStreamingSession 已解绑，迟到 usage 直接补到
+      // 定稿时记下的卡上。
+      if (patchHeldUsageNote(heldAgentUsagePatchTarget, output.streamEvent)) {
+        heldAgentUsagePatchTarget = null;
+      } else if (agentStreamingSession) {
         const se = output.streamEvent;
         if (
           agentAnswerProjection?.visibleAnswerChanged &&
@@ -7499,15 +7499,7 @@ async function processAgentConversation(
         ) {
           agentStreamingSession.append(agentAnswerProjection.visibleAnswerText);
         }
-        if (
-          se.eventType === 'usage' &&
-          se.usage &&
-          heldAgentUsagePatchPending
-        ) {
-          // 回合刚定稿：迟到的 usage 补丁打到已定稿的卡上
-          heldAgentUsagePatchPending = false;
-          void agentStreamingSession.patchUsageNote(se.usage);
-        } else if (!(se.eventType === 'text_delta' && !se.parentToolUseId)) {
+        if (!(se.eventType === 'text_delta' && !se.parentToolUseId)) {
           feedStreamEventToCard(
             agentStreamingSession,
             se,
@@ -7838,7 +7830,7 @@ async function processAgentConversation(
         const occupiesPrimarySlot = occupiesPrimaryReplyDeliverySlot(
           output.sourceKind,
         );
-        heldAgentUsagePatchPending = false;
+        heldAgentUsagePatchTarget = null;
         const isFirstReply = !(
           agentReplySentByInput.get(outputAgentScope.inputId) ?? false
         );
@@ -7981,7 +7973,7 @@ async function processAgentConversation(
           const cardCompleted = cardFinalization.acknowledged;
           if (cardCompleted) {
             // 定稿后等最终 usage 事件做合并补丁
-            heldAgentUsagePatchPending = true;
+            heldAgentUsagePatchTarget = pendingAgentCardCompletion;
           } else if (cardFinalization.error) {
             logger.warn(
               { err: cardFinalization.error, chatJid, agentId },

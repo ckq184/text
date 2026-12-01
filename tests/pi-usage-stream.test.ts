@@ -361,7 +361,11 @@ describe('Pi runner usage stream emission (runPiQueryAttempt)', () => {
     return outputs;
   }
 
-  test('emits the usage stream event before the terminal result', async () => {
+  // NEW-06: host, Web and Feishu all bind usage to the reply that the
+  // terminal result has just persisted / finalized. Emitting usage first made
+  // every turn's duration land on the previous reply and left the newest
+  // reply (and its Feishu card) without one.
+  test('emits the usage stream event right after the terminal result', async () => {
     const outputs = await runTurn(turnUsage);
     const usageIndex = outputs.findIndex(
       (output) => output.streamEvent?.eventType === 'usage',
@@ -370,8 +374,8 @@ describe('Pi runner usage stream emission (runPiQueryAttempt)', () => {
       (output) => output.status === 'success',
     );
 
-    expect(usageIndex).toBeGreaterThanOrEqual(0);
-    expect(successIndex).toBeGreaterThan(usageIndex);
+    expect(successIndex).toBeGreaterThanOrEqual(0);
+    expect(usageIndex).toBe(successIndex + 1);
     expect(outputs[usageIndex].streamEvent?.usage).toEqual(turnUsage);
   });
 
