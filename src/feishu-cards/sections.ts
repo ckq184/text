@@ -550,6 +550,12 @@ export interface StreamingPanelsInit {
   expandTools?: boolean;
   expandThinking?: boolean;
   expandTimeline?: boolean;
+  /**
+   * THESIS-39: omit the tools-timeline and call-trace panels entirely (Feishu
+   * group chats). CardKit streaming mode cannot remove a panel later, so the
+   * decision is made at skeleton build time.
+   */
+  omitToolPanels?: boolean;
 }
 
 /**
@@ -562,7 +568,7 @@ export interface StreamingPanelsInit {
  * patch it via cardElement.content() without touching the panel structure.
  */
 export function buildStreamingPanels(init: StreamingPanelsInit): El[] {
-  return [
+  const panels: Array<El | null> = [
     {
       tag: 'markdown',
       element_id: CARD_ELEMENT_IDS.STATUS_BANNER,
@@ -585,14 +591,17 @@ export function buildStreamingPanels(init: StreamingPanelsInit): El[] {
       expanded: init.expandProgress ?? false,
       content: init.taskContent ?? "<font color='grey'>暂无子任务…</font>",
     }),
-    buildRuntimePanel({
-      elementId: CARD_ELEMENT_IDS.TOOLS_PANEL,
-      contentElementId: CARD_ELEMENT_IDS.TOOLS_CONTENT,
-      title: '**🛠 工具时间轴**',
-      expanded: init.expandTools ?? false,
-      backgroundColor: PANEL_TINT.tools,
-      content: init.toolsContent ?? "<font color='grey'>尚未调用工具…</font>",
-    }),
+    init.omitToolPanels
+      ? null
+      : buildRuntimePanel({
+          elementId: CARD_ELEMENT_IDS.TOOLS_PANEL,
+          contentElementId: CARD_ELEMENT_IDS.TOOLS_CONTENT,
+          title: '**🛠 工具时间轴**',
+          expanded: init.expandTools ?? false,
+          backgroundColor: PANEL_TINT.tools,
+          content:
+            init.toolsContent ?? "<font color='grey'>尚未调用工具…</font>",
+        }),
     buildRuntimePanel({
       elementId: CARD_ELEMENT_IDS.THINKING_PANEL,
       contentElementId: CARD_ELEMENT_IDS.THINKING_CONTENT,
@@ -602,14 +611,18 @@ export function buildStreamingPanels(init: StreamingPanelsInit): El[] {
       content:
         init.thinkingContent ?? "<font color='grey'>尚未开始思考…</font>",
     }),
-    buildRuntimePanel({
-      elementId: CARD_ELEMENT_IDS.TIMELINE_PANEL,
-      contentElementId: CARD_ELEMENT_IDS.TIMELINE_CONTENT,
-      title: '**📝 调用轨迹**',
-      expanded: init.expandTimeline ?? false,
-      content: init.timelineContent ?? "<font color='grey'>暂无调用记录</font>",
-    }),
+    init.omitToolPanels
+      ? null
+      : buildRuntimePanel({
+          elementId: CARD_ELEMENT_IDS.TIMELINE_PANEL,
+          contentElementId: CARD_ELEMENT_IDS.TIMELINE_CONTENT,
+          title: '**📝 调用轨迹**',
+          expanded: init.expandTimeline ?? false,
+          content:
+            init.timelineContent ?? "<font color='grey'>暂无调用记录</font>",
+        }),
   ];
+  return panels.filter((panel): panel is El => panel !== null);
 }
 
 /** One runtime panel (collapsible wrapping a single patchable markdown). */

@@ -201,6 +201,8 @@ export interface FeishuConnection {
   getLarkClient(): lark.Client | null;
   /** Get the last received message ID for a chat (for reply threading) */
   getLastMessageId(chatId: string): string | undefined;
+  /** Native chat_type ('group' | 'p2p') recorded from inbound messages, keyed by raw oc_ chat id. */
+  getChatType(chatId: string): string | undefined;
 }
 
 // ─── Shared Helpers (pure functions, no instance state) ────────
@@ -1951,6 +1953,10 @@ export function createFeishuConnection(
     getLastMessageId(chatId: string): string | undefined {
       const target = requireFeishuRouteTarget(chatId);
       return target.rootMessageId || p2pLastMessageId(target);
+    },
+
+    getChatType(chatId: string): string | undefined {
+      return chatTypeById.get(chatId);
     },
   };
 

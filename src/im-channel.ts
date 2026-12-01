@@ -406,6 +406,11 @@ export function createFeishuChannel(config: FeishuConnectionConfig): IMChannel {
         replyInThread: target.replyInThread,
         onCardCreated,
         lifecycle,
+        // THESIS-39: group chats get the slim card (no tool traces / turns).
+        // chat_type is recorded by the inbound message that triggered this
+        // turn; unknown falls back to the full card.
+        presentation:
+          inner.getChatType(target.chatId) === 'group' ? 'group-slim' : 'full',
         // 降级可观测性：卡片连续更新失败进入 error 态时记一条 warn。
         // 终态收口与静态消息兜底分别由 schedulePatch 的 best-effort patch
         // 和 index.ts 的 result 路径负责，这里只补日志。

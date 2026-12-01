@@ -64,7 +64,15 @@ export interface StreamingCardOptions {
   onCardCreated?: (messageId: string) => void;
   /** Durable lifecycle observer. Failures are isolated from provider delivery. */
   lifecycle?: StreamingCardLifecycle;
+  /**
+   * THESIS-39: `group-slim` (Feishu group chats) renders only body, thinking,
+   * sub-agent tasks, model and duration — no tool status line, tools timeline,
+   * call trace, turn count or tool stats. Default `full` (unchanged).
+   */
+  presentation?: StreamingCardPresentation;
 }
+
+export type StreamingCardPresentation = 'full' | 'group-slim';
 
 interface StreamingCardLifecycleSnapshot {
   text: string;
@@ -793,12 +801,19 @@ function pickPrimaryModel(
 
 // ─── Streaming Mode Card Builder ──────────────────────────────
 
-function buildStreamingModeCard(initialText: string): object {
+function buildStreamingModeCard(
+  initialText: string,
+  omitToolPanels = false,
+): object {
   // Delegate to the shared rich skeleton: STATUS_BANNER + PROGRESS / TOOLS /
   // THINKING collapsible_panels + MAIN_CONTENT (typewriter) + INTERRUPT button
   // + FOOTER_NOTE. Each panel wraps a markdown element with its own element_id
   // so the controller can patch slots independently.
-  return buildStreamingAgentCard({ initialText, rich: true });
+  return buildStreamingAgentCard({
+    initialText,
+    rich: true,
+    ...(omitToolPanels ? { panels: { omitToolPanels: true } } : {}),
+  });
 }
 
 // ─── Flush Controller ─────────────────────────────────────────
@@ -1919,6 +1934,7 @@ export class StreamingCardController {
   private readonly onFallback?: () => void;
   private readonly onCardCreated?: (messageId: string) => void;
   private readonly lifecycle?: StreamingCardLifecycle;
+  private readonly presentation: StreamingCardPresentation;
 
   // CardKit mode
   private useCardKit = false;
@@ -1962,7 +1978,12 @@ export class StreamingCardController {
     this.onFallback = opts.onFallback;
     this.onCardCreated = opts.onCardCreated;
     this.lifecycle = opts.lifecycle;
+    this.presentation = opts.presentation ?? 'full';
     this.flushCtrl = new FlushController();
+  }
+
+  private get isGroupSlim(): boolean {
+    return this.presentation === 'group-slim';
   }
 
   private lifecycleIdentity(): {
@@ -2158,6 +2179,9 @@ export class StreamingCardController {
    * Set or clear system status text (e.g. "上下文压缩中").
    */
   setSystemStatus(status: string | null): void {
+    // THESIS-39: group chats hide the tool status line (「正在使用 xxx…」);
+    // non-tool statuses such as「正在处理…」still show.
+    if (this.isGroupSlim && status?.startsWith('正在使用 ')) return;
     this.systemStatus = status;
     this.stateVersion++;
     if (this.state === 'streaming') {
@@ -2194,6 +2218,8 @@ export class StreamingCardController {
    * Does NOT trigger schedulePatch — piggybacks on other events.
    */
   pushRecentEvent(text: string): void {
+    // THESIS-39: the call-trace panel does not exist on group-chat cards.
+    if (this.isGroupSlim) return;
     this.recentEvents.push({ text });
     if (this.recentEvents.length > MAX_RECENT_EVENTS) {
       this.recentEvents = this.recentEvents.slice(-MAX_RECENT_EVENTS);
@@ -2313,7 +2339,11 @@ export class StreamingCardController {
       } else if (this.messageId || this.multiCard) {
         // For CardKit v1 / legacy: skip if multiCard has split content
         if (this.multiCard && this.multiCard.getCardCount() > 1) return;
-        const note = formatFeishuUsageNote(usage);
+        const note = formatFeishuUsageNote({
+          durationMs: usage.durationMs,
+          // THESIS-39: group chats show duration only.
+          numTurns: this.isGroupSlim ? 0 : usage.numTurns,
+        });
         if (!note) return;
         await this.patchCard('completed', note);
       }
@@ -2412,7 +2442,7 @@ export class StreamingCardController {
     // ── Level 0: Try streaming mode (cardElement.content typewriter) ──
     try {
       const backend = new StreamingModeBackend(this.client);
-      const cardJson = buildStreamingModeCard(initialText);
+      const cardJson = buildStreamingModeCard(initialText, this.isGroupSlim);
       await backend.createCard(cardJson);
       const messageId = await backend.sendCard(
         this.chatId,
@@ -2611,7 +2641,8 @@ export class StreamingCardController {
     return {
       thinkingText: this.thinkingText,
       isThinking: this.thinking,
-      toolCalls: this.toolCalls,
+      // THESIS-39: the legacy flat card renders tool lines from toolCalls.
+      toolCalls: this.isGroupSlim ? new Map() : this.toolCalls,
       systemStatus: this.systemStatus,
       recentEvents: this.recentEvents,
       tasks: this.tasks,
@@ -2701,8 +2732,12 @@ export class StreamingCardController {
       }
     }
     // Priority: active tool > thinking > streaming text > working > idle
-    for (const tc of this.toolCalls.values()) {
-      if (tc.status === 'running') return 'tooling';
+    // THESIS-39: group chats never surface the running tool in the banner /
+    // footer echo; they fall through to thinking / streaming / working.
+    if (!this.isGroupSlim) {
+      for (const tc of this.toolCalls.values()) {
+        if (tc.status === 'running') return 'tooling';
+      }
     }
     if (this.thinking && !this.accumulatedText) return 'thinking';
     if (this.accumulatedText) return 'streaming';
@@ -2743,7 +2778,7 @@ export class StreamingCardController {
   private buildRichPanelPatches(): {
     statusBanner: string;
     taskContent: string;
-    toolsContent: string;
+    toolsContent?: string;
     thinkingContent?: string;
     askContent?: string;
     timelineContent?: string;
@@ -2801,16 +2836,18 @@ export class StreamingCardController {
         : "<font color='grey'>暂无子任务</font>";
 
     // Filter out AskUserQuestion from the tools timeline — it gets its own panel.
-    const toolViews: ToolCallView[] = Array.from(this.toolCalls.values())
-      .filter((tc) => tc.name !== 'AskUserQuestion')
-      .map((tc) => ({
-        name: tc.name,
-        status: tc.status,
-        durationMs: now - tc.startTime,
-        summary: tc.toolInputSummary,
-        skillName: tc.skillName,
-      }));
-    const toolsContent = buildToolsTimelineText(toolViews);
+    const toolViews: ToolCallView[] | undefined = this.isGroupSlim
+      ? undefined
+      : Array.from(this.toolCalls.values())
+          .filter((tc) => tc.name !== 'AskUserQuestion')
+          .map((tc) => ({
+            name: tc.name,
+            status: tc.status,
+            durationMs: now - tc.startTime,
+            summary: tc.toolInputSummary,
+            skillName: tc.skillName,
+          }));
+    const toolsContent = toolViews && buildToolsTimelineText(toolViews);
 
     const thinkingContent = this.thinkingText
       ? buildThinkingBlockquote(this.thinkingText)
@@ -2827,7 +2864,7 @@ export class StreamingCardController {
         : undefined;
 
     const timelineContent =
-      this.recentEvents.length > 0
+      !this.isGroupSlim && this.recentEvents.length > 0
         ? buildTimelineText(this.recentEvents.map((e) => ({ text: e.text })))
         : undefined;
 
@@ -2853,6 +2890,8 @@ export class StreamingCardController {
       if (this.state !== 'streaming' || !this.streamingBackend) return;
       const patches = this.buildRichPanelPatches();
 
+      // THESIS-39: group-chat skeletons have no tools/trace panels to patch.
+      const withToolPanels = !this.isGroupSlim;
       const result = await this.streamingBackend!.updateMarkdownContents([
         {
           elementId: CARD_ELEMENT_IDS.STATUS_BANNER,
@@ -2866,21 +2905,30 @@ export class StreamingCardController {
           elementId: CARD_ELEMENT_IDS.TASK_CONTENT,
           content: patches.taskContent,
         },
-        {
-          elementId: CARD_ELEMENT_IDS.TOOLS_CONTENT,
-          content: patches.toolsContent,
-        },
+        ...(withToolPanels
+          ? [
+              {
+                elementId: CARD_ELEMENT_IDS.TOOLS_CONTENT,
+                content: patches.toolsContent ?? '',
+              },
+            ]
+          : []),
         {
           elementId: CARD_ELEMENT_IDS.THINKING_CONTENT,
           content:
             patches.thinkingContent ??
             "<font color='grey'>尚未开始思考…</font>",
         },
-        {
-          elementId: CARD_ELEMENT_IDS.TIMELINE_CONTENT,
-          content:
-            patches.timelineContent ?? "<font color='grey'>暂无调用记录</font>",
-        },
+        ...(withToolPanels
+          ? [
+              {
+                elementId: CARD_ELEMENT_IDS.TIMELINE_CONTENT,
+                content:
+                  patches.timelineContent ??
+                  "<font color='grey'>暂无调用记录</font>",
+              },
+            ]
+          : []),
         {
           elementId: CARD_ELEMENT_IDS.FOOTER_NOTE,
           content: patches.footerNote,
@@ -2994,12 +3042,18 @@ export class StreamingCardController {
       status,
       text: this.accumulatedText || '> ⚠️ 本次运行没有生成可展示的最终内容。',
       thinking,
-      meta: {
-        toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        durationMs: usage?.durationMs,
-        model: pickPrimaryModel(usage?.modelUsage),
-        numTurns: usage?.numTurns,
-      },
+      // THESIS-39: group chats keep only model + duration (no turns/tools).
+      meta: this.isGroupSlim
+        ? {
+            durationMs: usage?.durationMs,
+            model: pickPrimaryModel(usage?.modelUsage),
+          }
+        : {
+            toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+            durationMs: usage?.durationMs,
+            model: pickPrimaryModel(usage?.modelUsage),
+            numTurns: usage?.numTurns,
+          },
     });
   }
 
