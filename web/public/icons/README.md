@@ -1,20 +1,20 @@
 # PWA Icons
 
-## 自动生成
+本目录的 PNG 图标是**已提交的静态文件**，构建不会重新生成。
 
-PNG 图标通过 `npm run generate-icons` 从统一源图自动生成。构建时会自动运行此脚本。
+## 文件
 
-## 图标源
+- `icon-{48,72,96,128,144,152,192,384,512}.png`：标准 PWA 图标
+- `icon-512-maskable.png`：maskable 图标（512×512，四周留白）
+- `apple-touch-icon-180.png`：Apple Touch Icon
+- `logo-1024.png`：高清源图（仅作替换图标时的参考/素材）
 
-- 首选：`logo-1024.png`
-- 回退：`../favicon.svg`
+## 更新图标
 
-脚本会从同一份源文件生成全部 PWA PNG 尺寸，避免维护内容重复的 SVG 副本。
+图标生成脚本已移除（连同 `sharp` 开发依赖）。需要更新时，手工替换上述 PNG：
 
-## 自定义图标
+1. 用设计工具（Figma、Sketch 等）按各尺寸导出 PNG，或从 `logo-1024.png` 等比例缩放
+2. 覆盖本目录中对应文件
+3. maskable 图标保持 512×512，主体内容居中且四周留白
 
-如需更新图标：
-
-1. 替换 `logo-1024.png`，或在没有 PNG 源图时编辑 `../favicon.svg`
-2. 运行 `npm run generate-icons` 重新生成 PNG
-3. 或使用设计工具（Figma、Sketch）创建专业图标，直接替换 PNG 文件
+以前的可选回退源 `../favicon.svg` 不再被任何脚本使用。
