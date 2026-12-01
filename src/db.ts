@@ -521,6 +521,7 @@ export {
   setMessageFollowUp,
   listQueuedFollowUps,
   getQueuedFollowUp,
+  getFollowUpDeliveryStatus,
   getQueuedFollowUpChatJids,
   prioritizeQueuedFollowUp,
   updateQueuedFollowUpContent,

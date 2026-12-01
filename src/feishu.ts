@@ -1,3 +1,4 @@
+import { rememberQueuedFollowUpCard } from './follow-up-card-sync.js';
 import { randomUUID } from 'node:crypto';
 import * as lark from '@larksuiteoapi/node-sdk';
 import {
@@ -1540,7 +1541,7 @@ export function createFeishuConnection(
           const queuedReplyTarget = routeSourceJid
             ? extractProviderTarget(routeSourceJid)
             : messageRouteTarget.raw;
-          await sendToFeishu(
+          const queuedCardMessageId = await sendToFeishu(
             queuedReplyTarget,
             'interactive',
             JSON.stringify(
@@ -1554,6 +1555,24 @@ export function createFeishuConnection(
               }),
             ),
           );
+          // NEW-02: remember the card so Web actions and normal dispatch can
+          // update it too, not only this card's own button callback.
+          if (queuedCardMessageId) {
+            rememberQueuedFollowUpCard(targetJid, messageId, {
+              cardMessageId: queuedCardMessageId,
+              patch: async (cardContent) => {
+                const activeClient = client;
+                if (!activeClient) {
+                  throw new Error('Feishu client is not initialized');
+                }
+                const response = await activeClient.im.v1.message.patch({
+                  path: { message_id: queuedCardMessageId },
+                  data: { content: cardContent },
+                });
+                assertFeishuApiSuccess('Feishu queued card patch', response);
+              },
+            });
+          }
         }
         logger.info(
           { chatJid, targetJid, messageId, position },

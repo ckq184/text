@@ -89,7 +89,9 @@ import {
   updateAgentContextInfo,
   updateChatName,
   listQueuedFollowUps,
+  getFollowUpDeliveryStatus,
 } from './db.js';
+import { settleQueuedFollowUpCards } from './follow-up-card-sync.js';
 import {
   hasBoundWorkspaceReference,
   resolveBoundWorkspaceJid,
@@ -1618,6 +1620,11 @@ export function broadcastFollowUpUpdate(
   }
   const jid = normalizeHomeJid(baseChatJid);
   const items = listQueuedFollowUps(chatJid);
+  // NEW-02: update Feishu queue cards of messages that left the queue.
+  settleQueuedFollowUpCards(chatJid, {
+    queuedIds: new Set(items.map((item) => item.id)),
+    statusOf: (messageId) => getFollowUpDeliveryStatus(chatJid, messageId),
+  });
   const msg: WsMessageOut = {
     type: 'follow_up_update',
     chatJid: jid,
