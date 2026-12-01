@@ -303,7 +303,6 @@ Web 持久设置 > 环境变量 > 代码默认值
 | `TZ`                           | 系统时区                      | 调度时区                                                                                      |
 | `RECALL_MODEL`                 | 未设置                        | 生成式回顾/摘要类调用（/recall、AI 任务解析）优先使用的模型，未设置时由默认 Provider 模型执行 |
 | `CKQCLAW_ASSISTANT_NAME`       | `CKQClaw`                     | 对外助手名称（渠道消息发送方显示名等）                                                        |
-| `CKQCLAW_WEB_URL`              | 未设置                        | 渠道卡片外部 trace 链接的 Web 根地址；未设置不生成外部链接                                    |
 | `CONTAINER_MAX_OUTPUT_SIZE`    | `10485760`                    | Runner 输出上限（字节），系统设置 `containerMaxOutputSize` 的环境变量回落项                   |
 | `EXTERNAL_CLAUDE_DIR`          | 空                            | `host_claude` 兼容上下文的外部 Claude 数据目录，系统设置回落项                                |
 | `ADMIN_HOST_ONLY_MODE`         | `false`                       | Admin Host 专属模式初始值，系统设置回落项                                                     |

@@ -99,7 +99,8 @@ describe('retired compatibility surfaces stay removed', () => {
     expect(config).not.toContain('envWithLegacyAlias');
     expect(index).not.toContain('PUBLIC_BASE_URL');
     expect(index).not.toContain('WEB_BASE_URL');
-    expect(index).toContain('CKQCLAW_WEB_URL');
+    // NEW-05：CKQCLAW_WEB_URL 随渠道卡片 trace 链接功能一并下线。
+    expect(index).not.toContain('CKQCLAW_WEB_URL');
   });
 
   test('retired settings keys and placeholder routes are gone', () => {

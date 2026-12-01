@@ -1952,7 +1952,6 @@ export class StreamingCardController {
   // Auxiliary display state
   private systemStatus: string | null = null;
   private recentEvents: Array<{ text: string }> = [];
-  private traceUrl: string | null = null;
   private stateVersion = 0;
 
   constructor(opts: StreamingCardOptions) {
@@ -2277,7 +2276,7 @@ export class StreamingCardController {
       if (this.backendMode === 'streaming' && this.streamingBackend) {
         await this.finalizeStreamingCard('completed');
       } else if (this.messageId || this.multiCard) {
-        await this.patchCard('completed', this.traceFooterLink());
+        await this.patchCard('completed');
       }
       this.emitLifecycle('completed');
     } catch (err) {
@@ -2316,7 +2315,7 @@ export class StreamingCardController {
         if (this.multiCard && this.multiCard.getCardCount() > 1) return;
         const note = formatFeishuUsageNote(usage);
         if (!note) return;
-        await this.patchCard('completed', this.mergeFooterNote(note) ?? note);
+        await this.patchCard('completed', note);
       }
     } catch (err) {
       logger.debug(
@@ -2646,20 +2645,6 @@ export class StreamingCardController {
     this.heartbeatTimer = null;
   }
 
-  setTraceUrl(url: string | null): void {
-    this.traceUrl = url;
-  }
-
-  private traceFooterLink(): string | undefined {
-    return this.traceUrl ? `[查看完整运行轨迹](${this.traceUrl})` : undefined;
-  }
-
-  private mergeFooterNote(note?: string): string | undefined {
-    const trace = this.traceFooterLink();
-    if (note && trace) return `${note}\n${trace}`;
-    return note || trace;
-  }
-
   // ─── Streaming Mode Methods ──────────────────────────────
 
   /**
@@ -2977,9 +2962,9 @@ export class StreamingCardController {
   /**
    * Build a structured terminal card from the controller's accumulated state.
    * Reuses the shared v2 builder so the visual surface matches non-streaming
-   * replies (metadata row, collapsible thinking/tool panels, grey footer). The
-   * builder decides the header off status: `done` has none, `aborted`→warning
-   * keeps an orange status header.
+   * replies (metadata row, collapsible thinking/tool panels). The builder
+   * decides the header off status: `done` has none, `aborted`→warning keeps an
+   * orange status header.
    */
   private buildStructuredFinalCard(
     finalState: 'completed' | 'aborted',
@@ -3009,7 +2994,6 @@ export class StreamingCardController {
       status,
       text: this.accumulatedText || '> ⚠️ 本次运行没有生成可展示的最终内容。',
       thinking,
-      footer: this.traceFooterLink(),
       meta: {
         toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
         durationMs: usage?.durationMs,
