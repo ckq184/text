@@ -295,6 +295,12 @@ describe('T3/T9 group-slim 生成中卡片', () => {
     );
   });
 
+  test('AskUserQuestion 运行中状态栏仍为等待输入（验收 4）', () => {
+    const slim = makeController('streaming', 'group-slim').controller;
+    slim.startTool('ask1', 'AskUserQuestion');
+    expect((slim as any).derivePhase()).toBe('waiting');
+  });
+
   test('legacy 降级路径的辅助状态不含工具调用与轨迹', async () => {
     const { controller } = makeController('legacy', 'group-slim');
     await runToolTurn(controller);

@@ -4,7 +4,7 @@
 > 依赖：NEW-05（main `250c004`）已合入。
 > 基线：`b3a46cc`（main tip，开工前 HEAD，回滚点；issue v1.0 写的 `250c004` 已被清理 A 合入超越，经用户确认改用当前 tip）。
 > 分支 / 工作树：`claude/thesis-39-group-card-slim` / `.claude/worktrees/thesis-39`。
-> 版本：v1.0（2026-12-01）。基线 `npm run verify` 6/6 全绿（401 文件，3,344 通过，46.9s）。
+> 版本：v1.1（2026-12-01，补 §6 审查处置与执行偏差）。基线 `npm run verify` 6/6 全绿（401 文件，3,344 通过，46.9s）。
 > 用户拍板（2026-12-01）：子 Agent（Task）面板保留；「🤖 模型」保留；非工具状态行（「正在处理…」「正在整理上下文…」）保留；**耗时保留、轮数不显示**；流式骨架里「🛠 工具时间轴」「📝 调用轨迹」两个面板在群聊**不建**。
 
 ## 1. 目标与完成条件
@@ -48,4 +48,7 @@
 
 ## 6. 执行偏差与审查处置
 
-（待填）
+- **偏差**：§3 未覆盖状态栏。CardKit 状态栏（`STATUS_BANNER`）及其 footer 回显在工具运行时由 `derivePhase` 进入 `tooling` 阶段，显示工具名与参数。两轮审查共同指出，按完成条件 2 的本意修复：`group-slim` 下 `derivePhase` 跳过 `tooling`，AskUserQuestion 的 `waiting` 判定仍在其前。
+- **已修**：状态栏泄漏；复核 Minor 补「group-slim 下 AskUserQuestion 仍为 waiting」用例；T7 锁定 `getChatType` 取值键为原生 `oc_` chat id；T3 改为直接执行挂起刷新，不再等 1500ms 节流；`toolViews` 在 `group-slim` 下短路。
+- **不修（记录）**：①「正在使用 」前缀与 `stream-card-feeder.ts` 文案耦合——T1 经 feeder 驱动，文案一改即翻红，已有守卫；② 工具运行期间状态行保持前一条非工具状态，符合「非工具状态保留」；③ `chatTypeById` 只在内存，重启后无新入站消息时回落 `full`，与「未知 → full」约定一致，登记为已知局限；④ 测试访问私有字段，与既有控制器测试同一风格；⑤ 拆卡后 `patchUsageNote` 跳过为原有行为；⑥ 复核 Minor：群聊工具运行期间若思考标志未清，状态栏显示「思考中」，不违反规格，接受。
+- **文档**：issue 验收条件 1 与目标段已按 v1.1 更新为保留耗时。
