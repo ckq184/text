@@ -1,22 +1,20 @@
 {
-  "task": "NEW-05 流式卡片保留与修复：主对话路径 idle 态卡片会话不再被清理分支销毁（恢复流式输出、思考过程、工具调用、耗时），trace 链接功能彻底下线（含 CKQCLAW_WEB_URL）；冒烟遗留未跟踪文件（smoke-test-bugs.md、gui-test-screenshots、smoke-test-assets）为用户现场记录，非本任务改动；声明扩宽：既有测试 thesis-23-compat-leftovers / feishu-thread-routing 直接断言 trace 功能（toContain CKQCLAW_WEB_URL、setTraceUrl），随下线必然翻红，按计划 §3「既有测试同步改写」纳入",
-  "base": "f6f74c2",
+  "task": "清理 A：删除网页聊天「生成分享图片」功能及其专属依赖（ShareImageDialog / ShareCardRenderer / html-to-image / downloadFromDataUrl），删除图标生成脚本 web/scripts/generate-icons.js 与 sharp 开发依赖（图标 PNG 已入库，保留）；同步更新 MessageContextMenu / MessageBubble / url.ts 导出与 icons/README，lockfile 仅经 npm uninstall 重新生成",
+  "base": "250c004",
   "allow": [
     ".gatescope.json",
-    "docs/new-05-streaming-card-plan.md",
+    "docs/cleanup-a-web-share-and-icons-plan.md",
     "docs/审查记录.md",
-    "src/index.ts",
-    "src/stream-card-feeder.ts",
-    "src/streaming-card-lifecycle.ts",
-    "src/feishu-streaming-card.ts",
-    "CLAUDE.md",
-    "README.md",
-    "tests/streaming-session-discard.test.ts",
-    "tests/stream-card-trace-removal.test.ts",
-    "tests/thesis-23-compat-leftovers.test.ts",
-    "tests/feishu-thread-routing.test.ts",
-    "smoke-test-bugs.md",
-    "gui-test-screenshots/**",
-    "smoke-test-assets/**"
+    "web/src/components/chat/ShareImageDialog.tsx",
+    "web/src/components/chat/ShareCardRenderer.tsx",
+    "web/scripts/generate-icons.js",
+    "web/src/components/chat/MessageContextMenu.tsx",
+    "web/src/components/chat/MessageBubble.tsx",
+    "web/src/utils/download.ts",
+    "web/src/utils/url.ts",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/public/icons/README.md",
+    "tests/frontend-agent-identity.test.ts"
   ]
 }

@@ -75,7 +75,6 @@ describe('frontend identity ownership', () => {
       'web/src/components/chat/MessageBubble.tsx',
       'web/src/components/chat/MessageList.tsx',
       'web/src/components/chat/StreamingDisplay.tsx',
-      'web/src/components/chat/ShareImageDialog.tsx',
     ]
       .map(read)
       .join('\n');

@@ -23,7 +23,7 @@ function isStandaloneMode(): boolean {
   return displayStandalone || isNavigatorStandalone();
 }
 
-export function isIOSDevice(): boolean {
+function isIOSDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   const iOS = /iPad|iPhone|iPod/i.test(ua);

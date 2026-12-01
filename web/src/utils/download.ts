@@ -3,7 +3,6 @@
  *
  * The old pattern `<a href="url" download="name">.click()` breaks on:
  *   - iOS Safari / PWA standalone mode (download attr ignored for server URLs)
- *   - Large data URLs (browser size limits)
  *   - Some mobile browsers (programmatic click not honoured)
  *
  * This module always goes through fetch → Blob → ObjectURL which works
@@ -80,19 +79,6 @@ export async function downloadFromUrl(
   if (!res.ok) {
     throw new DownloadError(res.status, await readDownloadErrorMessage(res));
   }
-  const blob = await res.blob();
-  triggerBlobDownload(blob, filename);
-}
-
-/**
- * Download a data-URL (e.g. from html-to-image / canvas) as a file.
- * Converts to Blob first to avoid browser data-URL size limits.
- */
-export async function downloadFromDataUrl(
-  dataUrl: string,
-  filename: string,
-): Promise<void> {
-  const res = await fetch(dataUrl);
   const blob = await res.blob();
   triggerBlobDownload(blob, filename);
 }

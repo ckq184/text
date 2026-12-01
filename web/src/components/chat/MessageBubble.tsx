@@ -1,12 +1,5 @@
-import { useState, memo, lazy, Suspense } from 'react';
-import {
-  Copy,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Ellipsis,
-  ImageDown,
-} from 'lucide-react';
+import { useState, memo } from 'react';
+import { Copy, Check, ChevronDown, ChevronUp, Ellipsis } from 'lucide-react';
 import { Message } from '../../stores/chat';
 import { useAuthStore } from '../../stores/auth';
 import { EmojiAvatar } from '../common/EmojiAvatar';
@@ -20,10 +13,6 @@ import { resolveAgentDisplayIdentity } from '../../utils/agent-identity';
 import { getPresentedMessageContent } from '../../lib/message-presentation';
 import { getMessageDisplayTimestamp } from '../../lib/message-timeline';
 import { parseTokenUsage } from '../../lib/token-usage-presentation';
-
-const ShareImageDialog = lazy(() =>
-  import('./ShareImageDialog').then((m) => ({ default: m.ShareImageDialog })),
-);
 
 interface MessageBubbleProps {
   message: Message;
@@ -141,7 +130,6 @@ export const MessageBubble = memo(
       x: number;
       y: number;
     } | null>(null);
-    const [showShareDialog, setShowShareDialog] = useState(false);
     const currentUser = useAuthStore((s) => s.user);
     const appearance = useAuthStore((s) => s.appearance);
     const agentIdentity = resolveAgentDisplayIdentity({
@@ -163,10 +151,6 @@ export const MessageBubble = memo(
     const { mode: displayMode } = useDisplayMode();
     const isUser = !message.is_from_me;
     const presentedContent = getPresentedMessageContent(message);
-    const presentedMessage =
-      presentedContent === message.content
-        ? message
-        : { ...message, content: presentedContent };
     const time = new Date(getMessageDisplayTimestamp(message))
       .toLocaleString('zh-CN', {
         year: 'numeric',
@@ -286,16 +270,6 @@ export const MessageBubble = memo(
                 <Copy className="w-3 h-3" />
               )}
             </button>
-            {isAI && (
-              <button
-                onClick={() => setShowShareDialog(true)}
-                className="w-5 h-5 rounded flex items-center justify-center text-muted-foreground/50 hover:text-foreground/70 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                title="导出为长图"
-                aria-label="导出为长图"
-              >
-                <ImageDown className="w-3 h-3" />
-              </button>
-            )}
           </div>
 
           {/* Reasoning */}
@@ -359,20 +333,7 @@ export const MessageBubble = memo(
               onClose={() => setContextMenu(null)}
               chatJid={message.chat_jid}
               messageId={message.id}
-              onShareImage={isAI ? () => setShowShareDialog(true) : undefined}
             />
-          )}
-          {showShareDialog && (
-            <Suspense>
-              <ShareImageDialog
-                onClose={() => setShowShareDialog(false)}
-                message={presentedMessage}
-                agentName={agentIdentity.name}
-                agentAvatarUrl={agentAvatarUrl}
-                agentAvatarEmoji={agentAvatarEmoji}
-                agentAvatarColor={agentAvatarColor}
-              />
-            </Suspense>
           )}
         </div>
       );
@@ -548,14 +509,6 @@ export const MessageBubble = memo(
                 )}
               </button>
               <button
-                onClick={() => setShowShareDialog(true)}
-                className="h-7 px-2 rounded-md flex items-center gap-1 text-muted-foreground hover:text-foreground hover:bg-foreground/5 text-xs max-lg:hidden cursor-pointer transition-colors"
-                title="分享"
-                aria-label="生成分享图片"
-              >
-                <ImageDown className="w-3.5 h-3.5" />
-              </button>
-              <button
                 onClick={handleMenuButton}
                 className="h-7 px-2 rounded-md flex items-center gap-1 text-muted-foreground hover:text-foreground hover:bg-foreground/5 text-xs cursor-pointer transition-colors"
                 title="更多"
@@ -581,20 +534,7 @@ export const MessageBubble = memo(
             onClose={() => setContextMenu(null)}
             chatJid={message.chat_jid}
             messageId={message.id}
-            onShareImage={() => setShowShareDialog(true)}
           />
-        )}
-        {showShareDialog && (
-          <Suspense>
-            <ShareImageDialog
-              onClose={() => setShowShareDialog(false)}
-              message={presentedMessage}
-              agentName={agentIdentity.name}
-              agentAvatarUrl={agentAvatarUrl}
-              agentAvatarEmoji={agentAvatarEmoji}
-              agentAvatarColor={agentAvatarColor}
-            />
-          </Suspense>
         )}
       </div>
     );
