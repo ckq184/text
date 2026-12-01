@@ -2732,8 +2732,12 @@ export class StreamingCardController {
       }
     }
     // Priority: active tool > thinking > streaming text > working > idle
-    for (const tc of this.toolCalls.values()) {
-      if (tc.status === 'running') return 'tooling';
+    // THESIS-39: group chats never surface the running tool in the banner /
+    // footer echo; they fall through to thinking / streaming / working.
+    if (!this.isGroupSlim) {
+      for (const tc of this.toolCalls.values()) {
+        if (tc.status === 'running') return 'tooling';
+      }
     }
     if (this.thinking && !this.accumulatedText) return 'thinking';
     if (this.accumulatedText) return 'streaming';
@@ -2832,18 +2836,18 @@ export class StreamingCardController {
         : "<font color='grey'>暂无子任务</font>";
 
     // Filter out AskUserQuestion from the tools timeline — it gets its own panel.
-    const toolViews: ToolCallView[] = Array.from(this.toolCalls.values())
-      .filter((tc) => tc.name !== 'AskUserQuestion')
-      .map((tc) => ({
-        name: tc.name,
-        status: tc.status,
-        durationMs: now - tc.startTime,
-        summary: tc.toolInputSummary,
-        skillName: tc.skillName,
-      }));
-    const toolsContent = this.isGroupSlim
+    const toolViews: ToolCallView[] | undefined = this.isGroupSlim
       ? undefined
-      : buildToolsTimelineText(toolViews);
+      : Array.from(this.toolCalls.values())
+          .filter((tc) => tc.name !== 'AskUserQuestion')
+          .map((tc) => ({
+            name: tc.name,
+            status: tc.status,
+            durationMs: now - tc.startTime,
+            summary: tc.toolInputSummary,
+            skillName: tc.skillName,
+          }));
+    const toolsContent = toolViews && buildToolsTimelineText(toolViews);
 
     const thinkingContent = this.thinkingText
       ? buildThinkingBlockquote(this.thinkingText)

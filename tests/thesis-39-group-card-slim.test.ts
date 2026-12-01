@@ -19,6 +19,7 @@ import type { StreamEvent } from '../src/stream-event.types.js';
 
 const fakeInner = vi.hoisted(() => ({
   chatType: undefined as string | undefined,
+  chatTypeKeys: [] as string[],
 }));
 
 vi.mock('../src/feishu.js', async (importOriginal) => {
@@ -29,7 +30,10 @@ vi.mock('../src/feishu.js', async (importOriginal) => {
       connect: async () => true,
       getLarkClient: () => ({}),
       getLastMessageId: () => undefined,
-      getChatType: () => fakeInner.chatType,
+      getChatType: (chatId: string) => {
+        fakeInner.chatTypeKeys.push(chatId);
+        return fakeInner.chatType;
+      },
     }),
   };
 });
@@ -261,10 +265,9 @@ describe('T3/T9 group-slim 生成中卡片', () => {
     expect(patches.timelineContent).toBeUndefined();
     expect(patches.thinkingContent).toContain('先看目录再回答');
 
-    // auxFlushCtrl 节流 1500ms。
-    await vi.waitFor(() => expect(slotSpy).toHaveBeenCalled(), {
-      timeout: 4000,
-    });
+    // 直接执行挂起的辅助刷新，不等 1500ms 节流计时。
+    await (controller as any).auxFlushCtrl.executeFlush();
+    expect(slotSpy).toHaveBeenCalled();
     await backend.drain();
     const patchedIds = slotSpy.mock.calls.flatMap((call) =>
       call[0].map((patch) => patch.elementId),
@@ -272,6 +275,24 @@ describe('T3/T9 group-slim 生成中卡片', () => {
     expect(patchedIds).toContain(CARD_ELEMENT_IDS.THINKING_CONTENT);
     expect(patchedIds).not.toContain(CARD_ELEMENT_IDS.TOOLS_CONTENT);
     expect(patchedIds).not.toContain(CARD_ELEMENT_IDS.TIMELINE_CONTENT);
+  });
+
+  test('状态栏与 footer 回显在工具运行中不显示工具名；full 照常显示', () => {
+    const slim = makeController('streaming', 'group-slim').controller;
+    const full = makeController('streaming', 'full').controller;
+    for (const c of [slim, full]) {
+      c.startTool('t1', 'read');
+      c.updateToolSummary('t1', 'ls -la');
+    }
+    const slimPatches = (slim as any).buildRichPanelPatches();
+    for (const text of [slimPatches.statusBanner, slimPatches.footerNote]) {
+      expect(text).not.toContain('read');
+      expect(text).not.toContain('ls -la');
+      expect(text).not.toContain('调用工具');
+    }
+    expect((full as any).buildRichPanelPatches().statusBanner).toContain(
+      'read',
+    );
   });
 
   test('legacy 降级路径的辅助状态不含工具调用与轨迹', async () => {
@@ -336,6 +357,7 @@ describe('T6 full 终态对照（私聊不变）', () => {
 describe('T7 createStreamingSession 按 chat_type 选择展示', () => {
   beforeEach(() => {
     fakeInner.chatType = undefined;
+    fakeInner.chatTypeKeys = [];
   });
 
   test.each([
@@ -350,5 +372,7 @@ describe('T7 createStreamingSession 按 chat_type 选择展示', () => {
     expect(session).toBeInstanceOf(StreamingCardController);
     controllers.push(session as StreamingCardController);
     expect((session as any).presentation).toBe(expected);
+    // chatTypeById 以原生 oc_ chat id 为键（入站写入同键）。
+    expect(fakeInner.chatTypeKeys).toEqual(['oc_chat']);
   });
 });
