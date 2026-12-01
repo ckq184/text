@@ -1,20 +1,16 @@
 {
-  "task": "清理 A：删除网页聊天「生成分享图片」功能及其专属依赖（ShareImageDialog / ShareCardRenderer / html-to-image / downloadFromDataUrl），删除图标生成脚本 web/scripts/generate-icons.js 与 sharp 开发依赖（图标 PNG 已入库，保留）；同步更新 MessageContextMenu / MessageBubble / url.ts 导出与 icons/README，lockfile 仅经 npm uninstall 重新生成",
-  "base": "250c004",
+  "task": "THESIS-39 飞书群聊流式卡片精简：群聊（chat_type=group）卡片不渲染工具时间轴、调用轨迹、「正在使用 xxx」状态行、轮数、工具次数与工具面板，保留正文、思考、子 Agent 面板、模型与耗时；私聊、QQ、微信、Web 不变",
+  "base": "b3a46cc",
   "allow": [
     ".gatescope.json",
-    "docs/cleanup-a-web-share-and-icons-plan.md",
+    "docs/thesis-39-group-card-slim-plan.md",
+    "docs/issues4/THESIS-39-group-card-slim.md",
     "docs/审查记录.md",
-    "web/src/components/chat/ShareImageDialog.tsx",
-    "web/src/components/chat/ShareCardRenderer.tsx",
-    "web/scripts/generate-icons.js",
-    "web/src/components/chat/MessageContextMenu.tsx",
-    "web/src/components/chat/MessageBubble.tsx",
-    "web/src/utils/download.ts",
-    "web/src/utils/url.ts",
-    "web/package.json",
-    "web/package-lock.json",
-    "web/public/icons/README.md",
-    "tests/frontend-agent-identity.test.ts"
+    "src/feishu-streaming-card.ts",
+    "src/feishu-cards/builder.ts",
+    "src/feishu-cards/sections.ts",
+    "src/feishu.ts",
+    "src/im-channel.ts",
+    "tests/thesis-39-group-card-slim.test.ts"
   ]
 }
