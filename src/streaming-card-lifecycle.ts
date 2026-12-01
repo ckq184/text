@@ -5,6 +5,7 @@ import {
   type StreamingCardLifecycle,
 } from './feishu-streaming-card.js';
 import { logger } from './logger.js';
+import type { StreamEvent } from './stream-event.types.js';
 
 /**
  * ISSUE-12 波 6 单元 6.2：流式卡生命周期（M12 建卡 / M13 回滚 / M35 五分支
@@ -168,6 +169,21 @@ export function canAppendStreamingAnswerText(
  * 只针对 idle：活跃卡与已终止的卡维持原有喂卡行为（后者上的迟到 `usage`
  * 仍可补耗时备注，其余写入是 no-op）；QQ 的 idle 本就算活跃，不受影响。
  */
+/**
+ * NEW-06 ②：Pi 回合的 usage 在终态结果之后到达，此时定稿的卡片已从
+ * streamingSession / agentStreamingSession 上解绑。迟到 usage 必须补到
+ * 「定稿时记下的那张卡」，不能依赖当前会话仍在。返回是否已消费该事件；
+ * 未消费时交回常规喂卡。
+ */
+export function patchHeldUsageNote(
+  heldTarget: StreamingSession | null | undefined,
+  se: StreamEvent | undefined,
+): boolean {
+  if (!heldTarget || se?.eventType !== 'usage' || !se.usage) return false;
+  void heldTarget.patchUsageNote(se.usage);
+  return true;
+}
+
 export function isLateStreamingCardCallback(
   session: StreamingSession | undefined,
   flags: { runEnded: boolean },

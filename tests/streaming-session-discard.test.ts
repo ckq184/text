@@ -402,7 +402,8 @@ describe('index.ts 接线（源码契约）', () => {
       /const skipLateStreamEvent = isLateStreamingCardCallback\(\s*streamingSession,\s*\{\s*runEnded,?\s*\},?\s*\)/,
     );
     expect(index).toMatch(
-      /\} else if \(\s*!skipLateStreamEvent\s*&&\s*!\(se\.eventType === 'text_delta' && !se\.parentToolUseId\)\s*\)\s*\{\s*feedStreamEventToCard\(/,
+      // NEW-06 ②：原先的 usage 补丁分支已移出会话块，喂卡分支不再是 else-if。
+      /if \(\s*!skipLateStreamEvent\s*&&\s*!\(se\.eventType === 'text_delta' && !se\.parentToolUseId\)\s*\)\s*\{\s*feedStreamEventToCard\(/,
     );
   });
 });
