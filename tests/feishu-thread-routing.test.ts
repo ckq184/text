@@ -229,7 +229,7 @@ describe('StreamingCardController Feishu thread reply', () => {
     expect(internals.buildRichPanelPatches().askContent).toBeUndefined();
   });
 
-  test('preserves trace link when usage patch updates a legacy completed card', async () => {
+  test('patches only the usage note (no trace link) when usage updates a legacy completed card', async () => {
     const patch = vi.fn().mockResolvedValue({});
     const create = vi
       .fn()
@@ -255,7 +255,6 @@ describe('StreamingCardController Feishu thread reply', () => {
       client: client as any,
       chatId: 'oc_123',
     });
-    controller.setTraceUrl('https://happy.example/chat/main?trace=1');
     controller.append('hello');
 
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
@@ -266,8 +265,8 @@ describe('StreamingCardController Feishu thread reply', () => {
     });
 
     const finalContent = patch.mock.calls.at(-1)?.[0]?.data?.content;
-    expect(finalContent).toContain('查看完整运行轨迹');
-    expect(finalContent).toContain('happy.example/chat/main');
+    // NEW-05：trace 链接功能下线，footer 只承载用量备注。
+    expect(finalContent).not.toContain('查看完整运行轨迹');
     expect(finalContent).toContain('⏱ 1.0s · 3 轮');
     expect(finalContent).not.toMatch(/tokens/i);
   });

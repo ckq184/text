@@ -13,6 +13,9 @@ import { logger } from './logger.js';
  * pending-flag）及其余深水区镜像族（M7/M11/M16/M17/M22/M24/M27/M30/M36）
  * 经用户拍板"接受现状，修订收官"（2026-11-22）维持两侧现状，不迁本模块
  * ——见 docs/issues/ISSUE-12-structural-refactor.md 交付记录。
+ * 例外（NEW-05）：主对话路径流式事件入口的会话清理判定、正文 append 守卫与
+ * runEnded 迟到回调判定抽为本模块的纯函数（index.ts 加载即执行 main()，
+ * 内联逻辑无法单测）；对话型 Agent 路径与 feeder 写入动作本身未迁。
  *
  * 两侧差异全部经参数注入：
  * - 分歧① suppressOnRetry：A 重试轮静默不建卡（true）/ B 无此判断（false）；
@@ -111,6 +114,65 @@ export function rollbackIdleCardReservation(
   const droppedCurrentSession = projection?.session === currentSession;
   logger.info(logContext, logMessage);
   return { rolledBack: true, droppedCurrentSession };
+}
+
+/** 卡片会话的内部状态机取值；无状态机 getter 的实现（QQ、测试桩）为 undefined。 */
+export function readStreamingSessionState(
+  session: StreamingSession | undefined,
+): string | undefined {
+  return (session as { currentState?: string } | undefined)?.currentState;
+}
+
+/**
+ * NEW-05：主对话路径流式事件入口的会话清理判定（原 src/index.ts 内联分支）。
+ *
+ * 飞书卡片惰性创建：回合开始时会话已存在但状态为 idle（`isActive()` 为假），
+ * 直到首次写入才 `beginCreation()`。旧判定把 `!isActive()` 一律当作「已结束」
+ * 清掉，于是首个流式事件到达即销毁会话，整回合无卡可喂、最终退化为静态消息。
+ *
+ * 只清理已发出且已终止（completed / aborted）的会话：
+ * - active（creating / streaming）：正常喂卡，不清理；
+ * - idle：卡片尚未发出，保留给首个写入事件；
+ * - error：连续更新失败后冻结的卡，重建会刷屏并丢失已生成内容，保持冻结，
+ *   让最终 result 走静态 sendMessage 兜底；
+ * - runEnded：run 已进入 finally 收尾，迟到回调不得再触碰会话（防僵尸卡）。
+ */
+export function shouldDiscardInactiveStreamingSession(
+  session: StreamingSession | undefined,
+  flags: { runEnded: boolean },
+): boolean {
+  if (!session || flags.runEnded) return false;
+  if (session.isActive()) return false;
+  const state = readStreamingSessionState(session);
+  return state !== 'idle' && state !== 'error';
+}
+
+/**
+ * NEW-05：主对话路径能否把可见正文写入卡片。活跃卡照常追加；idle 卡也接受
+ * 正文——`append()` 自带惰性建卡，纯文本开头、其后没有思考/工具事件的回合
+ * 才能在首个 text_delta 就出卡，而不是等到 result 退化为静态消息。已终止与
+ * error（冻结）的卡一律拒收迟到正文。
+ */
+export function canAppendStreamingAnswerText(
+  session: StreamingSession | undefined,
+): boolean {
+  if (!session) return false;
+  return session.isActive() || readStreamingSessionState(session) === 'idle';
+}
+
+/**
+ * NEW-05：run 已收尾（`runEnded`）后到达的流式事件，是否属于不得再触碰卡片的
+ * 迟到回调。收尾只收口过活跃卡，尚未发出（idle）的会话会原样留下；它若在此时
+ * 被迟到事件触发建卡——正文经 `append()`，或经 feeder 的 `appendThinking()` /
+ * `setThinking()`——这张卡永远无人 complete，会成为僵尸「生成中」卡。
+ * 只针对 idle：活跃卡与已终止的卡维持原有喂卡行为（后者上的迟到 `usage`
+ * 仍可补耗时备注，其余写入是 no-op）；QQ 的 idle 本就算活跃，不受影响。
+ */
+export function isLateStreamingCardCallback(
+  session: StreamingSession | undefined,
+  flags: { runEnded: boolean },
+): boolean {
+  return flags.runEnded && readStreamingSessionState(session) === 'idle';
 }
 
 export interface StreamingCardExitFinalizeInput {

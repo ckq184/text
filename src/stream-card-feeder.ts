@@ -17,11 +17,7 @@ export function feedStreamEventToCard(
   session: StreamingSession,
   se: StreamEvent,
   accumulatedText: string,
-  traceUrl?: string | null,
 ): void {
-  if (traceUrl && session instanceof StreamingCardController) {
-    session.setTraceUrl(traceUrl);
-  }
   switch (se.eventType) {
     case 'text_delta':
       if (se.text) session.append(accumulatedText);

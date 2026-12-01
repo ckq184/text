@@ -224,9 +224,13 @@ import {
   saveFallbackPartialTextOnExit,
 } from './reply-projection-delivery.js';
 import {
+  canAppendStreamingAnswerText,
   createStreamingCardOnTurnStart,
+  isLateStreamingCardCallback,
+  readStreamingSessionState,
   rollbackIdleCardReservation,
   finalizeStreamingCardOnExit,
+  shouldDiscardInactiveStreamingSession,
 } from './streaming-card-lifecycle.js';
 import {
   isProactiveControlPlaneSuccess,
@@ -432,18 +436,6 @@ const GROUP_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const execFileAsync = promisify(execFile);
 const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9_-]+$/;
 const OOM_EXIT_RE = /code 137/;
-
-function buildWebTraceUrl(
-  folder: string | undefined,
-  turnId?: string,
-): string | null {
-  const base = process.env.CKQCLAW_WEB_URL;
-  if (!base || !folder) return null;
-  const url = new URL(`/chat/${encodeURIComponent(folder)}`, base);
-  if (turnId) url.searchParams.set('turn', turnId);
-  url.searchParams.set('trace', '1');
-  return url.toString();
-}
 
 // THESIS-28：四个模块级状态（registeredGroups / sessions /
 // lastAgentTimestamp / globalMessageCursor）已迁到 src/host-state.ts，
@@ -3430,8 +3422,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           streamingSession = undefined;
         }
         // 同一路由下，若上一轮卡片因连续更新失败进入 error 态被冻结（防同轮刷屏，
-        // 见下方 stream 事件处理的 sessionErrored 分支），在新用户消息开启新一轮时
-        // 重建一张干净卡片，恢复流式展示能力。
+        // 见下方 stream 事件处理的 shouldDiscardInactiveStreamingSession 分支），
+        // 在新用户消息开启新一轮时重建一张干净卡片，恢复流式展示能力。
         if (
           publishesFrameworkAnswer(interactionMode) &&
           streamingSession &&
@@ -3772,16 +3764,22 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
             // 且清空 streamingAccumulatedText 会丢失已生成的内容。error 态保持
             // 冻结，让最终 result 走静态 sendMessage 兜底；下一条用户消息到达时
             // 由 route updater 重建干净卡片。
-            const sessionErrored =
-              streamingSession &&
-              (streamingSession as { currentState?: string }).currentState ===
-                'error';
+            // NEW-05：卡片惰性创建，回合开始时会话恒为 idle（isActive() 为假），
+            // 不能当作「已结束」清理——否则首个流式事件到达即销毁会话，整回合
+            // 无卡可喂。idle / error 的例外见 shouldDiscardInactiveStreamingSession。
             if (
-              streamingSession &&
-              !streamingSession.isActive() &&
-              !sessionErrored &&
-              !runEnded
+              shouldDiscardInactiveStreamingSession(streamingSession, {
+                runEnded,
+              })
             ) {
+              logger.debug(
+                {
+                  chatJid,
+                  streamingSessionJid,
+                  sessionState: readStreamingSessionState(streamingSession),
+                },
+                'Streaming card session is no longer active; discarding before feeding a stream event',
+              );
               unregisterStreamingSession(streamingSessionJid);
               streamingAccumulatedText = '';
               streamingAccumulatedThinking = '';
@@ -3799,9 +3797,19 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
             }
             if (streamingSession) {
               const se = result.streamEvent;
+              // runEnded 之后到达的迟到回调不得再触碰尚未发出（idle）的会话
+              // （防僵尸「生成中」卡）：idle 卡一旦被迟到事件建出，就永远无人
+              // complete。活跃卡与已终止的卡维持原有喂卡行为。
+              const skipLateStreamEvent = isLateStreamingCardCallback(
+                streamingSession,
+                { runEnded },
+              );
+              // NEW-05：idle 会话（卡片尚未发出）也接受正文——append() 自带
+              // 惰性建卡，纯文本开头的回合不必等到思考/工具事件才出卡。
               if (
+                !skipLateStreamEvent &&
                 answerProjection?.visibleAnswerChanged &&
-                streamingSession.isActive()
+                canAppendStreamingAnswerText(streamingSession)
               ) {
                 streamingSession.append(answerProjection.visibleAnswerText);
               }
@@ -3816,16 +3824,13 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
                 heldUsagePatchTarget = null;
                 void target.patchUsageNote(se.usage);
               } else if (
+                !skipLateStreamEvent &&
                 !(se.eventType === 'text_delta' && !se.parentToolUseId)
               ) {
                 feedStreamEventToCard(
                   streamingSession,
                   se,
                   streamingAccumulatedText,
-                  buildWebTraceUrl(
-                    effectiveGroup.folder,
-                    se.turnId || lastProcessed.id,
-                  ),
                 );
               }
             }
@@ -7507,10 +7512,6 @@ async function processAgentConversation(
             agentStreamingSession,
             se,
             agentStreamingAccText,
-            buildWebTraceUrl(
-              effectiveGroup.folder,
-              se.turnId || lastProcessed.id,
-            ),
           );
         }
       }
