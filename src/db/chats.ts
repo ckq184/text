@@ -442,6 +442,21 @@ export function getQueuedFollowUp(
   return row ? normalizeQueuedFollowUpRow(row) : null;
 }
 
+/** Delivery status of one follow-up message, whatever its state. */
+export function getFollowUpDeliveryStatus(
+  chatJid: string,
+  messageId: string,
+): FollowUpStatus | null {
+  const row = getDatabase()
+    .prepare(
+      `SELECT delivery_status FROM messages WHERE chat_jid = ? AND id = ? LIMIT 1`,
+    )
+    .get(chatJid, messageId) as
+    | { delivery_status: FollowUpStatus | null }
+    | undefined;
+  return row?.delivery_status ?? null;
+}
+
 export function getQueuedFollowUpChatJids(): string[] {
   const rows = getDatabase()
     .prepare(

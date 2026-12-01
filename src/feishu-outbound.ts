@@ -142,10 +142,10 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
     msgType: string,
     content: string,
     replyInThread: boolean,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const client = getClient();
     if (!client) throw new Error('Feishu client is not initialized');
-    const reply = async (threaded: boolean) => {
+    const reply = async (threaded: boolean): Promise<string | undefined> => {
       const response = await client!.im.message.reply({
         path: { message_id: messageId },
         data: {
@@ -155,9 +155,10 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
         },
       });
       assertFeishuApiSuccess('Feishu message.reply', response);
+      return response?.data?.message_id;
     };
     try {
-      await reply(replyInThread);
+      return await reply(replyInThread);
     } catch (error) {
       const code = feishuApiErrorCode(error);
       if (
@@ -173,7 +174,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
       );
       // Retry exactly this physical send step. Uploads and any already-sent
       // sibling attachments remain untouched.
-      await reply(false);
+      return await reply(false);
     }
   }
 
@@ -186,7 +187,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
     chatId: string,
     msgType: string,
     content: string,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     const client = getClient();
     if (!client) throw new Error('Feishu client is not initialized');
     const target = requireFeishuRouteTarget(chatId);
@@ -195,7 +196,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
       : 'open_id';
     const replyMsgId = target.rootMessageId || p2pLastMessageId(target);
     if (replyMsgId) {
-      await replyToFeishuMessage(
+      return replyToFeishuMessage(
         replyMsgId,
         msgType,
         content,
@@ -211,6 +212,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
         },
       });
       assertFeishuApiSuccess('Feishu message.create', response);
+      return response?.data?.message_id;
     }
   }
 

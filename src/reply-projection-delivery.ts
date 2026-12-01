@@ -22,6 +22,9 @@ import {
  *   均为同级参数。
  */
 
+/** Footer of a streaming card whose turn was cut short by 立即发送 (steer). */
+export const STEERED_CARD_REASON = '已被新消息打断，回复见下一张卡片';
+
 export interface InterruptedStreamPersistInput {
   steered: boolean;
   accumulatedText: string;
@@ -60,7 +63,9 @@ export async function persistInterruptedStreamText(
   try {
     if (session?.isActive()) {
       if (steered) {
-        await session.complete(accumulatedText).catch(() => {});
+        // NEW-03: complete() headed the superseded card 「已完成」 over half a
+        // sentence. A steer interrupts this turn; say so on the card.
+        await session.abort(STEERED_CARD_REASON).catch(() => {});
       } else {
         await session.abort('已停止').catch(() => {});
       }
