@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Plus, RefreshCw, Puzzle, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Puzzle, Trash2, X } from 'lucide-react';
 import { SearchInput } from '@/components/common';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SkeletonCardList } from '@/components/common/Skeletons';
@@ -11,6 +11,7 @@ import { useSkillsStore } from '../stores/skills';
 import { SkillCard } from '../components/skills/SkillCard';
 import { SkillDetail } from '../components/skills/SkillDetail';
 import { InstallSkillDialog } from '../components/skills/InstallSkillDialog';
+import { skillsListView } from './skills-list-view';
 
 export function SkillsPage() {
   const {
@@ -49,6 +50,12 @@ export function SkillsPage() {
   }, [skills, searchQuery, sourceFilter]);
 
   const userSkills = filtered.filter((s) => s.source === 'user');
+  const view = skillsListView({
+    loading,
+    error,
+    skillCount: skills.length,
+    filteredCount: filtered.length,
+  });
   const externalSkills = filtered.filter((s) => s.source === 'external');
   const projectSkills = filtered.filter((s) => s.source === 'project');
 
@@ -130,15 +137,31 @@ export function SkillsPage() {
             </div>
 
             <div className="space-y-6">
-              {loading && skills.length === 0 ? (
+              {view.banner && (
+                <div
+                  role="alert"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-error/20 bg-error-bg px-4 py-3 text-sm text-error"
+                >
+                  <span>{view.banner}</span>
+                  <button
+                    type="button"
+                    aria-label="关闭错误提示"
+                    className="shrink-0 cursor-pointer"
+                    onClick={() => useSkillsStore.setState({ error: null })}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
+              {view.body === 'skeleton' ? (
                 <SkeletonCardList count={3} />
-              ) : error ? (
+              ) : view.body === 'error' ? (
                 <Card className="border-error/20">
                   <CardContent className="text-center">
                     <p className="text-error">{error}</p>
                   </CardContent>
                 </Card>
-              ) : filtered.length === 0 ? (
+              ) : view.body === 'empty' ? (
                 <EmptyState
                   icon={Puzzle}
                   title={searchQuery ? '没有找到匹配的技能' : '暂无技能'}

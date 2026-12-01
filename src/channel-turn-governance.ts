@@ -172,3 +172,25 @@ export function resolveChannelScopeForOutput(
     rejected: inputIds.some((id) => input.rejectedInputTurns.has(id)),
   };
 }
+
+/**
+ * NEW-01: a deliberate steer owns the superseded input. Settle its channel
+ * turn as cancelled when the runner acknowledges the interrupt, instead of
+ * leaving it `running` until the warm runner exits and then releasing it to
+ * `retry_wait` (which could replay the superseded message). A turn with an
+ * uncertain provider side effect is left for end-of-run manual reconciliation.
+ */
+export async function cancelSupersededChannelTurn(input: {
+  runtimes: Map<string, ChannelTurnRuntime>;
+  inputId: string;
+  clearIndicatorForInput: (inputId: string) => Promise<void>;
+}): Promise<boolean> {
+  const runtime = input.runtimes.get(input.inputId);
+  if (!runtime) return false;
+  if (getUncertainChannelOutboxForTurn(runtime.runId)) return false;
+  if (!runtime.cancel('Superseded by steer')) return false;
+  await input.clearIndicatorForInput(input.inputId);
+  runtime.dispose();
+  input.runtimes.delete(input.inputId);
+  return true;
+}

@@ -51,6 +51,16 @@ export class SteeringTransitionRegistry {
   }
 
   /**
+   * The superseded runner has exited, so no buffered final can arrive from it.
+   * A steer it never acknowledged must not keep suppressing the next runner
+   * (e.g. the replay of the unfinished turn) until the TTL — BUG-05. An
+   * acknowledged steer keeps its interrupted-turn guard.
+   */
+  releaseAfterRunnerExit(chatJid: string): void {
+    if (this.states.get(chatJid)?.pending) this.clear(chatJid);
+  }
+
+  /**
    * While interrupt acknowledgement is pending, every non-interrupt output
    * belongs to the old turn. Afterwards only the recorded old turn is hidden.
    */

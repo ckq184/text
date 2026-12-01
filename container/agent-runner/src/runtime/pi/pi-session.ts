@@ -142,6 +142,60 @@ export function aggregatePiTurnUsage(
   };
 }
 
+const LIFECYCLE_ERROR_LIMIT = 160;
+
+function quoteError(value: unknown): string {
+  const text = typeof value === 'string' ? value : String(value);
+  return JSON.stringify(text.slice(0, LIFECYCLE_ERROR_LIMIT));
+}
+
+/**
+ * One short diagnostic line per Pi lifecycle step (BUG-05 root cause 3): the
+ * steps between an assistant's final message_end and the turn result, plus
+ * auto-retry and compaction. Streaming deltas and non-assistant messages are
+ * skipped so the host's stderr tail keeps the last steps a stalled turn hit.
+ */
+export function describePiLifecycleEvent(
+  event: AgentSessionEvent,
+): string | undefined {
+  switch (event.type) {
+    case 'message_end': {
+      const message = event.message as {
+        role?: unknown;
+        stopReason?: unknown;
+        errorMessage?: unknown;
+      };
+      if (message.role !== 'assistant') return undefined;
+      const error = message.errorMessage
+        ? ` error=${quoteError(message.errorMessage)}`
+        : '';
+      return `message_end assistant stop=${String(message.stopReason)}${error}`;
+    }
+    case 'turn_end':
+      return `turn_end toolResults=${event.toolResults.length}`;
+    case 'agent_end':
+      return `agent_end willRetry=${event.willRetry} messages=${event.messages.length}`;
+    case 'auto_retry_start':
+      return `auto_retry_start ${event.attempt}/${event.maxAttempts} delayMs=${event.delayMs} error=${quoteError(event.errorMessage)}`;
+    case 'auto_retry_end':
+      return `auto_retry_end success=${event.success} attempt=${event.attempt}${event.finalError ? ` error=${quoteError(event.finalError)}` : ''}`;
+    case 'compaction_start':
+      return `compaction_start reason=${event.reason}`;
+    case 'compaction_end':
+      return `compaction_end reason=${event.reason} aborted=${event.aborted} willRetry=${event.willRetry}${event.errorMessage ? ` error=${quoteError(event.errorMessage)}` : ''}`;
+    case 'agent_settled':
+      return `agent_settled aborted=${event.aborted}`;
+    default:
+      return undefined;
+  }
+}
+
+function writeLifecycleToStderr(line: string): void {
+  console.error(
+    `[agent-runner] pi-lifecycle ${new Date().toISOString()} ${line}`,
+  );
+}
+
 /** 单个 SDK 事件 → RuntimeEvent 的映射；未识别类型返回 undefined（静默丢弃）。 */
 function mapPiEvent(
   event: AgentSessionEvent,
@@ -155,10 +209,17 @@ function mapPiEvent(
       if ((event.message as { role?: unknown }).role !== 'assistant') {
         return undefined;
       }
+      if (event.type === 'message_start') {
+        return { type: 'message_boundary', boundary: 'start', sessionId };
+      }
       return {
         type: 'message_boundary',
-        boundary: event.type === 'message_start' ? 'start' : 'stop',
+        boundary: 'stop',
         sessionId,
+        stopReason: String(
+          (event.message as { stopReason?: unknown }).stopReason,
+        ),
+        text: textFromMessage(event.message),
       };
     }
     case 'message_update': {
@@ -273,12 +334,36 @@ export class PiRuntimeSession implements RuntimeSession {
   private readonly unsubscribeFromPi: () => void;
   private readonly unsubscribeFromSubagents: () => void;
   private disposed = false;
+  /** Messages of attempts Pi will auto-retry; billed with the turn's final result. */
+  private retriedAttemptMessages: Extract<
+    AgentSessionEvent,
+    { type: 'agent_end' }
+  >['messages'] = [];
 
   constructor(
     private readonly session: AgentSession,
     eventBus?: ConstructorParameters<typeof PiSubAgentAdapter>[0],
+    lifecycleSink: (line: string) => void = writeLifecycleToStderr,
   ) {
     this.unsubscribeFromPi = session.subscribe((event) => {
+      const lifecycle = describePiLifecycleEvent(event);
+      if (lifecycle) lifecycleSink(lifecycle);
+      if (event.type === 'agent_end') {
+        // BUG-05: Pi emits agent_end for a failed attempt before auto-retrying
+        // it. That attempt does not end the turn — publishing it as the result
+        // dropped the retried answer — so hold its messages for the final one.
+        if (event.willRetry) {
+          this.retriedAttemptMessages.push(...event.messages);
+          return;
+        }
+        if (this.retriedAttemptMessages.length > 0) {
+          event = {
+            ...event,
+            messages: [...this.retriedAttemptMessages, ...event.messages],
+          };
+          this.retriedAttemptMessages = [];
+        }
+      }
       const mapped = mapPiEvent(event, session.sessionId);
       if (mapped) this.emit(mapped);
     });

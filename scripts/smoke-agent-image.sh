@@ -18,8 +18,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-}
-
 # A digest reference is immutable. Prefer an already loaded local image for
 # developer use; CI's digest candidate is not loaded, so this performs a real
 # registry pull before the runtime probe.

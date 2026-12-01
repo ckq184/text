@@ -1,28 +1,16 @@
 {
-  "task": "THESIS-38 personal-slim 收尾：resolveEffectiveAgentProfile 改看唯一账号、飞书 CLI 绑定去归属比对、AgentSkillsPolicyEditor 删 hostAvailable 死分支、MonitorPage 注释、e2e 夹具去 member、删 agentProfilePromptsFromLegacy 并让 schema 引用提示词长度常量；同步 CLAUDE.md §8、ACL-MATRIX、方案文件头与 §2 台账、THESIS-23 元信息与 README 索引",
-  "base": "df2c8a1",
+  "task": "BUG-05 回合收尾看门狗：Pi 最终消息（stop）后 15 秒无结果时 runner 用最终消息补发 success 并中止查询；冒烟遗留未跟踪文件（smoke-test-bugs.md、gui-test-screenshots、smoke-test-assets）为用户现场记录，非本任务改动",
+  "base": "6110d54",
   "allow": [
     ".gatescope.json",
-    "CLAUDE.md",
-    "docs/ACL-MATRIX.md",
-    "docs/issues4/README.md",
-    "docs/issues4/task-personal-slim-plan.md",
-    "docs/issues4/THESIS-23-compat-leftovers.md",
-    "docs/issues4/THESIS-38-personal-slim-closeout.md",
-    "docs/thesis-38-personal-slim-closeout-plan.md",
+    "docs/bug-05-finalize-watchdog-plan.md",
     "docs/审查记录.md",
-    "src/agent-profile-prompts.ts",
-    "src/agent-profile-runtime.ts",
-    "src/container-runner.ts",
-    "src/feishu-cli-runtime.ts",
-    "src/routes/agent-profiles.ts",
-    "src/schemas.ts",
-    "web/src/components/agents/AgentCapabilitiesSection.tsx",
-    "web/src/components/agents/AgentSkillsPolicyEditor.tsx",
-    "web/src/components/settings/MainAgentCapabilitiesSection.tsx",
-    "web/src/pages/MonitorPage.tsx",
-    "web/tests/e2e/mobile-chat-harness.tsx",
-    "web/tests/e2e/mobile-chat.spec.ts",
-    "tests/**"
+    "container/agent-runner/src/runtime/types.ts",
+    "container/agent-runner/src/runtime/pi/pi-session.ts",
+    "container/agent-runner/src/runtime/pi/pi-runner.ts",
+    "tests/pi-finalize-watchdog.test.ts",
+    "smoke-test-bugs.md",
+    "gui-test-screenshots/**",
+    "smoke-test-assets/**"
   ]
 }

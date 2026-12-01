@@ -45,6 +45,16 @@ type PiQueryRunResult = {
 // across processes). Any completed turn resets the whole map — conservative
 // toward retrying. Bounded so a churning set of delivery ids cannot grow it.
 
+// ── Final-message stall watchdog (BUG-05, docs/bug-05-finalize-watchdog-plan.md)
+//
+// Smoke 2026-11-30: Pi wrote a final `stop` assistant message but emitted no
+// agent_end for 31-42s, so no result was published and the reply never
+// reached the user. After this window of silence the runner publishes that
+// message as the result and aborts the stalled query.
+
+const FINAL_MESSAGE_STALL_MS = 15_000;
+const STALLED_PROMPT_SETTLE_MS = 5_000;
+
 const PREMATURE_END_BUDGET = 1;
 const PREMATURE_END_TRACKER_MAX = 32;
 const prematureEndCounts = new Map<string, number>();
@@ -87,6 +97,10 @@ type PiQueryRunOptions = {
   onTurnActivated: (messages: IpcInputMessage[]) => void;
   onTurnCompleted: () => void;
   sourceKindOverride?: ContainerOutput['sourceKind'];
+  /** Test seams only; production uses FINAL_MESSAGE_STALL_MS and
+   *  STALLED_PROMPT_SETTLE_MS. */
+  finalMessageStallMs?: number;
+  stalledPromptSettleMs?: number;
 };
 
 function stringify(value: unknown): string {
@@ -337,9 +351,26 @@ export async function runPiQueryAttempt(
   let prematureEnded = false;
   let prematureTerminal = false;
 
-  const unsubscribe = session.subscribe((event) =>
-    emitRuntimeEvent(event, options, resultState),
-  );
+  // A finished `stop` message awaiting its result. Any later runtime event
+  // clears it except queue updates (a user's follow-up arriving during the
+  // stall), which show no progress of the stalled run.
+  let finalCandidate: { text: string; at: number } | undefined;
+  let finalizedByWatchdog = false;
+  const stallMs = options.finalMessageStallMs ?? FINAL_MESSAGE_STALL_MS;
+  const settleMs = options.stalledPromptSettleMs ?? STALLED_PROMPT_SETTLE_MS;
+
+  const unsubscribe = session.subscribe((event) => {
+    if (
+      event.type === 'message_boundary' &&
+      event.boundary === 'stop' &&
+      event.stopReason === 'stop'
+    ) {
+      finalCandidate = { text: event.text ?? '', at: Date.now() };
+    } else if (event.type !== 'status') {
+      finalCandidate = undefined;
+    }
+    emitRuntimeEvent(event, options, resultState);
+  });
 
   const publishResult = (result: RuntimeResult): void => {
     if (completionPublished) return;
@@ -397,6 +428,9 @@ export async function runPiQueryAttempt(
         },
       });
     }
+    options.log(
+      `Pi turn result published: status=${inputTurnCompleted ? 'success' : 'error'} finalization=${result.finalizationReason}`,
+    );
     options.emit({
       status: inputTurnCompleted ? 'success' : 'error',
       result: result.text || null,
@@ -434,11 +468,13 @@ export async function runPiQueryAttempt(
 
     while (true) {
       if (options.shouldClose()) {
+        options.log('Pi turn close requested by host; aborting query');
         closedDuringQuery = true;
         await session.abort().catch(() => undefined);
         break;
       }
       if (options.shouldInterrupt()) {
+        options.log('Pi turn interrupt requested by host; aborting query');
         interruptedDuringQuery = true;
         const cancelled = options.tracker.cancelCurrentTurn();
         cancelledIpcReceipts = cancelled
@@ -460,6 +496,24 @@ export async function runPiQueryAttempt(
         const result = resultState.result;
         resultState.result = undefined;
         publishResult(result);
+      }
+      if (
+        finalCandidate &&
+        !completionPublished &&
+        Date.now() - finalCandidate.at >= stallMs
+      ) {
+        options.log(
+          `WARNING Pi turn watchdog: no result ${stallMs}ms after the final message; publishing it and aborting the stalled query`,
+        );
+        publishResult({
+          text: finalCandidate.text,
+          sessionId: session.sessionId,
+          finalizationReason: 'completed',
+          stopReason: 'stop',
+        });
+        finalCandidate = undefined;
+        finalizedByWatchdog = true;
+        break;
       }
       // AgentSession.prompt() can reject before Pi emits an agent_end event
       // (for example, when credentials are missing). Surface that provider
@@ -513,11 +567,41 @@ export async function runPiQueryAttempt(
       }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    await promptPromise.catch(() => undefined);
-    if (promptError && !interruptedDuringQuery && !closedDuringQuery) {
+    if (finalizedByWatchdog) {
+      // Pi's abort() waits for idle, and a stalled run may never get there:
+      // bound abort and prompt settlement together so the runner returns to
+      // reading IPC input and close/drain sentinels.
+      let settleTimer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.all([
+          session.abort().catch(() => undefined),
+          promptPromise.catch(() => undefined),
+        ]),
+        new Promise((resolve) => {
+          settleTimer = setTimeout(resolve, settleMs);
+        }),
+      ]);
+      clearTimeout(settleTimer);
+    } else {
+      await promptPromise.catch(() => undefined);
+    }
+    if (
+      promptError &&
+      !interruptedDuringQuery &&
+      !closedDuringQuery &&
+      !finalizedByWatchdog
+    ) {
       throw promptError;
     }
-    if (!closedDuringQuery && !interruptedDuringQuery && resultState.result) {
+    // After a watchdog finalization a late agent_end belongs to the turn
+    // already published; publishing it would complete the next queued turn
+    // with the stale answer and acknowledge that follow-up away.
+    if (
+      !closedDuringQuery &&
+      !interruptedDuringQuery &&
+      !finalizedByWatchdog &&
+      resultState.result
+    ) {
       publishResult(resultState.result);
     }
     if (interruptedDuringQuery && !closedDuringQuery) {

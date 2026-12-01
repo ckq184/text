@@ -214,6 +214,7 @@ import { resolveStickyChannelOwner } from './channel-session-owner.js';
 import { getChannelType, type StreamingSession } from './im-channel.js';
 import { ConversationIndicatorLedger } from './conversation-indicator-ledger.js';
 import {
+  cancelSupersededChannelTurn,
   completeChannelTurnRuntimesForOutput,
   resolveChannelScopeForOutput,
 } from './channel-turn-governance.js';
@@ -3842,6 +3843,16 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               );
               streamInterrupted = true;
               streamSteered ||= steered;
+              if (steered) {
+                await cancelSupersededChannelTurn({
+                  runtimes: channelTurnRuntimes,
+                  inputId: resolveContainerOutputInputTurnId(
+                    result,
+                    lastProcessed.id,
+                  ),
+                  clearIndicatorForInput: clearProcessingIndicatorForInput,
+                });
+              }
               // Skip if shutdown handler already saved this text (prevents duplicates)
               const inlineWebJid = chatJid.startsWith('web:')
                 ? chatJid
@@ -4836,6 +4847,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     );
   } finally {
     runEnded = true;
+    steeringTransitions.releaseAfterRunnerExit(chatJid);
     if (idleTimer) clearTimeout(idleTimer);
     activeRouteUpdaters.delete(effectiveGroup.folder);
     activeRouteAdmissions.delete(mainAdmissionKey);
@@ -7514,6 +7526,13 @@ async function processAgentConversation(
         );
         agentStreamInterrupted = true;
         agentStreamSteered ||= steered;
+        if (steered) {
+          await cancelSupersededChannelTurn({
+            runtimes: agentChannelTurnRuntimes,
+            inputId: output.inputTurnId ?? activeAgentInputTurnId,
+            clearIndicatorForInput: clearAgentProcessingIndicatorForInput,
+          });
+        }
         if (
           publishesFrameworkAnswer(interactionMode) &&
           !isCursorCommitted(output.inputTurnId ?? activeAgentInputTurnId)
@@ -8221,6 +8240,7 @@ async function processAgentConversation(
         agentKind: agent.kind,
       },
     );
+    steeringTransitions.releaseAfterRunnerExit(virtualChatJid);
     const output = runnerOutcome.output;
     if (!output) {
       // B 模式全路径携带原始 runner 输出；此分支仅类型收窄，运行时不可达。

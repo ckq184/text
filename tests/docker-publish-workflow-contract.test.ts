@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -101,6 +102,15 @@ describe('Docker image distribution contract', () => {
         /\b(?:docker\s+(?:buildx?\b|compose\s+build\b)|podman\s+build\b)/,
       );
     }
+  });
+
+  test('smoke helper is valid bash (BUG-02: stray brace left by 9eeb38b)', () => {
+    const check = spawnSync('bash', ['-n', 'scripts/smoke-agent-image.sh'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    expect(check.stderr).toBe('');
+    expect(check.status).toBe(0);
   });
 
   test('smoke helper exercises the production entrypoint and real HTTP endpoint', () => {

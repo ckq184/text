@@ -1,5 +1,17 @@
 import { create } from 'zustand';
-import { api, apiFetch, computeUploadTimeoutMs } from '../api/client';
+import { ApiError, api, apiFetch, computeUploadTimeoutMs } from '../api/client';
+
+/** A 409 names the agents still using the Skills; show them with the reason. */
+function describeDeleteAllError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  const profiles =
+    err instanceof ApiError ? err.body?.referencedByProfiles : undefined;
+  if (!Array.isArray(profiles) || profiles.length === 0) return message;
+  const names = profiles
+    .map((profile) => (profile as { name?: unknown }).name)
+    .filter((name): name is string => typeof name === 'string');
+  return names.length > 0 ? `${message}：${names.join('、')}` : message;
+}
 
 export interface Skill {
   id: string;
@@ -199,11 +211,16 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
   },
 
   deleteAllUserSkills: async () => {
-    const result = await api.delete<{ deleted: number }>(
-      '/api/skills/user-all',
-    );
-    await get().loadSkills();
-    return result.deleted;
+    try {
+      const result = await api.delete<{ deleted: number }>(
+        '/api/skills/user-all',
+      );
+      await get().loadSkills();
+      return result.deleted;
+    } catch (err) {
+      set({ error: describeDeleteAllError(err) });
+      throw err;
+    }
   },
 
   getSkillDetail: async (sourceKey: string) => {

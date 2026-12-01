@@ -2,10 +2,17 @@ import { replaceInApp, stripBasePath, withBasePath } from '../utils/url';
 
 const REQUEST_TIMEOUT_MS = 8000;
 
-export interface ApiError {
-  status: number;
-  message: string;
-  body?: Record<string, unknown>;
+/** Thrown by apiFetch; an Error so `err.message` works in every catch site. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body?: Record<string, unknown>;
+
+  constructor(status: number, message: string, body?: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    if (body !== undefined) this.body = body;
+  }
 }
 
 export async function apiFetch<T>(
@@ -37,9 +44,9 @@ export async function apiFetch<T>(
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw { status: 408, message: 'Request timeout' } as ApiError;
+      throw new ApiError(408, 'Request timeout');
     }
-    throw { status: 0, message: 'Network error' } as ApiError;
+    throw new ApiError(0, 'Network error');
   } finally {
     clearTimeout(timeout);
   }
@@ -54,11 +61,7 @@ export async function apiFetch<T>(
   }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw {
-      status: res.status,
-      message: body.error || res.statusText,
-      body,
-    } as ApiError;
+    throw new ApiError(res.status, body.error || res.statusText, body);
   }
   if (res.status === 204) return undefined as T;
   return res.json();

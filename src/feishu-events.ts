@@ -214,26 +214,41 @@ export function buildFeishuEventHandlers(
             },
           };
         }
-        const client = getClient();
-        if (!client) return;
-        // 业务错误码不抛异常（HTTP 200 + code!=0 时尤其如此），必须记录响应，
-        // 否则卡片更新失败会退化成无痕迹的静默成功。
-        const patchResp = await client.im.v1.message.patch({
-          path: { message_id: cardMessageId },
-          data: {
-            content: JSON.stringify(
-              buildFollowUpActionResultCard(result.message, result.ok),
-            ),
-          },
-        });
-        logger.info(
-          {
-            cardMessageId,
-            code: (patchResp as { code?: number } | undefined)?.code,
-            msg: (patchResp as { msg?: string } | undefined)?.msg,
-          },
-          'Feishu follow-up card patched',
+        const resultCard = buildFollowUpActionResultCard(
+          result.message,
+          result.ok,
         );
+        // BUG-07: the clicking client renders the callback response; an empty
+        // response kept its stale queued card even after a successful PATCH.
+        // Answer with the result card + toast; PATCH remains for other viewers.
+        const response = {
+          toast: { type: 'success', content: result.message },
+          card: { type: 'raw', data: resultCard },
+        };
+        const client = getClient();
+        if (!client) return response;
+        try {
+          // 业务错误码不抛异常（HTTP 200 + code!=0 时尤其如此），必须记录响应，
+          // 否则卡片更新失败会退化成无痕迹的静默成功。
+          const patchResp = await client.im.v1.message.patch({
+            path: { message_id: cardMessageId },
+            data: { content: JSON.stringify(resultCard) },
+          });
+          logger.info(
+            {
+              cardMessageId,
+              code: (patchResp as { code?: number } | undefined)?.code,
+              msg: (patchResp as { msg?: string } | undefined)?.msg,
+            },
+            'Feishu follow-up card patched',
+          );
+        } catch (err) {
+          logger.warn(
+            { err, cardMessageId },
+            'Feishu follow-up card patch failed; callback response still updates the clicker',
+          );
+        }
+        return response;
       } catch (err) {
         logger.error({ err }, 'Error handling card action trigger');
       }
