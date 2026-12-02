@@ -396,14 +396,6 @@ const INTERRUPT_BUTTON_V2 = {
 
 // ─── Streaming Mode Constants ─────────────────────────────────
 
-const ELEMENT_IDS = {
-  AUX_BEFORE: 'aux_before',
-  MAIN_CONTENT: 'main_content',
-  AUX_AFTER: 'aux_after',
-  INTERRUPT_BTN: 'interrupt_btn',
-  STATUS_NOTE: 'status_note',
-} as const;
-
 const STREAMING_CONFIG = {
   print_frequency_ms: { default: 50 },
   print_step: { default: 2 },
@@ -799,23 +791,6 @@ function pickPrimaryModel(
   return best;
 }
 
-// ─── Streaming Mode Card Builder ──────────────────────────────
-
-function buildStreamingModeCard(
-  initialText: string,
-  omitToolPanels = false,
-): object {
-  // Delegate to the shared rich skeleton: STATUS_BANNER + PROGRESS / TOOLS /
-  // THINKING collapsible_panels + MAIN_CONTENT (typewriter) + INTERRUPT button
-  // + FOOTER_NOTE. Each panel wraps a markdown element with its own element_id
-  // so the controller can patch slots independently.
-  return buildStreamingAgentCard({
-    initialText,
-    rich: true,
-    ...(omitToolPanels ? { panels: { omitToolPanels: true } } : {}),
-  });
-}
-
 // ─── Flush Controller ─────────────────────────────────────────
 
 class FlushController {
@@ -1201,7 +1176,8 @@ class StreamingModeBackend {
     this.sequence = 1;
     this.acknowledgedSequence = 1;
     collectElementContentHashes(cardJson, this.richSlotHashes);
-    this.lastMainHash = this.richSlotHashes.get(ELEMENT_IDS.MAIN_CONTENT) ?? '';
+    this.lastMainHash =
+      this.richSlotHashes.get(CARD_ELEMENT_IDS.MAIN_CONTENT) ?? '';
     logger.debug({ cardId }, 'Streaming mode card created');
     return cardId;
   }
@@ -1260,13 +1236,16 @@ class StreamingModeBackend {
       const hash = quickHash(content);
       if (hash === this.lastMainHash) return;
       const mutation = this.mutationIdentity(
-        `cardElement.content:${ELEMENT_IDS.MAIN_CONTENT}`,
+        `cardElement.content:${CARD_ELEMENT_IDS.MAIN_CONTENT}`,
         hash,
       );
 
       try {
         const response = await this.client.cardkit.v1.cardElement.content({
-          path: { card_id: this.cardId!, element_id: ELEMENT_IDS.MAIN_CONTENT },
+          path: {
+            card_id: this.cardId!,
+            element_id: CARD_ELEMENT_IDS.MAIN_CONTENT,
+          },
           data: { content, ...mutation },
         });
         assertCardKitAcknowledged(response, 'cardElement.content');
@@ -1289,13 +1268,13 @@ class StreamingModeBackend {
           // ambiguous transport timeout; the first content mutation was not
           // accepted.
           const retryMutation = this.mutationIdentity(
-            `cardElement.content:${ELEMENT_IDS.MAIN_CONTENT}:reenabled`,
+            `cardElement.content:${CARD_ELEMENT_IDS.MAIN_CONTENT}:reenabled`,
             hash,
           );
           const response = await this.client.cardkit.v1.cardElement.content({
             path: {
               card_id: this.cardId!,
-              element_id: ELEMENT_IDS.MAIN_CONTENT,
+              element_id: CARD_ELEMENT_IDS.MAIN_CONTENT,
             },
             data: { content, ...retryMutation },
           });
@@ -1306,33 +1285,6 @@ class StreamingModeBackend {
           throw err;
         }
       }
-    });
-  }
-
-  /**
-   * Patch a single markdown element's text content (cardElement.content()).
-   * Works for any markdown element in the card tree, including ones nested
-   * inside collapsible_panel.
-   */
-  async updateMarkdownContent(
-    elementId: string,
-    content: string,
-  ): Promise<void> {
-    if (!this.cardId) return;
-    return this.enqueue(async () => {
-      const hash = quickHash(content);
-      if (this.richSlotHashes.get(elementId) === hash) return;
-      const mutation = this.mutationIdentity(
-        `cardElement.content:${elementId}`,
-        hash,
-      );
-      const response = await this.client.cardkit.v1.cardElement.content({
-        path: { card_id: this.cardId!, element_id: elementId },
-        data: { content, ...mutation },
-      });
-      assertCardKitAcknowledged(response, 'cardElement.content');
-      this.acknowledgedSequence = mutation.sequence;
-      this.richSlotHashes.set(elementId, hash);
     });
   }
 
@@ -2442,7 +2394,10 @@ export class StreamingCardController {
     // ── Level 0: Try streaming mode (cardElement.content typewriter) ──
     try {
       const backend = new StreamingModeBackend(this.client);
-      const cardJson = buildStreamingModeCard(initialText, this.isGroupSlim);
+      const cardJson = buildStreamingAgentCard({
+        initialText,
+        ...(this.isGroupSlim ? { panels: { omitToolPanels: true } } : {}),
+      });
       await backend.createCard(cardJson);
       const messageId = await backend.sendCard(
         this.chatId,
