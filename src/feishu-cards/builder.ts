@@ -12,7 +12,8 @@
  *   buildStreamingAgentCard(opts)
  *       Initial streaming skeleton. Exposes the rich STATUS_BANNER + runtime
  *       panels + MAIN_CONTENT element_ids that feishu-streaming-card.ts
- *       patches via cardElement.content().
+ *       patches: MAIN_CONTENT via cardElement.content(), auxiliary slots via
+ *       card.batchUpdate().
  */
 
 import { optimizeMarkdownStyle } from '../feishu-markdown-style.js';
