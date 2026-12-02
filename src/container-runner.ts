@@ -12,12 +12,20 @@ import {
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { promisify } from 'util';
 import { randomUUID } from 'node:crypto';
 
-import { CONTAINER_IMAGE, DATA_DIR, GROUPS_DIR, TIMEZONE } from './config.js';
+import {
+  CONTAINER_IMAGE,
+  DATA_DIR,
+  GROUPS_DIR,
+  TIMEZONE,
+  isDockerAvailable,
+} from './config.js';
 import {
   buildContainerExitError,
   summarizeStderr,
+  warnIfContainerImageMissing,
 } from './container-image-failure.js';
 import {
   getServerBootId,
@@ -65,6 +73,7 @@ import {
   getActiveAccount,
   getAgentProfile,
   getSessionProviderId,
+  hasContainerModeGroups,
   setSessionProviderId,
 } from './db.js';
 import { isApiError } from './agent-output-parser.js';
@@ -117,6 +126,8 @@ import {
   resolveAgentSdkEffort,
   type SdkAgentEffort,
 } from './agent-effort.js';
+
+const execFileAsync = promisify(execFile);
 
 /**
  * 宿主机的 ~/.claude.json 路径。
@@ -2807,4 +2818,95 @@ export async function runAgentWithModelFallback(
       error: 'No provider attempt was executed',
     }
   );
+}
+
+export async function ensureDockerRunning(): Promise<void> {
+  // Skip all Docker checks when no groups use container mode
+  if (!hasContainerModeGroups()) {
+    logger.info('All groups use host execution mode, skipping Docker checks');
+    return;
+  }
+
+  if (!(await isDockerAvailable())) {
+    logger.warn(
+      'Docker is not available — container-mode workspaces will fail at message time. ' +
+        'Start Docker if you need container execution (macOS: Docker Desktop, Linux: sudo systemctl start docker).',
+    );
+    return;
+  }
+  logger.debug('Docker daemon is running');
+
+  // ISSUE-20 启动期预检：镜像缺失只告警，不阻塞启动、不自动拉取。
+  // 不 await：查询异常已在函数内吞掉并视为缺失，不会产生未处理的 rejection。
+  void warnIfContainerImageMissing({
+    image: CONTAINER_IMAGE,
+    getImageId: async () => {
+      const { stdout } = await execFileAsync(
+        'docker',
+        ['images', CONTAINER_IMAGE, '--format', '{{.ID}}'],
+        { timeout: 10000 },
+      );
+      return String(stdout).trim() || null;
+    },
+    warn: (obj, msg) => logger.warn(obj, msg),
+  });
+
+  // Kill orphaned host agent-runner processes from previous runs
+  try {
+    const { stdout: psOut } = await execFileAsync(
+      'pgrep',
+      ['-f', 'node.*container/agent-runner/dist/pi-index\\.js'],
+      { timeout: 5000 },
+    );
+    const pids = (typeof psOut === 'string' ? psOut : String(psOut))
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map(Number)
+      .filter((pid) => pid !== process.pid && !isNaN(pid));
+    for (const pid of pids) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        /* already dead */
+      }
+    }
+    if (pids.length > 0) {
+      logger.info(
+        { count: pids.length, pids },
+        'Killed orphaned host agent-runner processes',
+      );
+    }
+  } catch (err: any) {
+    // pgrep exits 1 when no matches — that's fine
+    if (err?.code !== 1) {
+      logger.warn({ err }, 'Failed to clean up orphaned host processes');
+    }
+  }
+
+  // Kill and clean up orphaned ckqclaw containers from previous runs
+  try {
+    const { stdout } = await execFileAsync(
+      'docker',
+      ['ps', '--filter', 'name=ckqclaw-', '--format', '{{.Names}}'],
+      { timeout: 10000 },
+    );
+    const output = typeof stdout === 'string' ? stdout : String(stdout);
+    const orphans = output.trim().split('\n').filter(Boolean);
+    for (const name of orphans) {
+      try {
+        await execFileAsync('docker', ['stop', name], { timeout: 10000 });
+      } catch {
+        /* already stopped */
+      }
+    }
+    if (orphans.length > 0) {
+      logger.info(
+        { count: orphans.length, names: orphans },
+        'Stopped orphaned containers',
+      );
+    }
+  } catch (err) {
+    logger.warn({ err }, 'Failed to clean up orphaned containers');
+  }
 }

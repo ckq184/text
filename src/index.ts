@@ -40,7 +40,6 @@ import {
   CONVERSATION_AGENT_ARCHIVE_DAYS,
   POLL_INTERVAL,
   TIMEZONE,
-  isDockerAvailable,
 } from './config.js';
 import { detectImageMimeType } from './image-detector.js';
 import { interruptibleSleep } from './message-notifier.js';
@@ -80,6 +79,7 @@ import {
   AvailableGroup,
   ContainerInput,
   ContainerOutput,
+  ensureDockerRunning,
   runContainerAgent,
   runHostAgent,
   runAgentWithModelFallback,
@@ -87,6 +87,8 @@ import {
   writeGroupsSnapshot,
   writeTasksSnapshot,
 } from './container-runner.js';
+import { runTerminalWarmup } from './terminal-manager.js';
+import { extractLocalImImagePaths } from './im-downloader.js';
 import { resolveRunnerLivenessTimeouts } from './runner-liveness.js';
 import {
   decideStuckRunnerRecovery,
@@ -102,7 +104,6 @@ import {
 import {
   CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX,
   CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
-  warnIfContainerImageMissing,
 } from './container-image-failure.js';
 import {
   closeDatabase,
@@ -114,7 +115,6 @@ import {
   getAllChatJids,
   getAllRegisteredGroups,
   getAllSessions,
-  hasContainerModeGroups,
   getAllTasks,
   getJidsByFolder,
   getLastGroupSync,
@@ -1220,16 +1220,6 @@ setImCallbacksHost({
   unbindImGroup,
 });
 
-const RELATIVE_IMAGE_EXTENSIONS = new Set([
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.webp',
-  '.bmp',
-  '.svg',
-]);
-
 /**
  * Resolve the IM JID that send_image / send_file / other media MCP tools
  * should target. Three cases:
@@ -1650,69 +1640,6 @@ function extractFeishuCardText(text: string): string | null {
 }
 
 /** Send a message to an IM channel with automatic fail-count tracking and auto-unbind. */
-function extractLocalImImagePaths(
-  text: string,
-  groupFolder?: string,
-): string[] {
-  if (!groupFolder || !text) return [];
-
-  const workspaceRoot = path.resolve(GROUPS_DIR, groupFolder);
-  const seen = new Set<string>();
-  const imagePaths: string[] = [];
-  const candidates: string[] = [];
-  const markdownImageRe = /!\[[^\]]*]\(([^)]+)\)/g;
-  const taggedImageRe = /\[图片:\s*([^\]\n]+)\]/g;
-
-  const pushCandidate = (raw: string): void => {
-    const trimmed = raw.trim().replace(/^<|>$/g, '');
-    const pathToken = trimmed
-      .split(/\s+/)[0]
-      ?.trim()
-      .replace(/^['"]|['"]$/g, '');
-    if (
-      !pathToken ||
-      pathToken.startsWith('/') ||
-      pathToken.startsWith('data:') ||
-      /^[a-z]+:\/\//i.test(pathToken)
-    ) {
-      return;
-    }
-    candidates.push(pathToken);
-  };
-
-  for (const match of text.matchAll(markdownImageRe)) {
-    pushCandidate(match[1] || '');
-  }
-  for (const match of text.matchAll(taggedImageRe)) {
-    pushCandidate(match[1] || '');
-  }
-
-  for (const candidate of candidates) {
-    const resolved = path.resolve(workspaceRoot, candidate);
-    const ext = path.extname(resolved).toLowerCase();
-    if (!RELATIVE_IMAGE_EXTENSIONS.has(ext)) continue;
-    if (
-      resolved !== workspaceRoot &&
-      !resolved.startsWith(workspaceRoot + path.sep)
-    )
-      continue;
-    // Symlink-escape protection: reject paths whose realpath leaves the
-    // workspace (a symlink with an in-workspace lexical path could otherwise
-    // exfiltrate arbitrary host/other-user files via IM).
-    if (!isRealpathInside(resolved, workspaceRoot)) continue;
-    if (seen.has(resolved)) continue;
-    try {
-      if (!fs.statSync(resolved).isFile()) continue;
-      seen.add(resolved);
-      imagePaths.push(resolved);
-    } catch {
-      continue;
-    }
-  }
-
-  return imagePaths;
-}
-
 /**
  * Statuses that may still emit user-visible output.
  *
@@ -5617,90 +5544,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   return false;
 }
 
-async function runTerminalWarmup(chatJid: string): Promise<void> {
-  const group = getRegisteredGroups()[chatJid];
-  if (!group) return;
-  if ((group.executionMode || 'container') === 'host') return;
-
-  logger.info({ chatJid, group: group.name }, 'Starting terminal warmup run');
-
-  const warmupReadyToken = '<terminal_ready>';
-  const warmupPrompt = [
-    '这是系统触发的终端预热请求。',
-    `请只回复 ${warmupReadyToken}，不要回复其它内容，也不要调用工具。`,
-  ].join(' ');
-
-  let bootstrapCompleted = false;
-  let idleTimer: ReturnType<typeof setTimeout> | null = null;
-  const warmupIdleCloseMs = resolveRunnerLivenessTimeouts({
-    executionTimeoutMs:
-      group.containerConfig?.timeout ?? getSystemSettings().containerTimeout,
-    idleTimeoutMs: getSystemSettings().idleTimeout,
-  }).idleCloseMs;
-  const resetIdleTimer = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => {
-      logger.debug(
-        { chatJid, group: group.name },
-        'Terminal warmup idle timeout, closing stdin',
-      );
-      queue.closeStdin(chatJid);
-    }, warmupIdleCloseMs);
-  };
-
-  try {
-    const output = await runAgent(
-      group,
-      warmupPrompt,
-      chatJid,
-      undefined,
-      async (result) => {
-        if (result.status === 'stream' && result.streamEvent) {
-          broadcastStreamEvent(chatJid, result.streamEvent);
-          return;
-        }
-
-        if (result.status === 'error') return;
-
-        // During warmup query, NEVER emit assistant text to chat.
-        // Only mark bootstrap complete after the session update marker.
-        if (result.result === null) {
-          if (!bootstrapCompleted) {
-            bootstrapCompleted = true;
-            resetIdleTimer();
-          }
-          return;
-        }
-
-        if (!bootstrapCompleted) return;
-
-        const raw =
-          typeof result.result === 'string'
-            ? result.result
-            : JSON.stringify(result.result);
-        const text = stripAgentInternalTags(raw);
-        if (!text || text === warmupReadyToken) return;
-        await sendMessage(chatJid, text);
-        resetIdleTimer();
-      },
-    );
-
-    if (output.status === 'error') {
-      logger.warn(
-        { chatJid, group: group.name, error: output.error },
-        'Terminal warmup run ended with error',
-      );
-    } else {
-      logger.info(
-        { chatJid, group: group.name },
-        'Terminal warmup run completed',
-      );
-    }
-  } finally {
-    if (idleTimer) clearTimeout(idleTimer);
-  }
-}
-
 function ensureTerminalContainerStarted(chatJid: string): boolean {
   const group = getRegisteredGroups()[chatJid];
   if (!group) return false;
@@ -5715,7 +5558,12 @@ function ensureTerminalContainerStarted(chatJid: string): boolean {
   const taskId = `terminal-warmup:${chatJid}`;
   queue.enqueueTask(chatJid, taskId, async () => {
     try {
-      await runTerminalWarmup(chatJid);
+      await runTerminalWarmup(chatJid, {
+        queue,
+        runAgent,
+        sendMessage,
+        broadcastStreamEvent,
+      });
     } finally {
       terminalWarmupInFlight.delete(chatJid);
     }
@@ -9195,97 +9043,6 @@ function recoverStartupTypedIpcDeliveries(): void {
       { deliveryCount: receipts.length, chatJids: [...chatJids] },
       'Startup removed typed IPC deliveries and rewound them for DB replay',
     );
-  }
-}
-
-async function ensureDockerRunning(): Promise<void> {
-  // Skip all Docker checks when no groups use container mode
-  if (!hasContainerModeGroups()) {
-    logger.info('All groups use host execution mode, skipping Docker checks');
-    return;
-  }
-
-  if (!(await isDockerAvailable())) {
-    logger.warn(
-      'Docker is not available — container-mode workspaces will fail at message time. ' +
-        'Start Docker if you need container execution (macOS: Docker Desktop, Linux: sudo systemctl start docker).',
-    );
-    return;
-  }
-  logger.debug('Docker daemon is running');
-
-  // ISSUE-20 启动期预检：镜像缺失只告警，不阻塞启动、不自动拉取。
-  // 不 await：查询异常已在函数内吞掉并视为缺失，不会产生未处理的 rejection。
-  void warnIfContainerImageMissing({
-    image: CONTAINER_IMAGE,
-    getImageId: async () => {
-      const { stdout } = await execFileAsync(
-        'docker',
-        ['images', CONTAINER_IMAGE, '--format', '{{.ID}}'],
-        { timeout: 10000 },
-      );
-      return String(stdout).trim() || null;
-    },
-    warn: (obj, msg) => logger.warn(obj, msg),
-  });
-
-  // Kill orphaned host agent-runner processes from previous runs
-  try {
-    const { stdout: psOut } = await execFileAsync(
-      'pgrep',
-      ['-f', 'node.*container/agent-runner/dist/pi-index\\.js'],
-      { timeout: 5000 },
-    );
-    const pids = (typeof psOut === 'string' ? psOut : String(psOut))
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map(Number)
-      .filter((pid) => pid !== process.pid && !isNaN(pid));
-    for (const pid of pids) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        /* already dead */
-      }
-    }
-    if (pids.length > 0) {
-      logger.info(
-        { count: pids.length, pids },
-        'Killed orphaned host agent-runner processes',
-      );
-    }
-  } catch (err: any) {
-    // pgrep exits 1 when no matches — that's fine
-    if (err?.code !== 1) {
-      logger.warn({ err }, 'Failed to clean up orphaned host processes');
-    }
-  }
-
-  // Kill and clean up orphaned ckqclaw containers from previous runs
-  try {
-    const { stdout } = await execFileAsync(
-      'docker',
-      ['ps', '--filter', 'name=ckqclaw-', '--format', '{{.Names}}'],
-      { timeout: 10000 },
-    );
-    const output = typeof stdout === 'string' ? stdout : String(stdout);
-    const orphans = output.trim().split('\n').filter(Boolean);
-    for (const name of orphans) {
-      try {
-        await execFileAsync('docker', ['stop', name], { timeout: 10000 });
-      } catch {
-        /* already stopped */
-      }
-    }
-    if (orphans.length > 0) {
-      logger.info(
-        { count: orphans.length, names: orphans },
-        'Stopped orphaned containers',
-      );
-    }
-  } catch (err) {
-    logger.warn({ err }, 'Failed to clean up orphaned containers');
   }
 }
 
