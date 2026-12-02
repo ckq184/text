@@ -3,7 +3,7 @@
 > 来源：用户任务书（2026-12-02），依据只读审计报告（基线 `1c07bf7`）。
 > 基线 / 回滚点：`1c07bf797e848fc5775cf16d8ea0cf1e84e43d6d`（main tip，开工前 HEAD）。
 > 分支 / 工作树：`claude/slim-01-cleanup` / `.claude/worktrees/slim-01`。
-> 版本：v1.1（2026-12-02，审查后订正：isResume 三处调用点、§6 执行状态、文件数口径、follow-up 测试补强）。
+> 版本：v1.2（2026-12-02，审查结论落档；§2.7 流程文档口径、§4 增加审查记录）。
 > 基线门禁：`make install` 成功；`npm run verify` 6/6 全绿（403 测试文件，3342 通过 / 23 跳过，41.5s）。
 > 任务书估计的 385 文件 / 3215 通过已漂移，以本工作树实测为准。
 
@@ -23,7 +23,7 @@
 4. 每完成一组运行 `make typecheck` 通过；整批结束 `npm run verify` 6/6、`node scripts/check-scope.mjs` 零范围外。
 5. 不新增依赖、不关类型检查、不跳测试、不屏蔽 lint、不用 `--no-verify`；不改测试断言来让测试变绿。
 6. 一次提交，格式：`refactor: slim-batch1 - 删除只测导出、死回调链与未用变量`。
-7. 预计 diff 30 个代码/测试文件以内、1000 行以内（plan 与 `.gatescope.json` 元数据不计）；实际 29 个代码/测试文件 + 2 个元数据 = 31 个路径，449 行。超出即停下重新分包。
+7. 预计 diff 30 个代码/测试文件以内、1000 行以内（plan、`.gatescope.json`、审查记录等流程文档不计）；实际 29 个代码/测试文件 + 3 个流程文档 = 32 个路径，449 行。超出即停下重新分包。
 
 ## 3. 非目标（明确不做）
 
@@ -41,7 +41,7 @@
 
 ## 4. 改动范围
 
-`.gatescope.json`、本文件，以及：
+`.gatescope.json`、本文件、`docs/审查记录.md`（审查结论落档），以及：
 
 - A：`src/channel-address.ts`、`src/reply-delivery.ts`、`src/ckqclaw-bootstrap.ts`、`src/config.ts`、`web/src/types.ts`
 - B：`src/im-channel.ts`、`src/im-manager.ts`、`src/im-callbacks/native-context.ts`、`src/im-callbacks/channel-accounts.ts`、`src/qq.ts`

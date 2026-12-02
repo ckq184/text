@@ -4,6 +4,7 @@
   "allow": [
     ".gatescope.json",
     "docs/SLIM-01-plan.md",
+    "docs/审查记录.md",
     "src/im-channel.ts",
     "src/im-manager.ts",
     "src/im-callbacks/**",
