@@ -1,8 +1,8 @@
 /**
- * THESIS-32 / SLIM-06a：db.ts 任务域拆分契约。
+ * THESIS-32 / SLIM-06a / SLIM-06b：db.ts 任务域拆分契约。
  *
  * 锁定五件事：
- * 1. 47 个任务函数由 src/db/tasks.ts 定义，4 个通知函数与 5 个通知载荷类型
+ * 1. 43 个任务函数由 src/db/tasks.ts 定义，8 个通知函数与 5 个通知载荷类型
  *    由 src/db/task-notifications.ts 定义，src/db.ts 不再定义；
  * 2. src/db.ts 分别经 './db/tasks.js' / './db/task-notifications.js' 再导出；
  * 3. 再导出恒等：db[name] 与归属模块同名值恒等；类型在运行时被擦除，
@@ -56,10 +56,6 @@ const REMAINING_TASK_FUNCTIONS = [
   'storeScheduledGroupWorkspaceResultAndFinalize',
   'cancelTaskRun',
   'cancelDeliveredGroupTaskRunWithWorkspaceIntent',
-  'claimNextTaskRunNotification',
-  'finalizeExpiredTaskRunNotificationAttempts',
-  'renewTaskRunNotificationLease',
-  'completeTaskRunNotificationAttempt',
   'getNextTaskRunWakeAt',
   'getNextScheduledTaskWakeAt',
   'logTaskRun',
@@ -70,12 +66,16 @@ const REMAINING_TASK_FUNCTIONS = [
   'getTaskRunLogs',
 ] as const;
 
-/** 已搬入 src/db/task-notifications.ts 的 4 个通知函数。 */
+/** 已搬入 src/db/task-notifications.ts 的 8 个通知函数。 */
 const NOTIFICATION_FUNCTIONS = [
   'recordTaskRunNotificationReceipt',
   'recordGroupWorkspaceProjectionFailureAndFinalize',
   'replaceTaskRunNotificationReceipt',
   'finalizeTaskRunNotificationIfPending',
+  'claimNextTaskRunNotification',
+  'finalizeExpiredTaskRunNotificationAttempts',
+  'renewTaskRunNotificationLease',
+  'completeTaskRunNotificationAttempt',
 ] as const;
 
 /** 已搬入 src/db/task-notifications.ts 的 5 个通知载荷类型。 */
@@ -111,11 +111,11 @@ function namesInExportBlock(
 }
 
 describe('THESIS-32 db 任务域拆分', () => {
-  test('任务函数按模块归属：47 个在 tasks.ts，4 个在 task-notifications.ts', () => {
+  test('任务函数按模块归属：43 个在 tasks.ts，8 个在 task-notifications.ts', () => {
     const tasks = read('src/db/tasks.ts');
     const notifications = read('src/db/task-notifications.ts');
-    expect(REMAINING_TASK_FUNCTIONS).toHaveLength(47);
-    expect(NOTIFICATION_FUNCTIONS).toHaveLength(4);
+    expect(REMAINING_TASK_FUNCTIONS).toHaveLength(43);
+    expect(NOTIFICATION_FUNCTIONS).toHaveLength(8);
     expect(
       REMAINING_TASK_FUNCTIONS.length + NOTIFICATION_FUNCTIONS.length,
     ).toBe(51);

@@ -479,10 +479,6 @@ export {
   storeScheduledGroupWorkspaceResultAndFinalize,
   cancelTaskRun,
   cancelDeliveredGroupTaskRunWithWorkspaceIntent,
-  claimNextTaskRunNotification,
-  finalizeExpiredTaskRunNotificationAttempts,
-  renewTaskRunNotificationLease,
-  completeTaskRunNotificationAttempt,
   getNextTaskRunWakeAt,
   getNextScheduledTaskWakeAt,
   logTaskRun,
@@ -498,6 +494,10 @@ export {
   recordGroupWorkspaceProjectionFailureAndFinalize,
   replaceTaskRunNotificationReceipt,
   finalizeTaskRunNotificationIfPending,
+  claimNextTaskRunNotification,
+  finalizeExpiredTaskRunNotificationAttempts,
+  renewTaskRunNotificationLease,
+  completeTaskRunNotificationAttempt,
 } from './db/task-notifications.js';
 
 export type {
