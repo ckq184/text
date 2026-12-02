@@ -8,7 +8,7 @@
  */
 import crypto from 'crypto';
 
-import Database from '../sqlite-compat.js';
+import Database from 'better-sqlite3';
 import {
   ClaimedTaskRun,
   MessageFinalizationReason,
