@@ -4,8 +4,8 @@
 > `sqlite-compat` 自该 commit 未被 SLIM-01/02 改动，已用符号名复核，行号未漂移）。
 > 基线 / 回滚点：`f519ace3bd35c6398ca8b3a8256bcaa1c7f3bdf7`（main tip，开工前 HEAD）。
 > 分支 / 工作树：`claude/slim-03-db-cleanup` / `.claude/worktrees/slim-03`。
-> 版本：v1.1（2026-12-02，A 项类型对齐扩围：经用户批准新增 3 个 store 文件的
-> 仅类型改动）。
+> 版本：v1.2（2026-12-02，审查订正：列数 20、§6.3 覆盖描述按实际收窄；
+> C 原子性测试缺口记录为 Major）。
 > 基线门禁：`make install` 成功；`npm run verify` 6/6 全绿（32.8s；403 文件 /
 > 3,331 通过 / 23 跳过）。
 
@@ -16,7 +16,7 @@
 
 - A：删除永远不走的 Bun 兼容层 `src/sqlite-compat.ts`，5 处改为直接导入
   `better-sqlite3`。
-- B：`src/db/web-accessors.ts` 中重复 6 次的 19 列 SELECT 清单抽为模块级常量。
+- B：`src/db/web-accessors.ts` 中重复 6 次的 20 列 SELECT 清单抽为模块级常量。
 - C：`deleteMessagesForChatJid` 委托 `deleteChatHistory`，保留两个导出名与签名，
   消除两条 DELETE 无事务的崩溃窗口。
 
@@ -43,7 +43,7 @@
 2. B：`src/db/web-accessors.ts` 新增一个模块级 `MESSAGE_COLUMNS` 常量，6 处
    SELECT 列清单（`getMessagesPage` 两个分支、`getMessagesAfter`、
    `getMessagesPageMulti` 两个分支、`getMessagesAfterMulti`）改为
-   `${MESSAGE_COLUMNS}` 插值。19 列的顺序、别名与 6 处 token 集合逐字不变；
+   `${MESSAGE_COLUMNS}` 插值。20 列的顺序、别名与 6 处 token 集合逐字不变；
    查询条件、LIMIT、排序、`normalizeMessageRow` 一律不动。
 3. C：`deleteMessagesForChatJid` 改为 `deleteChatHistory(chatJid)` 委托，两个
    导出名与签名保留；调用方（`src/task-scheduler.ts:422`、`src/ipc/watcher.ts:694`、
@@ -105,9 +105,9 @@
 CLAUDE.md §10 明文只用 Node/npm，该分支不可达。5 处用途均为构造函数类型 /
 `new Database(path)`；`@types/better-sqlite3` 已随项目安装。
 
-### B. 19 列清单
+### B. 20 列清单
 
-脚本比对 6 处匹配段，空白归一后 `unique normalized: 1`（19 列顺序完全一致）：
+脚本比对 6 处匹配段，空白归一后 `unique normalized: 1`（20 列顺序完全一致）：
 
 ```
 id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me,
@@ -152,11 +152,14 @@ A → B → C。A 后 `make typecheck` + 定向迁移测试；B、C 后按下述
 ### 6.3 C 的定向测试
 
 - `tests/thesis-33-db-split-rest.test.ts`（导出清单 + 模块边界）
-- `tests/channel-account-pairing.test.ts`（直接调 `deleteChatHistory`）
-- 调用方行为：`tests/task-scheduler-contract.test.ts`（断言完成后
-  `getMessagesPage(virtualChatJid)` 为空、chat 记录删除）、
-  `tests/routes-agents-acl.test.ts`（DELETE 会话/agent 路由）、
-  `tests/isolated-task-ipc.test.ts`（隔离任务完成清理）。
+- `tests/channel-account-pairing.test.ts`（直接调 `deleteChatHistory` 成功路径）
+- `tests/task-scheduler-contract.test.ts`（任务完成后
+  `getMessagesPage(virtualChatJid)` 为空、chat 记录删除；C 成功路径的间接运行时覆盖）
+- `tests/routes-agents-acl.test.ts`（仅覆盖绑定阻断 409，不覆盖成功删除路径）
+- `tests/isolated-task-ipc.test.ts`（仅覆盖 IPC 目录清理，不断言 DB 删除）
+- 覆盖缺口（审查 Major）：C 的事务原子性无直接回归测试；后续应在真实 DB
+  测试中用 `BEFORE DELETE ON chats` 的 `RAISE(ABORT)` 触发器断言回滚，或至少
+  锁定 `deleteMessagesForChatJid` 与 `deleteChatHistory` 的委托关系。
 
 ### 6.4 整批门禁
 
