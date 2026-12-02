@@ -100,7 +100,7 @@ Origin 校验独立于 HTTP CORS：同源放行；存在 Origin 但不在白名�
 
 #### 1.5.5 CKQClaw Owner Profile
 
-Owner Profile 的 HTTP 路由已删除，不再提供 HTTP 入口。运行时侧仍只接受 Home Workspace，且目标必须绑定内置默认 CKQClaw；Runtime 侧按 host-issued turn ID 精确匹配当前或已接纳的 queued batch，set/clear/skip 必须匹配当前 active batch；自定义 AgentProfile、Scheduled、Task/Spawn 与 SDK Sub-Agent 上下文拒绝投影和修改。
+Owner Profile 的 HTTP 路由已删除，不再提供 HTTP 入口。Runtime 侧仍只接受 Home Workspace 且需绑定内置默认 CKQClaw，并按 host-issued turn ID 精确匹配当前或已接纳的 queued batch，set/clear/skip 必须匹配当前 active batch；自定义 AgentProfile、Scheduled、Task/Spawn 与 SDK Sub-Agent 上下文拒绝投影和修改。
 
 #### 1.5.6 定时任务与 MCP 的可达性
 

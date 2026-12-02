@@ -199,7 +199,7 @@ Session 或 Memory，也不会绑定/复制 Home Workspace。用户必须在创�
 摘要，包含运行时会话与渠道挂载计数。
 
 CKQClaw Owner Profile 不再提供 HTTP 路由，仅由 Home Workspace 的
-`miniclaw_owner_profile` 运行时工具管理。称呼底层复用保留的 Workspace Memory
+`ckqclaw_owner_profile` 运行时工具管理。称呼底层复用保留的 Workspace Memory
 项 `ckqclaw.owner.preferred_address`；该保留项不能通过通用 Memory API 创建、
 更新或忘记，也不会出现在通用读取、搜索、versions 或 Runtime snapshot 中。
 
