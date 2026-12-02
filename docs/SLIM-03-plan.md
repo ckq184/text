@@ -4,8 +4,7 @@
 > `sqlite-compat` 自该 commit 未被 SLIM-01/02 改动，已用符号名复核，行号未漂移）。
 > 基线 / 回滚点：`f519ace3bd35c6398ca8b3a8256bcaa1c7f3bdf7`（main tip，开工前 HEAD）。
 > 分支 / 工作树：`claude/slim-03-db-cleanup` / `.claude/worktrees/slim-03`。
-> 版本：v1.2（2026-12-02，审查订正：列数 20、§6.3 覆盖描述按实际收窄；
-> C 原子性测试缺口记录为 Major）。
+> 版本：v1.3（2026-12-02，审查 Major 修复：经用户批准新增 C 原子性回归测试）。
 > 基线门禁：`make install` 成功；`npm run verify` 6/6 全绿（32.8s；403 文件 /
 > 3,331 通过 / 23 跳过）。
 
@@ -49,6 +48,10 @@
    导出名与签名保留；调用方（`src/task-scheduler.ts:422`、`src/ipc/watcher.ts:694`、
    `src/routes/agents.ts:463`）不改。`tests/thesis-33-db-split-rest.test.ts` 的
    导出清单断言原样通过。
+   3a. （v1.3，审查 Major 修复，用户已批准）`tests/channel-account-pairing.test.ts`
+   新增真实 DB 回归测试：在 `BEFORE DELETE ON chats` 的 `RAISE(ABORT)` 触发器下
+   调用 `deleteMessagesForChatJid`，断言抛出且 messages/chats 均保留；若实现退回
+   两条无事务 DELETE，该断言失败。
 4. B 完成后定向跑引用这些查询的测试（见 §6.2）；C 完成后定向跑
    `tests/thesis-33-db-split-rest.test.ts`、`tests/channel-account-pairing.test.ts`
    及调用方相关测试（见 §6.3）。
@@ -88,6 +91,7 @@
 - `src/channel-reliability-store.ts`（v1.1 扩围：仅类型对齐）
 - `src/owner-profile-store.ts`（v1.1 扩围：仅类型对齐）
 - `tests/schema-v46-migration.test.ts`
+- `tests/channel-account-pairing.test.ts`（v1.3 扩围：仅新增 C 原子性回归测试）
 
 ## 5. 现状核对（开工前 grep / 阅读）
 
@@ -157,9 +161,9 @@ A → B → C。A 后 `make typecheck` + 定向迁移测试；B、C 后按下述
   `getMessagesPage(virtualChatJid)` 为空、chat 记录删除；C 成功路径的间接运行时覆盖）
 - `tests/routes-agents-acl.test.ts`（仅覆盖绑定阻断 409，不覆盖成功删除路径）
 - `tests/isolated-task-ipc.test.ts`（仅覆盖 IPC 目录清理，不断言 DB 删除）
-- 覆盖缺口（审查 Major）：C 的事务原子性无直接回归测试；后续应在真实 DB
-  测试中用 `BEFORE DELETE ON chats` 的 `RAISE(ABORT)` 触发器断言回滚，或至少
-  锁定 `deleteMessagesForChatJid` 与 `deleteChatHistory` 的委托关系。
+- `tests/channel-account-pairing.test.ts`（v1.3 新增）真实 DB 回归测试：触发器
+  `RAISE(ABORT)` 下断言 `deleteMessagesForChatJid` 抛出且 messages/chats 均保留；
+  实现退回两条无事务 DELETE 时该断言失败，锁住 C 的原子性。
 
 ### 6.4 整批门禁
 

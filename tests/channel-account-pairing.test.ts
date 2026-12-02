@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import Database from 'better-sqlite3';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'channel-pairing-'));
 
@@ -166,6 +167,42 @@ describe('account-scoped channel pairing', () => {
     );
     expect(db.getRegisteredGroup(firstJid)).toBeUndefined();
     expect(db.getRegisteredGroup(secondJid)).toBeDefined();
+  });
+
+  test('deleteMessagesForChatJid rolls back messages when the chats delete aborts', () => {
+    const jid = 'web:atomicity-regression';
+    db.ensureChatExists(jid);
+    db.storeMessageDirect(
+      'atomicity-message-1',
+      jid,
+      'tester',
+      'Tester',
+      'rollback probe',
+      new Date().toISOString(),
+      false,
+    );
+
+    const raw = new Database(path.join(tmp, 'db', 'messages.db'));
+    try {
+      raw.exec(`
+        CREATE TRIGGER abort_chat_delete
+        BEFORE DELETE ON chats
+        WHEN OLD.jid = '${jid}'
+        BEGIN
+          SELECT RAISE(ABORT, 'chat delete blocked');
+        END;
+      `);
+
+      expect(() => db.deleteMessagesForChatJid(jid)).toThrow(
+        /chat delete blocked/,
+      );
+      expect(db.getMessagesPage(jid)).toHaveLength(1);
+      expect(db.getAllChats().some((chat) => chat.jid === jid)).toBe(true);
+    } finally {
+      raw.exec('DROP TRIGGER IF EXISTS abort_chat_delete');
+      raw.close();
+      db.deleteMessagesForChatJid(jid);
+    }
   });
 
   test('paired-chat removal delegates cache and database cleanup to the lifecycle service', () => {
