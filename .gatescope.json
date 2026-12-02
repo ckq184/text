@@ -1,21 +1,13 @@
 {
-  "task": "SLIM-05 删除 10 条仓内无调用方 HTTP 路由（审计 #2）",
-  "base": "4fdb9406b7069765e5cdeb01e81bc30f6b276164",
+  "task": "SLIM-06a 拆出任务通知模块（审计 #8 第一批）",
+  "base": "7f0cb0c23573b5e45431a00a70b489ce3830927f",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-05-plan.md",
+    "docs/SLIM-06a-plan.md",
     "docs/审查记录.md",
-    "docs/API.md",
-    "docs/ACL-MATRIX.md",
-    "docs/workspace-memory-v2.md",
-    "src/routes/config.ts",
-    "src/routes/workspaces.ts",
-    "src/runtime-config.ts",
-    "src/schemas.ts",
-    "tests/routes-workspaces.test.ts",
-    "tests/routes-ckqclaw-owner-profile.test.ts",
-    "tests/routes-provider-runtime-apply.test.ts",
-    "tests/routes-workspace-interaction-mode.test.ts",
-    "tests/api-route-caller-contract.test.ts"
+    "src/db/task-notifications.ts",
+    "src/db/tasks.ts",
+    "src/db.ts",
+    "tests/thesis-32-db-split-tasks.test.ts"
   ]
 }
