@@ -274,9 +274,10 @@ describe('API route ↔ caller bidirectional contract (ISSUE-13 §B.3)', () => {
     expect(routeScan.unmappedFiles).toEqual([]);
     expect(routeScan.multiInstanceFiles).toEqual([]);
     // THESIS-10 下线注册、注册策略与 /api/admin 共 16 条路由，THESIS-24/25
-    // 再下线 Bug 报告 3 条与档案生成/润色 2 条；结构锚点随实际基线 159 下调，
-    // 仍保留宽松下界，防止扫描器整体失效时静默通过。
-    expect(routes.length).toBeGreaterThan(150);
+    // 再下线 Bug 报告 3 条与档案生成/润色 2 条，SLIM-05 再下线 10 条无调用方
+    // 路由；结构锚点随实际基线 146 下调，仍保留宽松下界，防止扫描器整体失效
+    // 时静默通过。
+    expect(routes.length).toBeGreaterThan(140);
     expect(callers.length).toBeGreaterThan(120);
     expect(routes.some((r) => r.path === '/api/messages')).toBe(true);
     expect(callers.some((c) => c.path === '/api/messages')).toBe(true);

@@ -1,17 +1,21 @@
 {
-  "task": "SLIM-04 QQ/微信入站平行段收敛（审计 #6）",
-  "base": "4b68e77837359416c0278b1698bd319ef4740274",
+  "task": "SLIM-05 删除 10 条仓内无调用方 HTTP 路由（审计 #2）",
+  "base": "4fdb9406b7069765e5cdeb01e81bc30f6b276164",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-04-plan.md",
+    "docs/SLIM-05-plan.md",
     "docs/审查记录.md",
-    "src/im-inbound-pipeline.ts",
-    "src/qq-inbound.ts",
-    "src/wechat-inbound.ts",
-    "src/qq.ts",
-    "src/wechat.ts",
-    "tests/channel-pairing-uniform.test.ts",
-    "tests/channel-attachment-routing-order.test.ts",
-    "tests/wechat-context-tokens.test.ts"
+    "docs/API.md",
+    "docs/ACL-MATRIX.md",
+    "docs/workspace-memory-v2.md",
+    "src/routes/config.ts",
+    "src/routes/workspaces.ts",
+    "src/runtime-config.ts",
+    "src/schemas.ts",
+    "tests/routes-workspaces.test.ts",
+    "tests/routes-ckqclaw-owner-profile.test.ts",
+    "tests/routes-provider-runtime-apply.test.ts",
+    "tests/routes-workspace-interaction-mode.test.ts",
+    "tests/api-route-caller-contract.test.ts"
   ]
 }
