@@ -14,29 +14,28 @@
  * ④opts 形参收窄为 QQInboundConnectOpts 结构子集。
  *
  * 状态注入（2.14 状态留守同款）：dedup / processingLock /
- * rejectTimestamps / REJECT_COOLDOWN_MS / lastIncomingMsgId 本体留守
- * src/qq.ts（disconnect 清理行与门面 getLastIncomingMsgId 读点逐字节
- * 不变）；lastIncomingMsgId 写入点（原 qq.ts:421）随 c2c 分支迁入，经
- * 注入的同一 Map 实例回接。
+ * rejectTimestamps / lastIncomingMsgId 本体留守 src/qq.ts，
+ * REJECT_COOLDOWN_MS 改由 ./im-inbound-pipeline 导出（disconnect 清理行
+ * 与门面 getLastIncomingMsgId 读点逐字节不变）；lastIncomingMsgId 写入点
+ * （原 qq.ts:421）随 c2c 分支迁入，经注入的同一 Map 实例回接。
  *
  * 入口：handleC2CMessage / handleGroupMessage 原名沿用（2.14 qq-ws 的
  * onC2CMessage / onGroupMessage 接线行零改动），内部转发 kind。
  */
 import crypto from 'crypto';
-import {
-  getRegisteredGroup,
-  storeChatMetadata,
-  storeMessageDirect,
-  updateChatName,
-} from './db.js';
-import { notifyNewImMessage } from './message-notifier.js';
-import { broadcastNewMessage } from './web.js';
+import { getRegisteredGroup, storeChatMetadata, updateChatName } from './db.js';
 import {
   parseChannelPairingCode,
   resolveAdmittedChannelRoute,
 } from './channel-admission.js';
 import { logger } from './logger.js';
 import { markdownToPlainText } from './im-utils.js';
+import {
+  handlePairingAttempt,
+  parseSlashCommand,
+  sendRejectionOnce,
+  storeAndBroadcastInboundMessage,
+} from './im-inbound-pipeline.js';
 import { isStale } from './im-safety/index.js';
 
 // src/qq.ts 的 QQConnectOpts（未导出）的结构子集——仅收入站处理实际消费
@@ -189,41 +188,41 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
         // 同 c2c 分支：共享解析的严格语义（拒绝多余参数）。
         const pairCode = parseChannelPairingCode(content);
         if (pairCode !== null && opts.onPairAttempt) {
-          try {
-            const success = await opts.onPairAttempt(jid, chatName, pairCode);
-            const reply = success
-              ? kind === 'c2c'
-                ? '配对成功！此聊天已连接到你的账号。'
-                : '配对成功！此群聊已连接。'
-              : '配对码无效或已过期，请在 Web 设置页重新生成。';
-            await sendQQMessage(kind, peerOpenId, reply);
-          } catch (err) {
-            logger.error(
-              { err, jid },
+          await handlePairingAttempt({
+            code: pairCode,
+            jid,
+            chatName,
+            onPairAttempt: opts.onPairAttempt,
+            send: (text) => sendQQMessage(kind, peerOpenId, text),
+            texts: {
+              success:
+                kind === 'c2c'
+                  ? '配对成功！此聊天已连接到你的账号。'
+                  : '配对成功！此群聊已连接。',
+              failure: '配对码无效或已过期，请在 Web 设置页重新生成。',
+              error: '配对失败，请稍后重试。',
+            },
+            errorLogMessage:
               kind === 'c2c'
                 ? 'QQ pair attempt error'
                 : 'QQ group pair attempt error',
-            );
-            await sendQQMessage(kind, peerOpenId, '配对失败，请稍后重试。');
-          }
+          });
           return;
         }
 
         // ── Authorization check ──
         if (!opts.isChatAuthorized(jid)) {
-          const now = Date.now();
-          const lastReject = rejectTimestamps.get(jid) ?? 0;
-          if (now - lastReject >= REJECT_COOLDOWN_MS) {
-            rejectTimestamps.set(jid, now);
-            await sendQQMessage(
-              kind,
-              peerOpenId,
+          await sendRejectionOnce({
+            jid,
+            rejectTimestamps,
+            cooldownMs: REJECT_COOLDOWN_MS,
+            text:
               kind === 'c2c'
                 ? '此聊天尚未配对。请发送 /pair <code> 进行配对。\n' +
-                    '你可以在 Web 设置页生成配对码。'
+                  '你可以在 Web 设置页生成配对码。'
                 : '此群聊尚未配对。请发送 /pair <code> 进行配对。',
-            );
-          }
+            send: (text) => sendQQMessage(kind, peerOpenId, text),
+          });
           return;
         }
 
@@ -280,11 +279,8 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
         }
 
         // Handle slash commands
-        const slashMatch = content.match(/^\/(\S+)(?:\s+(.*))?$/i);
-        if (slashMatch && opts.onCommand) {
-          const cmdBody = (
-            slashMatch[1] + (slashMatch[2] ? ' ' + slashMatch[2] : '')
-          ).trim();
+        const cmdBody = parseSlashCommand(content);
+        if (cmdBody !== null && opts.onCommand) {
           try {
             // Namespace senderImId with `c2c:` prefix so owner_im_id 比对在
             // DM 与群聊上下文中独立——QQ Bot API v2 的 author.user_openid (C2C) 与
@@ -353,33 +349,17 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
               ? `qq:${memberOpenId}`
               : 'qq:unknown';
         storeChatMetadata(targetJid, timestamp);
-        storeMessageDirect(
+        storeAndBroadcastInboundMessage({
           id,
           targetJid,
+          sourceJid: jid,
           senderId,
           senderName,
           content,
           timestamp,
-          false,
-          { attachments: attachmentsJson, sourceJid: jid },
-        );
-
-        broadcastNewMessage(
-          targetJid,
-          {
-            id,
-            chat_jid: targetJid,
-            source_jid: jid,
-            sender: senderId,
-            sender_name: senderName,
-            content,
-            timestamp,
-            attachments: attachmentsJson,
-            is_from_me: false,
-          },
-          agentRouting?.agentId ?? undefined,
-        );
-        notifyNewImMessage();
+          attachmentsJson,
+          agentId: agentRouting?.agentId ?? undefined,
+        });
 
         // ── 差异点（kind 双态保留）：agent 路由日志（c2c 为 if/else 双
         // 日志，群为 if 后无条件 stored 日志——两侧结构逐态保留）──

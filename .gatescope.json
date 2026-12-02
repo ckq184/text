@@ -1,21 +1,17 @@
 {
-  "task": "SLIM-03 DB 小合并与 Bun 兼容层移除（审计 #7 + #11）",
-  "base": "f519ace3bd35c6398ca8b3a8256bcaa1c7f3bdf7",
+  "task": "SLIM-04 QQ/微信入站平行段收敛（审计 #6）",
+  "base": "4b68e77837359416c0278b1698bd319ef4740274",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-03-plan.md",
+    "docs/SLIM-04-plan.md",
     "docs/审查记录.md",
-    "src/sqlite-compat.ts",
-    "src/db.ts",
-    "src/db/connection.ts",
-    "src/db/tasks.ts",
-    "src/db/web-accessors.ts",
-    "src/db/chats.ts",
-    "src/db-schema/context.ts",
-    "src/memory-store.ts",
-    "src/channel-reliability-store.ts",
-    "src/owner-profile-store.ts",
-    "tests/schema-v46-migration.test.ts",
-    "tests/channel-account-pairing.test.ts"
+    "src/im-inbound-pipeline.ts",
+    "src/qq-inbound.ts",
+    "src/wechat-inbound.ts",
+    "src/qq.ts",
+    "src/wechat.ts",
+    "tests/channel-pairing-uniform.test.ts",
+    "tests/channel-attachment-routing-order.test.ts",
+    "tests/wechat-context-tokens.test.ts"
   ]
 }
