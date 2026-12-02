@@ -9,7 +9,7 @@
  * 导入 `../db.js`（避免模块环与 `vi.mock('../src/db.js')` 把内部依赖一起
  * 替换）。
  */
-import type Database from '../sqlite-compat.js';
+import type Database from 'better-sqlite3';
 
 export type DbHandle = InstanceType<typeof Database>;
 

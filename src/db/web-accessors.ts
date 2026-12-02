@@ -9,6 +9,10 @@ import { NewMessage } from '../types.js';
 import { normalizeMessageRow } from '../db/chats.js';
 import { toUtf8String } from '../db/shared.js';
 
+const MESSAGE_COLUMNS = `id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
+             turn_id, session_id, source_kind, finalization_reason,
+             delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at`;
+
 /**
  * All pinned workspaces. `user_pinned_groups.user_id` is still written (the
  * table key is user + jid) but pins are no longer filtered by it.
@@ -49,18 +53,14 @@ export function getMessagesPage(
 ): Array<NewMessage & { is_from_me: boolean }> {
   const sql = before
     ? `
-      SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-             turn_id, session_id, source_kind, finalization_reason,
-             delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+      SELECT ${MESSAGE_COLUMNS}
       FROM messages
       WHERE chat_jid = ? AND timestamp < ?
       ORDER BY timestamp DESC
       LIMIT ?
     `
     : `
-      SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-             turn_id, session_id, source_kind, finalization_reason,
-             delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+      SELECT ${MESSAGE_COLUMNS}
       FROM messages
       WHERE chat_jid = ?
       ORDER BY timestamp DESC
@@ -86,9 +86,7 @@ export function getMessagesAfter(
 ): Array<NewMessage & { is_from_me: boolean }> {
   const rows = getDatabase()
     .prepare(
-      `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-              turn_id, session_id, source_kind, finalization_reason,
-              delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+      `SELECT ${MESSAGE_COLUMNS}
        FROM messages
        WHERE chat_jid = ? AND timestamp > ?
        ORDER BY timestamp ASC
@@ -151,16 +149,12 @@ export function getMessagesPageMulti(
 
   const placeholders = chatJids.map(() => '?').join(',');
   const sql = before
-    ? `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-              turn_id, session_id, source_kind, finalization_reason,
-              delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+    ? `SELECT ${MESSAGE_COLUMNS}
        FROM messages
        WHERE chat_jid IN (${placeholders}) AND timestamp < ?
        ORDER BY timestamp DESC
        LIMIT ?`
-    : `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-              turn_id, session_id, source_kind, finalization_reason,
-              delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+    : `SELECT ${MESSAGE_COLUMNS}
        FROM messages
        WHERE chat_jid IN (${placeholders})
        ORDER BY timestamp DESC
@@ -188,9 +182,7 @@ export function getMessagesAfterMulti(
   const placeholders = chatJids.map(() => '?').join(',');
   const rows = getDatabase()
     .prepare(
-      `SELECT id, chat_jid, source_jid, sender, sender_name, content, timestamp, is_from_me, attachments, token_usage, channel_context,
-              turn_id, session_id, source_kind, finalization_reason,
-              delivery_mode, delivery_status, delivery_run_id, delivery_priority, delivery_updated_at
+      `SELECT ${MESSAGE_COLUMNS}
        FROM messages
        WHERE chat_jid IN (${placeholders}) AND timestamp > ?
        ORDER BY timestamp ASC
