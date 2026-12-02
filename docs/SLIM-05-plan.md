@@ -128,7 +128,7 @@ owner-profile-store 全部六个 import。
      与「`/:jid/runtime-sessions` 与 `/:jid/channel-mounts` …保留给运维与外部
      调用方」整段。
    - CKQClaw Owner Profile 小节：删除 2 条路由条目与 PATCH 示例；保留一句现行
-     事实——Owner Profile 仅由 Home Workspace 的 `miniclaw_owner_profile`
+     事实——Owner Profile 仅由 Home Workspace 的 `ckqclaw_owner_profile`
      运行时工具管理，`ckqclaw.owner.preferred_address` 仍不能通过通用 Memory API
      创建、更新或忘记。
    - Provider 段删 `PUT /claude/balancing`、`POST /claude/apply`。
