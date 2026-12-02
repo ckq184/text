@@ -5827,12 +5827,7 @@ async function runAgent(
 
   // Update available groups snapshot (only Home can see all groups)
   const availableGroups = getAvailableGroups();
-  writeGroupsSnapshot(
-    group.folder,
-    isHome,
-    availableGroups,
-    new Set(Object.keys(getRegisteredGroups())),
-  );
+  writeGroupsSnapshot(group.folder, isHome, availableGroups);
 
   // Wrap onOutput to track session ID from streamed results.
   // B 侧回调自带 markRunnerActivity/ack/queryIdle/会话记账（键 virtualJid），

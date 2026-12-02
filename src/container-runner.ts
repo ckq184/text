@@ -1925,7 +1925,6 @@ export function writeGroupsSnapshot(
   groupFolder: string,
   isHome: boolean,
   groups: AvailableGroup[],
-  registeredJids: Set<string>,
 ): void {
   const groupIpcDir = path.join(DATA_DIR, 'ipc', groupFolder);
   fs.mkdirSync(groupIpcDir, { recursive: true });

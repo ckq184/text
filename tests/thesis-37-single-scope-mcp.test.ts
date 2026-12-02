@@ -199,11 +199,7 @@ describe('THESIS-37 MCP single scope storage', () => {
 
   test('builder capability catalog exposes bare references without scope', () => {
     writeStore({ github: { enabled: true, command: 'github-mcp' } });
-    const catalog = agentBuilder.getAgentCapabilityCatalogForBuilder({
-      user: { id: 'owner', role: 'admin', status: 'active' },
-      sourceGroup: 'home',
-      sourceChatJid: 'web:home',
-    });
+    const catalog = agentBuilder.getAgentCapabilityCatalogForBuilder();
     expect(catalog.mcp).toEqual([{ reference: 'github' }]);
     expect(JSON.stringify(catalog.mcp)).not.toContain('system:');
     expect(JSON.stringify(catalog.mcp)).not.toContain('user:');
