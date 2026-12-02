@@ -4,6 +4,7 @@
   "allow": [
     ".gatescope.json",
     "docs/SLIM-02-plan.md",
+    "docs/审查记录.md",
     "src/feishu-cards/**",
     "src/feishu-streaming-card.ts",
     "tests/feishu-card.test.ts",

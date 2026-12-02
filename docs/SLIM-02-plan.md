@@ -3,7 +3,7 @@
 > 来源：用户任务书（2026-12-02），依据只读审计（锚点基线 `1c07bf7`）。
 > 基线 / 回滚点：`0cc166263e3b94180f6b1ec0911dcdcfa800be8e`（main tip，开工前 HEAD）。
 > 分支 / 工作树：`claude/slim-02-card-deadcode` / `.claude/worktrees/slim-02`。
-> 版本：v1.0（2026-12-02，立项）。
+> 版本：v1.1（2026-12-02，审查 Minor 订正：§5B 调用数 11、行号收窄）。
 > 基线门禁：`make install` 成功；`npm run verify` 6/6 全绿（42.8s）；
 > `npx vitest run` 403 文件 / 3,338 通过 / 23 跳过。
 
@@ -98,19 +98,19 @@ grep 证据：
 
 | 位置                                                                              | 处理                                                  |
 | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `src/feishu-cards/builder.ts:121-134`（`title`/`titlePrefix`/`subtitle`/`meta`）  | 删除选项与注释                                        |
+| `src/feishu-cards/builder.ts:122-129`（`title`/`titlePrefix`/`subtitle`/`meta`）  | 删除选项与注释                                        |
 | `src/feishu-cards/builder.ts:150`（`displayTitle = opts.title?.trim() \|\| ...`） | 改为 `const displayTitle = statusHeadline('running')` |
 | `src/feishu-cards/builder.ts:153-160`（buildHeader 四参数）                       | 收窄为 `{ text: initialText, status: 'running' }`     |
 | `src/feishu-cards/builder.ts:20`（`CardMeta` import）                             | 若仅剩该选项使用则从 import 删除                      |
-| `tests/feishu-card.test.ts:745-751`                                               | 去掉 `meta` 传参；保留 `validateV2Shape(card)` 断言   |
+| `tests/feishu-card.test.ts:744-750`                                               | 去掉 `meta` 传参；保留 `validateV2Shape(card)` 断言   |
 
 grep 证据：
 
 - `grep -rn "titlePrefix\|subtitle" src/ tests/ web/src/ container/ scripts/`
   → `buildStreamingAgentCard` 的调用点均未传；命中为 `AgentCardInput` 通用能力
   （`types.ts`/`sections.ts`/`buildAgentReplyCard`）与 controller 内部局部变量。
-- 测试中 `buildStreamingAgentCard(` 的 12 处调用逐一看过：仅 745-748 传 `meta`，
-  无 `title` / `titlePrefix` / `subtitle`。
+- 测试中 `buildStreamingAgentCard(` 的 11 处调用逐一看过：仅 744-750 的 strict v2
+  用例传 `meta`，无 `title` / `titlePrefix` / `subtitle`。
 
 硬边界：`sections.ts` `buildHeader`、`types.ts` `AgentCardInput`、
 `buildAgentReplyCard` 不动。
