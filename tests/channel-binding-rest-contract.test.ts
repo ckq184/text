@@ -103,6 +103,7 @@ describe('channel binding REST contract', () => {
     expect(routing).toContain(
       'const upgraded = ensureNativeContextChannelMount(chatJid, group);',
     );
+    expect(routing).toContain('if (!upgraded) return null;');
     for (const source of [agents, config]) {
       expect(source).toContain(
         'Native thread containers can only bind to a workspace',
