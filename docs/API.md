@@ -194,53 +194,14 @@ Session 或 Memory，也不会绑定/复制 Home Workspace。用户必须在创�
 ## Agent-first 工作区投影
 
 - `GET /api/workspaces`
-- `GET /api/workspaces/mounts`
-- `GET /api/workspaces/:jid`
-- `GET /api/workspaces/:jid/runtime-sessions`
-- `GET /api/workspaces/:jid/channel-mounts`
 
-这些接口是 `registered_groups` 兼容存储之上的只读产品投影。其中
-`/:jid/runtime-sessions` 与 `/:jid/channel-mounts` 是治理/运维清单（工作区
-不存在返回 404），当前 Web UI 未调用这两个独立清单接口
-（`GET /:jid` 详情已内联同样的数据），保留给运维与外部调用方使用。
+这个接口是 `registered_groups` 兼容存储之上的只读产品投影，返回可见工作区
+摘要，包含运行时会话与渠道挂载计数。
 
-### CKQClaw Owner Profile
-
-- `GET /api/workspaces/:jid/owner-profile`
-- `PATCH /api/workspaces/:jid/owner-profile`
-
-只允许不可删除的 Home Workspace 与内置默认 CKQClaw AgentProfile。自定义 Agent
-或非 Home 目标统一返回 404。
-
-PATCH 使用 action 联合类型：
-
-```json
-{
-  "action": "set",
-  "preferredAddress": "小何",
-  "expectedRevision": 0,
-  "idempotencyKey": "owner-address-first-set"
-}
-```
-
-首次设置的 `expectedRevision` 可省略或为 `0`；已有/已清空值必须先 GET，并携带返回
-的当前 `revision`。修改成功会在同一事务中完成 onboarding。清空不会重置冷启动：
-
-```json
-{
-  "action": "clear",
-  "expectedRevision": 3,
-  "idempotencyKey": "owner-address-clear-3"
-}
-```
-
-owner 明确拒绝首次设置时可提交
-`{"action":"skip","expectedOnboardingRevision":1}`。CAS 过期或从未设置却执行 clear
-返回 409 `revision_conflict`；重复 idempotency key 对应不同请求返回 409。
-
-称呼底层复用保留的 Workspace Memory revision/provenance/audit/outbox，但不属于
-通用 Memory API：`ckqclaw.owner.preferred_address` 不能通过通用接口创建、更新或
-忘记，也不会出现在通用读取、搜索、versions 或 Runtime snapshot 中。
+CKQClaw Owner Profile 不再提供 HTTP 路由，仅由 Home Workspace 的
+`miniclaw_owner_profile` 运行时工具管理。称呼底层复用保留的 Workspace Memory
+项 `ckqclaw.owner.preferred_address`；该保留项不能通过通用 Memory API 创建、
+更新或忘记，也不会出现在通用读取、搜索、versions 或 Runtime snapshot 中。
 
 ## 工作区项目能力
 
@@ -280,10 +241,8 @@ Provider：
 - `POST /api/config/claude/providers/:id/toggle`
 - `POST /api/config/claude/providers/:id/reset-health`
 - `GET /api/config/claude/providers/health`
-- `PUT /api/config/claude/balancing`
 - `PUT /api/config/claude/default`，设置所有继承型 Agent 使用的默认模型配置；
   切换会停稳受影响 Runner，停稳失败返回 503 并携带 `persisted` 标记
-- `POST /api/config/claude/apply`
 
 供应商只接受第三方端点（Anthropic Messages 协议兼容）；创建请求的 `type`
 固定为 `third_party`，官方 Claude 型与 OAuth 流程已下线。密钥端点只接受
@@ -297,8 +256,6 @@ Provider：
 - `GET|PUT /api/config/host-integration`，需登录；包含
   `adminHostOnlyMode`。从 `false` 切到 `true` 时会停稳工作区运行器，并把
   已有的工作区和定时任务持久迁移为 Host
-- `GET /api/config/external-resources`
-- `GET /api/config/external-resources/rule`
 - `GET|PUT /api/config/appearance`
 - `GET /api/config/appearance/public`，Public
 - `POST|DELETE /api/config/appearance/avatar`

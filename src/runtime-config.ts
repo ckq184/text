@@ -750,22 +750,6 @@ export function getBalancingConfig(): BalancingConfig {
   return state?.balancing ?? { ...DEFAULT_BALANCING_CONFIG };
 }
 
-export function saveBalancingConfig(
-  config: Partial<BalancingConfig>,
-): BalancingConfig {
-  const state = readStoredStateV4() || {
-    providers: [],
-    balancing: { ...DEFAULT_BALANCING_CONFIG },
-    defaultProviderId: null,
-  };
-  const merged: BalancingConfig = {
-    ...state.balancing,
-    ...config,
-  };
-  writeStoredStateV4(state.providers, merged, state.defaultProviderId);
-  return merged;
-}
-
 export function createProvider(input: {
   name: string;
   type: 'official' | 'third_party';
