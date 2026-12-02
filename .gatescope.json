@@ -15,6 +15,7 @@
     "src/memory-store.ts",
     "src/channel-reliability-store.ts",
     "src/owner-profile-store.ts",
-    "tests/schema-v46-migration.test.ts"
+    "tests/schema-v46-migration.test.ts",
+    "tests/channel-account-pairing.test.ts"
   ]
 }
