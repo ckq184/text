@@ -1,7 +1,7 @@
 /**
- * 任务运行通知领域访问器：通知载荷/收据类型、收据写入与最终化。
+ * 任务运行通知领域访问器：通知载荷/收据类型、收据写入、最终化与队列认领。
  *
- * 从 `src/db/tasks.ts` 原样搬出（SLIM-06a）。连接由 `src/db.ts` 经
+ * 从 `src/db/tasks.ts` 原样搬出（SLIM-06a / SLIM-06b）。连接由 `src/db.ts` 经
  * `bindDatabase()` 绑定，本模块经 `getDatabase()` 取用；`src/db.ts` 是唯一
  * 对外入口，生产代码不得直接导入本模块。依赖方向只有 tasks.ts → 本模块。
  */
@@ -197,9 +197,9 @@ export interface ClaimedTaskRunNotification {
 }
 
 export const MAX_TASK_NOTIFICATION_ATTEMPTS = 5;
-export const FINAL_NOTIFICATION_UNKNOWN_ERROR =
+const FINAL_NOTIFICATION_UNKNOWN_ERROR =
   'Final notification attempt expired; delivery outcome is unknown';
-export const PENDING_NOTIFICATION_RETRY_ERROR =
+const PENDING_NOTIFICATION_RETRY_ERROR =
   'Notification retry work remains pending delivery';
 
 export function mergeTaskRunNotificationPayloads(
@@ -259,7 +259,7 @@ export function notificationPayloadOwnsCancelledGroupWorkspaceRun(
   );
 }
 
-export function cancelledGroupWorkspaceRetryPayload(
+function cancelledGroupWorkspaceRetryPayload(
   payload: TaskRunNotificationPayload | null | undefined,
   runId: string,
 ): TaskRunNotificationPayload | null {
@@ -283,7 +283,7 @@ export function cancelledGroupWorkspaceRetryPayload(
  * settle the exact business outcome carried by the payload while the
  * notification row keeps its failed/unknown delivery audit.
  */
-export function settleDiscardedGroupWorkspaceResults(
+function settleDiscardedGroupWorkspaceResults(
   runId: string,
   payload: TaskRunNotificationPayload | null | undefined,
 ): number {
@@ -310,7 +310,7 @@ export function settleDiscardedGroupWorkspaceResults(
 }
 
 /** Remove exactly the atomic work owned by one claim from the latest queue. */
-export function subtractTaskRunNotificationPayload(
+function subtractTaskRunNotificationPayload(
   current: TaskRunNotificationPayload | null,
   claimed: TaskRunNotificationPayload,
 ): TaskRunNotificationPayload | null {
@@ -333,7 +333,7 @@ export function subtractTaskRunNotificationPayload(
       : { kind: 'batch', items: remaining };
 }
 
-export function notificationPayloadChannels(
+function notificationPayloadChannels(
   payload: TaskRunNotificationPayload | null,
 ): string[] {
   return [
@@ -347,7 +347,7 @@ export function notificationPayloadChannels(
   ];
 }
 
-export function subtractNotificationSummary(
+function subtractNotificationSummary(
   current: TaskRunNotificationSummary | null,
   baseline: TaskRunNotificationSummary | null,
   remainingPayload: TaskRunNotificationPayload | null,
@@ -377,7 +377,7 @@ export function subtractNotificationSummary(
   return { attempted, succeeded, failed, failed_channels: failedChannels };
 }
 
-export function subtractNotificationError(
+function subtractNotificationError(
   current: string | null,
   baseline: string | null,
 ): string | null {
@@ -408,7 +408,7 @@ function removeNotificationError(
   return current;
 }
 
-export function notificationStatusForSummary(
+function notificationStatusForSummary(
   summary: TaskRunNotificationSummary,
 ): TaskRunNotificationReceipt['status'] {
   return summary.failed === 0
@@ -420,7 +420,7 @@ export function notificationStatusForSummary(
       : 'failed';
 }
 
-export function mergeTaskRunNotificationReceipts(
+function mergeTaskRunNotificationReceipts(
   currentStatus: TaskRunNotificationStatus,
   currentSummary: TaskRunNotificationSummary | null,
   currentError: string | null,
@@ -452,7 +452,7 @@ export function mergeTaskRunNotificationReceipts(
   };
 }
 
-export function keepRetryWorkNonSuccessful(
+function keepRetryWorkNonSuccessful(
   receipt: TaskRunNotificationReceipt,
   payload: TaskRunNotificationPayload | null,
 ): TaskRunNotificationReceipt {
@@ -835,4 +835,533 @@ export function finalizeTaskRunNotificationIfPending(runId: string): boolean {
       runId,
     );
   return result.changes === 1;
+}
+
+export function claimNextTaskRunNotification(
+  owner: string,
+  leaseMs: number,
+): ClaimedTaskRunNotification | undefined {
+  return claimTaskRunNotification(owner, leaseMs);
+}
+
+function claimTaskRunNotification(
+  owner: string,
+  leaseMs: number,
+): ClaimedTaskRunNotification | undefined {
+  const db = getDatabase();
+  finalizeExpiredTaskRunNotificationAttempts();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + leaseMs).toISOString();
+  return db.transaction(() => {
+    const rows = db
+      .prepare(
+        `SELECT id, status, notification_payload, notification_attempt,
+                notification_lease_token, notification_generation,
+                notification_status, notification_summary,
+                notification_error
+         FROM task_runs
+         WHERE notification_payload IS NOT NULL
+           AND (
+             status IN ('success','failed','delivered','needs_human')
+             OR (
+               status = 'cancelled'
+               AND CASE
+                 WHEN json_valid(notification_payload) THEN (
+                   (
+                     json_extract(notification_payload, '$.kind') = 'workspace_result'
+                     AND json_extract(notification_payload, '$.groupRunId') = id
+                     AND json_extract(notification_payload, '$.groupTaskId') IS NOT NULL
+                     AND json_extract(notification_payload, '$.groupStatus') = 'cancelled'
+                   )
+                   OR (
+                     json_extract(notification_payload, '$.kind') = 'batch'
+                     AND EXISTS (
+                       SELECT 1
+                       FROM json_each(notification_payload, '$.items') AS item
+                       WHERE json_extract(item.value, '$.kind') = 'workspace_result'
+                         AND json_extract(item.value, '$.groupRunId') = id
+                         AND json_extract(item.value, '$.groupTaskId') IS NOT NULL
+                         AND json_extract(item.value, '$.groupStatus') = 'cancelled'
+                     )
+                   )
+                 )
+                 ELSE 0
+               END
+             )
+           )
+           AND notification_attempt < ?
+           AND (
+             (notification_status IN ('failed','partial_failed','pending')
+               AND notification_available_at IS NOT NULL
+               AND notification_available_at <= ?
+               AND notification_lease_owner IS NULL)
+             OR (notification_lease_expires_at IS NOT NULL
+                 AND notification_lease_expires_at <= ?)
+           )
+         ORDER BY CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END,
+                  notification_available_at, completed_at, created_at
+         LIMIT 32`,
+      )
+      .all(MAX_TASK_NOTIFICATION_ATTEMPTS, nowIso, nowIso) as Array<{
+      id: string;
+      status: TaskRunStatus;
+      notification_payload: string;
+      notification_attempt: number;
+      notification_lease_token: number;
+      notification_generation: number;
+      notification_status: TaskRunNotificationStatus;
+      notification_summary: string | null;
+      notification_error: string | null;
+    }>;
+    for (const row of rows) {
+      let payload: TaskRunNotificationPayload;
+      try {
+        payload = JSON.parse(
+          row.notification_payload,
+        ) as TaskRunNotificationPayload;
+      } catch {
+        db.prepare(
+          `UPDATE task_runs SET notification_status='failed',
+             notification_error='Invalid persisted notification payload',
+             notification_payload=NULL, notification_available_at=NULL,
+             notification_lease_owner=NULL,
+             notification_lease_expires_at=NULL,
+             notification_lease_payload=NULL, updated_at=?
+           WHERE id=? AND notification_lease_token=?`,
+        ).run(nowIso, row.id, row.notification_lease_token);
+        continue;
+      }
+      if (
+        row.status === 'cancelled' &&
+        !notificationPayloadOwnsCancelledGroupWorkspaceRun(payload, row.id)
+      ) {
+        continue;
+      }
+
+      const token = row.notification_lease_token + 1;
+      const changed = db
+        .prepare(
+          `UPDATE task_runs
+         SET notification_lease_owner = ?, notification_lease_token = ?,
+             notification_lease_expires_at = ?,
+             notification_lease_payload = notification_payload,
+             notification_attempt = notification_attempt + 1,
+             updated_at = ?
+         WHERE id = ? AND notification_lease_token = ?`,
+        )
+        .run(
+          owner,
+          token,
+          expiresAt,
+          nowIso,
+          row.id,
+          row.notification_lease_token,
+        );
+      if (changed.changes !== 1) continue;
+      try {
+        return {
+          runId: row.id,
+          payload,
+          attempt: row.notification_attempt + 1,
+          owner,
+          token,
+          expiresAt,
+          generation: row.notification_generation,
+          notificationStatus: row.notification_status,
+          notificationSummary: row.notification_summary
+            ? (JSON.parse(
+                row.notification_summary,
+              ) as TaskRunNotificationSummary)
+            : null,
+          notificationError: row.notification_error,
+        };
+      } catch {
+        db.prepare(
+          `UPDATE task_runs SET notification_status='failed',
+             notification_error='Invalid persisted notification payload',
+             notification_payload=NULL, notification_available_at=NULL,
+             notification_lease_owner=NULL,
+             notification_lease_expires_at=NULL,
+             notification_lease_payload=NULL, updated_at=?
+           WHERE id=? AND notification_lease_owner=?
+             AND notification_lease_token=?`,
+        ).run(nowIso, row.id, owner, token);
+      }
+    }
+    return undefined;
+  })();
+}
+
+/** A crashed final notification attempt has an unknowable delivery outcome.
+ * Fence it terminally instead of replaying (duplicate risk) or busy-looping. */
+export function finalizeExpiredTaskRunNotificationAttempts(): number {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  return db.transaction(() => {
+    const rows = db
+      .prepare(
+        `SELECT id, status, notification_error, notification_summary,
+                notification_payload, notification_attempt,
+                notification_available_at, notification_lease_owner,
+                notification_lease_token, notification_lease_expires_at,
+                notification_lease_payload, notification_generation
+         FROM task_runs
+         WHERE notification_payload IS NOT NULL
+           AND notification_attempt >= ?
+           AND notification_lease_owner IS NOT NULL
+           AND notification_lease_expires_at IS NOT NULL
+           AND notification_lease_expires_at <= ?`,
+      )
+      .all(MAX_TASK_NOTIFICATION_ATTEMPTS, now) as Array<
+      Pick<
+        TaskRunRow,
+        | 'id'
+        | 'status'
+        | 'notification_error'
+        | 'notification_summary'
+        | 'notification_payload'
+        | 'notification_attempt'
+        | 'notification_available_at'
+        | 'notification_lease_owner'
+        | 'notification_lease_token'
+        | 'notification_lease_expires_at'
+        | 'notification_lease_payload'
+        | 'notification_generation'
+      >
+    >;
+    let changed = 0;
+    for (const row of rows) {
+      let currentPayload: TaskRunNotificationPayload;
+      let claimedPayload: TaskRunNotificationPayload;
+      let currentSummary: TaskRunNotificationSummary | null = null;
+      try {
+        currentPayload = JSON.parse(
+          row.notification_payload!,
+        ) as TaskRunNotificationPayload;
+      } catch {
+        // Invalid work cannot be retried safely. Treat the whole opaque value as
+        // the expired claim so this row becomes terminal below.
+        currentPayload = { kind: 'batch', items: [] };
+      }
+      try {
+        // A v53 process may have crashed with a lease immediately before the
+        // v54 upgrade. With no snapshot, fail closed by treating all current
+        // work as the unknown final claim instead of replaying it.
+        claimedPayload = JSON.parse(
+          row.notification_lease_payload!,
+        ) as TaskRunNotificationPayload;
+      } catch {
+        claimedPayload = currentPayload;
+      }
+      try {
+        currentSummary = row.notification_summary
+          ? (JSON.parse(row.notification_summary) as TaskRunNotificationSummary)
+          : null;
+      } catch {
+        currentSummary = null;
+      }
+      let remainingPayload = subtractTaskRunNotificationPayload(
+        currentPayload,
+        claimedPayload,
+      );
+      const ownsCancelledGroupWorkspaceRun =
+        row.status === 'cancelled' &&
+        notificationPayloadOwnsCancelledGroupWorkspaceRun(
+          claimedPayload,
+          row.id,
+        );
+      if (ownsCancelledGroupWorkspaceRun) {
+        // Cancellation is authoritative. Late notification-only work appended
+        // before the cancellation became visible must not keep a cancelled
+        // run reclaimable forever.
+        remainingPayload = null;
+      }
+      const summary: TaskRunNotificationSummary = {
+        attempted: (currentSummary?.attempted ?? 0) + 1,
+        succeeded: currentSummary?.succeeded ?? 0,
+        failed: (currentSummary?.failed ?? 0) + 1,
+        failed_channels: [
+          ...new Set([
+            ...(currentSummary?.failed_channels ?? []),
+            ...notificationPayloadChannels(claimedPayload),
+          ]),
+        ],
+      };
+      const error = [row.notification_error, FINAL_NOTIFICATION_UNKNOWN_ERROR]
+        .filter(Boolean)
+        .join('; ');
+      const result = db
+        .prepare(
+          `UPDATE task_runs
+           SET notification_status = ?, notification_error = ?,
+               notification_summary = ?, notification_payload = ?,
+               notification_attempt = ?, notification_available_at = ?,
+               notification_lease_owner = NULL,
+               notification_lease_expires_at = NULL,
+               notification_lease_payload = NULL,
+               notification_generation = notification_generation + 1,
+               updated_at = ?
+           WHERE id = ? AND notification_lease_owner = ?
+             AND notification_lease_token = ?
+             AND notification_lease_expires_at <= ?
+             AND notification_generation = ?
+             AND (
+               status NOT IN ('cancelled','missed')
+               OR (? = 1 AND status = 'cancelled')
+             )`,
+        )
+        .run(
+          notificationStatusForSummary(summary),
+          error,
+          JSON.stringify(summary),
+          remainingPayload ? JSON.stringify(remainingPayload) : null,
+          remainingPayload ? 0 : row.notification_attempt,
+          remainingPayload
+            ? (row.notification_available_at ??
+                new Date(Date.now() + 1_000).toISOString())
+            : null,
+          now,
+          row.id,
+          row.notification_lease_owner,
+          row.notification_lease_token,
+          now,
+          row.notification_generation,
+          ownsCancelledGroupWorkspaceRun ? 1 : 0,
+        );
+      if (result.changes === 1) {
+        settleDiscardedGroupWorkspaceResults(row.id, claimedPayload);
+      }
+      changed += result.changes;
+    }
+    return changed;
+  })();
+}
+
+/** Extend one notification delivery lease without changing its fencing token. */
+export function renewTaskRunNotificationLease(
+  claim: ClaimedTaskRunNotification,
+  leaseMs: number,
+): boolean {
+  const db = getDatabase();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + leaseMs).toISOString();
+  const result = db
+    .prepare(
+      `UPDATE task_runs SET notification_lease_expires_at = ?, updated_at = ?
+       WHERE id = ? AND notification_payload IS NOT NULL
+         AND notification_lease_owner = ? AND notification_lease_token = ?
+         AND notification_lease_expires_at > ?`,
+    )
+    .run(expiresAt, nowIso, claim.runId, claim.owner, claim.token, nowIso);
+  if (result.changes === 1) claim.expiresAt = expiresAt;
+  return result.changes === 1;
+}
+
+export function completeTaskRunNotificationAttempt(
+  claim: ClaimedTaskRunNotification,
+  receipt: TaskRunNotificationReceipt,
+  retryPayload?: TaskRunNotificationPayload,
+): boolean {
+  const db = getDatabase();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const workerRetryable =
+    (receipt.status === 'failed' || receipt.status === 'partial_failed') &&
+    claim.attempt < MAX_TASK_NOTIFICATION_ATTEMPTS &&
+    !!retryPayload;
+  const delayMs = Math.min(60_000, 1_000 * 2 ** Math.max(0, claim.attempt - 1));
+  const workerAvailableAt = workerRetryable
+    ? new Date(now.getTime() + delayMs).toISOString()
+    : null;
+  const ownsCancelledGroupWorkspaceRun =
+    notificationPayloadOwnsCancelledGroupWorkspaceRun(
+      claim.payload,
+      claim.runId,
+    );
+  return db.transaction(() => {
+    const row = db
+      .prepare(
+        `SELECT status, notification_status, notification_error,
+                notification_summary, notification_payload,
+                notification_attempt, notification_available_at,
+                notification_lease_owner, notification_lease_token,
+                notification_lease_expires_at, notification_generation
+         FROM task_runs WHERE id = ?`,
+      )
+      .get(claim.runId) as
+      | Pick<
+          TaskRunRow,
+          | 'status'
+          | 'notification_status'
+          | 'notification_error'
+          | 'notification_summary'
+          | 'notification_payload'
+          | 'notification_attempt'
+          | 'notification_available_at'
+          | 'notification_lease_owner'
+          | 'notification_lease_token'
+          | 'notification_lease_expires_at'
+          | 'notification_generation'
+        >
+      | undefined;
+    if (
+      !row ||
+      (row.status === 'cancelled' && !ownsCancelledGroupWorkspaceRun) ||
+      row.status === 'missed' ||
+      row.notification_lease_owner !== claim.owner ||
+      row.notification_lease_token !== claim.token ||
+      !row.notification_lease_expires_at ||
+      row.notification_lease_expires_at <= nowIso
+    ) {
+      return false;
+    }
+
+    let currentPayload: TaskRunNotificationPayload | null = null;
+    let currentSummary: TaskRunNotificationSummary | null = null;
+    try {
+      currentPayload = row.notification_payload
+        ? (JSON.parse(row.notification_payload) as TaskRunNotificationPayload)
+        : null;
+      currentSummary = row.notification_summary
+        ? (JSON.parse(row.notification_summary) as TaskRunNotificationSummary)
+        : null;
+    } catch {
+      return false;
+    }
+
+    const concurrentWrite = row.notification_generation !== claim.generation;
+    const latePayload = concurrentWrite
+      ? subtractTaskRunNotificationPayload(currentPayload, claim.payload)
+      : null;
+    const cancelledAuthoritative =
+      row.status === 'cancelled' && ownsCancelledGroupWorkspaceRun;
+    const nextPayload = cancelledAuthoritative
+      ? workerRetryable
+        ? cancelledGroupWorkspaceRetryPayload(retryPayload, claim.runId)
+        : null
+      : mergeTaskRunNotificationPayloads(
+          latePayload,
+          workerRetryable ? retryPayload : undefined,
+        );
+
+    // A final-attempt crash is terminal historical evidence: later work may
+    // succeed, but it cannot retroactively prove that unknown delivery A did
+    // not happen. Preserve that audit receipt while settling fresh batch B.
+    const claimedSummaryIsHistoricalSuccess =
+      !!claim.notificationSummary &&
+      claim.notificationSummary.failed === 0 &&
+      (claim.notificationStatus === 'pending' ||
+        claim.notificationError === PENDING_NOTIFICATION_RETRY_ERROR);
+    let nextReceipt =
+      currentSummary &&
+      row.notification_error?.includes(FINAL_NOTIFICATION_UNKNOWN_ERROR)
+        ? mergeTaskRunNotificationReceipts(
+            row.notification_status,
+            currentSummary,
+            row.notification_error,
+            receipt,
+          )
+        : claimedSummaryIsHistoricalSuccess && claim.notificationSummary
+          ? mergeTaskRunNotificationReceipts(
+              notificationStatusForSummary(claim.notificationSummary),
+              claim.notificationSummary,
+              null,
+              receipt,
+            )
+          : receipt;
+    if (concurrentWrite) {
+      const lateSummary = subtractNotificationSummary(
+        currentSummary,
+        claim.notificationSummary,
+        latePayload,
+      );
+      if (
+        lateSummary.attempted > 0 ||
+        lateSummary.succeeded > 0 ||
+        lateSummary.failed > 0
+      ) {
+        nextReceipt = mergeTaskRunNotificationReceipts(
+          nextReceipt.status,
+          nextReceipt.summary,
+          nextReceipt.error ?? null,
+          {
+            status:
+              lateSummary.failed === 0
+                ? lateSummary.attempted === 0
+                  ? 'skipped'
+                  : 'success'
+                : lateSummary.succeeded > 0
+                  ? 'partial_failed'
+                  : 'failed',
+            summary: lateSummary,
+            error: subtractNotificationError(
+              row.notification_error,
+              claim.notificationError,
+            ),
+          },
+        );
+      }
+    }
+    nextReceipt = keepRetryWorkNonSuccessful(nextReceipt, nextPayload);
+
+    const availableCandidates = [
+      latePayload ? row.notification_available_at : null,
+      workerRetryable ? workerAvailableAt : null,
+    ].filter((value): value is string => !!value);
+    const nextAvailableAt = nextPayload
+      ? (availableCandidates.sort()[0] ??
+        new Date(now.getTime() + 1_000).toISOString())
+      : null;
+    // The late payload was appended after this claim began and has not itself
+    // consumed an attempt. Reset the shared batch counter so its next claim is
+    // attempt 1 (and the merged batch receives a complete retry budget).
+    const nextAttempt =
+      latePayload && !cancelledAuthoritative ? 0 : row.notification_attempt;
+    const result = db
+      .prepare(
+        `UPDATE task_runs
+         SET notification_status = ?, notification_error = ?,
+             notification_summary = ?, notification_payload = ?,
+             notification_attempt = ?, notification_available_at = ?,
+             notification_lease_owner = NULL,
+             notification_lease_expires_at = NULL,
+             notification_lease_payload = NULL,
+             notification_generation = notification_generation + 1,
+             updated_at = ?
+         WHERE id = ? AND notification_lease_owner = ?
+           AND notification_lease_token = ?
+           AND notification_lease_expires_at > ?
+           AND notification_generation = ?
+           AND (
+             status NOT IN ('cancelled','missed')
+             OR (? = 1 AND status = 'cancelled')
+           )`,
+      )
+      .run(
+        nextReceipt.status,
+        nextReceipt.error ?? null,
+        JSON.stringify(nextReceipt.summary),
+        nextPayload ? JSON.stringify(nextPayload) : null,
+        nextAttempt,
+        nextAvailableAt,
+        nowIso,
+        claim.runId,
+        claim.owner,
+        claim.token,
+        nowIso,
+        row.notification_generation,
+        ownsCancelledGroupWorkspaceRun ? 1 : 0,
+      );
+    const discardedPayload =
+      !workerRetryable &&
+      (receipt.status === 'failed' || receipt.status === 'partial_failed')
+        ? (retryPayload ?? claim.payload)
+        : null;
+    if (result.changes === 1 && discardedPayload) {
+      settleDiscardedGroupWorkspaceResults(claim.runId, discardedPayload);
+    }
+    return result.changes === 1;
+  })();
 }
