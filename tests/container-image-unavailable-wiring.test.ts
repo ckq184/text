@@ -132,9 +132,15 @@ describe('其他失败的现有行为不变（回归）', () => {
 
 describe('启动期预检（拍板 4）', () => {
   test('ensureDockerRunning 在 Docker 可用后检查镜像并告警', () => {
-    const start = main.indexOf('async function ensureDockerRunning()');
+    const containerRunner = read('src/container-runner.ts');
+    const start = containerRunner.indexOf(
+      'async function ensureDockerRunning()',
+    );
     expect(start).toBeGreaterThan(-1);
-    const body = main.slice(start, main.indexOf('\n}\n', start));
+    const body = containerRunner.slice(
+      start,
+      containerRunner.indexOf('\n}\n', start),
+    );
     const available = body.indexOf('isDockerAvailable()');
     const preflight = body.indexOf('warnIfContainerImageMissing(');
     expect(available).toBeGreaterThan(-1);
