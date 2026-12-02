@@ -439,7 +439,8 @@ export function initDatabase(): void {
 
 // ===================== Task domain (moved to ./db/tasks.ts) =====================
 //
-// 定时任务定义 / 运行 / 通知 / 日志访问器已搬到 `src/db/tasks.ts`（THESIS-32），
+// 定时任务定义 / 运行 / 日志访问器在 `src/db/tasks.ts`（THESIS-32），
+// 通知载荷与收据访问器在 `src/db/task-notifications.ts`（SLIM-06a）；
 // 此处仅再导出：名称、签名与行为不变，`src/db.ts` 仍是生产代码的唯一入口。
 
 export {
@@ -478,10 +479,6 @@ export {
   storeScheduledGroupWorkspaceResultAndFinalize,
   cancelTaskRun,
   cancelDeliveredGroupTaskRunWithWorkspaceIntent,
-  recordTaskRunNotificationReceipt,
-  recordGroupWorkspaceProjectionFailureAndFinalize,
-  replaceTaskRunNotificationReceipt,
-  finalizeTaskRunNotificationIfPending,
   claimNextTaskRunNotification,
   finalizeExpiredTaskRunNotificationAttempts,
   renewTaskRunNotificationLease,
@@ -496,13 +493,20 @@ export {
   getTaskRunLogs,
 } from './db/tasks.js';
 
+export {
+  recordTaskRunNotificationReceipt,
+  recordGroupWorkspaceProjectionFailureAndFinalize,
+  replaceTaskRunNotificationReceipt,
+  finalizeTaskRunNotificationIfPending,
+} from './db/task-notifications.js';
+
 export type {
   TaskRunTextNotificationPayload,
   TaskRunAtomicNotificationPayload,
   TaskRunNotificationPayload,
   TaskRunNotificationReceipt,
   ClaimedTaskRunNotification,
-} from './db/tasks.js';
+} from './db/task-notifications.js';
 
 // ===================== Domain re-exports (THESIS-33) =====================
 //
