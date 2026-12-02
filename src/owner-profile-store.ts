@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 
+import type Database from 'better-sqlite3';
+
 import {
   CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
   WorkspaceMemoryStoreError,
@@ -24,7 +26,7 @@ interface SqliteStatement {
 interface SqliteDatabase {
   exec(sql: string): void;
   prepare(sql: string): SqliteStatement;
-  transaction<T extends (...args: never[]) => unknown>(fn: T): T;
+  transaction: InstanceType<typeof Database>['transaction'];
 }
 
 let database: SqliteDatabase | null = null;

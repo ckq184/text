@@ -1,15 +1,20 @@
 {
-  "task": "SLIM-02 卡片死代码批：删除卡片死选项与旧扁平骨架，只删不搬、不改行为、不重构",
-  "base": "0cc166263e3b94180f6b1ec0911dcdcfa800be8e",
+  "task": "SLIM-03 DB 小合并与 Bun 兼容层移除（审计 #7 + #11）",
+  "base": "f519ace3bd35c6398ca8b3a8256bcaa1c7f3bdf7",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-02-plan.md",
+    "docs/SLIM-03-plan.md",
     "docs/审查记录.md",
-    "src/feishu-cards/**",
-    "src/feishu-streaming-card.ts",
-    "tests/feishu-card.test.ts",
-    "tests/feishu-cardkit-controller.test.ts",
-    "tests/thesis-09-bubble-duration-only.test.ts",
-    "tests/stream-event-consumer-only-fields.test.ts"
+    "src/sqlite-compat.ts",
+    "src/db.ts",
+    "src/db/connection.ts",
+    "src/db/tasks.ts",
+    "src/db/web-accessors.ts",
+    "src/db/chats.ts",
+    "src/db-schema/context.ts",
+    "src/memory-store.ts",
+    "src/channel-reliability-store.ts",
+    "src/owner-profile-store.ts",
+    "tests/schema-v46-migration.test.ts"
   ]
 }

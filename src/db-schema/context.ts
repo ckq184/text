@@ -1,4 +1,4 @@
-import Database from '../sqlite-compat.js';
+import Database from 'better-sqlite3';
 import type {
   AgentProfilePrompts,
   AgentProfilePromptVersion,
