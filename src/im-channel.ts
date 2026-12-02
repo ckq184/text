@@ -57,7 +57,6 @@ export type StreamingSession = StreamingCardController | QQStreamingController;
 export interface IMChannelConnectOpts {
   onReady: () => void;
   onNewChat: (chatJid: string, chatName: string) => void;
-  onMessage?: (chatJid: string, text: string, senderName: string) => void;
   ignoreMessagesBefore?: number;
   isChatAuthorized?: (jid: string) => boolean;
   onPairAttempt?: (
@@ -65,10 +64,6 @@ export interface IMChannelConnectOpts {
     chatName: string,
     code: string,
   ) => Promise<boolean>;
-  onNativeContextDetected?: (
-    chatJid: string,
-    contextType: 'thread',
-  ) => boolean | void | Promise<boolean | void>;
   /** Slash command callback (e.g. /clear). Returns reply text or null.
    *  senderImId is the channel-specific user ID (e.g. Feishu open_id);
    *  channels that don't have a stable per-user ID may pass undefined. */
@@ -121,10 +116,6 @@ export interface IMChannelConnectOpts {
   isGroupOwnerMessage?: (chatJid: string, senderImId?: string) => boolean;
   /** 发言者白名单：返回 false 则丢弃（命令处理后、mention 门控前调用） */
   isSenderAllowedInGroup?: (chatJid: string, senderImId?: string) => boolean;
-  /** Resolve registered group for a jid */
-  resolveRegisteredGroup?: (
-    jid: string,
-  ) => { activation_mode?: string } | undefined;
   /** 飞书流式卡片按钮中断回调 */
   onCardInterrupt?: (
     chatJid: string,
@@ -144,8 +135,6 @@ export interface IMChannel {
   readonly channelType: string;
   connect(opts: IMChannelConnectOpts): Promise<boolean>;
   disconnect(): Promise<void>;
-  /** Provider-level authorization revoke (supported by QR/session channels). */
-  logout?(): Promise<void>;
   sendMessage(
     chatId: string,
     text: string,

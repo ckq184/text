@@ -319,15 +319,3 @@ export function ensureNativeContextChannelMount(
   markThreadMapWorkspace(updated.target_main_jid);
   return updated;
 }
-
-export function buildOnNativeContextDetected(): (
-  chatJid: string,
-  contextType: 'thread',
-) => boolean {
-  return (chatJid, contextType) => {
-    if (contextType !== 'thread') return false;
-    const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
-    if (!group) return false;
-    return ensureNativeContextChannelMount(chatJid, group) !== null;
-  };
-}

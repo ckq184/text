@@ -185,7 +185,7 @@ export function listAgentProfilesForBuilder(): {
   };
 }
 
-export function getAgentCapabilityCatalogForBuilder(actor: AgentBuilderActor): {
+export function getAgentCapabilityCatalogForBuilder(): {
   skills: Array<{ id: string; name: string; description: string }>;
   host_skills: Array<{ id: string; name: string; description: string }>;
   mcp: Array<{ reference: string }>;

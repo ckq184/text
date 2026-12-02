@@ -1,16 +1,28 @@
 {
-  "task": "THESIS-39 飞书群聊流式卡片精简：群聊（chat_type=group）卡片不渲染工具时间轴、调用轨迹、「正在使用 xxx」状态行、轮数、工具次数与工具面板，保留正文、思考、子 Agent 面板、模型与耗时；私聊、QQ、微信、Web 不变",
-  "base": "b3a46cc",
+  "task": "SLIM-01 纯删除批：删除只测导出、死回调链与未用变量，只删不搬、不改行为、不重构",
+  "base": "1c07bf7",
   "allow": [
     ".gatescope.json",
-    "docs/thesis-39-group-card-slim-plan.md",
-    "docs/issues4/THESIS-39-group-card-slim.md",
-    "docs/审查记录.md",
-    "src/feishu-streaming-card.ts",
-    "src/feishu-cards/builder.ts",
-    "src/feishu-cards/sections.ts",
-    "src/feishu.ts",
+    "docs/SLIM-01-plan.md",
     "src/im-channel.ts",
-    "tests/thesis-39-group-card-slim.test.ts"
+    "src/im-manager.ts",
+    "src/im-callbacks/**",
+    "src/qq.ts",
+    "src/channel-address.ts",
+    "src/reply-delivery.ts",
+    "src/ckqclaw-bootstrap.ts",
+    "src/config.ts",
+    "src/ipc/file-delivery.ts",
+    "src/agent-builder.ts",
+    "src/container-runner.ts",
+    "src/feishu.ts",
+    "src/qq-ws.ts",
+    "src/wechat-poller.ts",
+    "src/routes/agent-profiles.ts",
+    "src/routes/agents.ts",
+    "src/ipc/builder-ops.ts",
+    "src/index.ts",
+    "web/src/types.ts",
+    "tests/**"
   ]
 }

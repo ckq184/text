@@ -258,15 +258,6 @@ export class IMConnectionManager {
       onNewChat: (jid, name) => {
         if (inboundAllowed()) opts.onNewChat(scope(jid), name);
       },
-      ...(opts.onMessage
-        ? {
-            onMessage: (jid: string, text: string, sender: string) => {
-              if (inboundAllowed()) {
-                opts.onMessage!(scope(jid), text, sender);
-              }
-            },
-          }
-        : {}),
       ...(opts.isChatAuthorized
         ? {
             isChatAuthorized: (jid: string) =>
@@ -279,14 +270,6 @@ export class IMConnectionManager {
               inboundAllowed()
                 ? opts.onPairAttempt!(scope(jid), name, code)
                 : Promise.resolve(false),
-          }
-        : {}),
-      ...(opts.onNativeContextDetected
-        ? {
-            onNativeContextDetected: (jid: string, contextType: 'thread') =>
-              inboundAllowed()
-                ? opts.onNativeContextDetected!(scope(jid), contextType)
-                : false,
           }
         : {}),
       ...(opts.onCommand
@@ -419,14 +402,6 @@ export class IMConnectionManager {
             isSenderAllowedInGroup: (jid: string, sender?: string) =>
               inboundAllowed() &&
               opts.isSenderAllowedInGroup!(scope(jid), sender),
-          }
-        : {}),
-      ...(opts.resolveRegisteredGroup
-        ? {
-            resolveRegisteredGroup: (jid: string) =>
-              inboundAllowed()
-                ? opts.resolveRegisteredGroup!(scope(jid))
-                : undefined,
           }
         : {}),
       ...(opts.onCardInterrupt

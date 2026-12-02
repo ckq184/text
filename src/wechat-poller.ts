@@ -214,7 +214,6 @@ export function createWeChatPoller(input: WeChatPollerInput) {
     getActiveOpts,
     getCurrentGetUpdatesBuf,
     setCurrentGetUpdatesBuf,
-    getLongpollTimeoutMs,
     setLongpollTimeoutMs,
     getCancelSleep,
     setCancelSleep,

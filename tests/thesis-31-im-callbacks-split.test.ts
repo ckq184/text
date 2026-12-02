@@ -30,7 +30,6 @@ const MODULE_FUNCTIONS: Record<string, string[]> = {
     'findActiveFeishuContext',
     'resolveFeishuConversationPlanForMessage',
     'ensureNativeContextChannelMount',
-    'buildOnNativeContextDetected',
   ],
   'src/im-callbacks/routing.ts': [
     'buildResolveEffectiveChatJid',
