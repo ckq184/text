@@ -10,14 +10,14 @@
  *       Suitable for finalized Agent replies and error cards.
  *
  *   buildStreamingAgentCard(opts)
- *       Initial streaming skeleton. Preserves the 5 slot element_ids that
- *       feishu-streaming-card.ts patches via cardElement.content(). The aux
- *       before/after slots remain plain markdown so the existing flush loop
- *       keeps working unchanged.
+ *       Initial streaming skeleton. Exposes the rich STATUS_BANNER + runtime
+ *       panels + MAIN_CONTENT element_ids that feishu-streaming-card.ts
+ *       patches: MAIN_CONTENT via cardElement.content(), auxiliary slots via
+ *       card.batchUpdate().
  */
 
 import { optimizeMarkdownStyle } from '../feishu-markdown-style.js';
-import type { AgentCardInput, CardMeta, FeishuCardV2 } from './types.js';
+import type { AgentCardInput, FeishuCardV2 } from './types.js';
 import {
   buildHeader,
   buildMetaRow,
@@ -119,22 +119,8 @@ export function buildAgentReplyCard(input: AgentCardInput): FeishuCardV2 {
 interface StreamingCardBuildOptions {
   /** Initial text to seed into the MAIN_CONTENT slot. */
   initialText?: string;
-  /** Optional override title (otherwise extracted from initialText). */
-  title?: string;
-  /** Optional title prefix (e.g. AI name). */
-  titlePrefix?: string;
-  /** Optional subtitle shown under the title. */
-  subtitle?: string;
-  /** Optional meta (currently only `model` is used for the header tag). */
-  meta?: Pick<CardMeta, 'model'>;
   /** Initial content for structured runtime panels. */
   panels?: StreamingPanelsInit;
-  /**
-   * If true, use the "rich" structured skeleton (STATUS_BANNER + 4 collapsible
-   * panels). If false, use the legacy flat skeleton (AUX_BEFORE/AUX_AFTER).
-   * Default: true.
-   */
-  rich?: boolean;
 }
 
 export function buildStreamingAgentCard(
@@ -143,21 +129,12 @@ export function buildStreamingAgentCard(
   const initialText = opts.initialText ?? '';
   const visibleInitialText =
     initialText.trim() || '> 正在分析请求，最终结论完成后会显示在这里。';
-  // Header/summary title follows the same status-driven policy as the terminal
-  // card: an explicit title wins, otherwise a minimal status word ("生成中") —
-  // never the reply's first line. This keeps the streaming→terminal transition
-  // consistent instead of moving the first line between header and body.
-  const displayTitle = opts.title?.trim() || statusHeadline('running');
-  const useRich = opts.rich !== false;
+  // Header/summary title is a minimal status word ("生成中") — never the reply's
+  // first line. This keeps the streaming→terminal transition consistent instead
+  // of moving the first line between header and body.
+  const displayTitle = statusHeadline('running');
 
-  const header = buildHeader({
-    text: initialText,
-    status: 'running',
-    title: opts.title,
-    titlePrefix: opts.titlePrefix,
-    subtitle: opts.subtitle,
-    meta: opts.meta ? { model: opts.meta.model } : undefined,
-  });
+  const header = buildHeader({ text: initialText, status: 'running' });
 
   const mainContentEl = {
     tag: 'markdown',
@@ -186,40 +163,6 @@ export function buildStreamingAgentCard(
     streaming_mode: true,
     streaming_config: STREAMING_CONFIG,
   };
-
-  if (!useRich) {
-    return {
-      schema: '2.0',
-      config: baseConfig,
-      header,
-      body: {
-        direction: 'vertical',
-        vertical_spacing: 'medium',
-        elements: [
-          {
-            tag: 'markdown',
-            content: '',
-            element_id: CARD_ELEMENT_IDS.AUX_BEFORE,
-            text_size: 'notation',
-          },
-          mainContentEl,
-          {
-            tag: 'markdown',
-            content: '',
-            element_id: CARD_ELEMENT_IDS.AUX_AFTER,
-            text_size: 'notation',
-          },
-          interruptBtn,
-          {
-            tag: 'markdown',
-            content: '⏳ 生成中...',
-            element_id: CARD_ELEMENT_IDS.STATUS_NOTE,
-            text_size: 'notation',
-          },
-        ],
-      },
-    };
-  }
 
   // Default panel expansion for the streaming skeleton:
   // Runtime diagnostics are folded by default. The always-visible status
