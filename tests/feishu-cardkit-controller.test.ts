@@ -86,7 +86,6 @@ async function createThinkingController() {
     updateMarkdownContents(
       patches: Array<{ elementId: string; content: string }>,
     ): Promise<{ updated: string[]; failed: string[] }>;
-    updateMarkdownContent(elementId: string, content: string): Promise<void>;
     streamContent(content: string): Promise<void>;
   };
   await backend.drain();
@@ -308,14 +307,14 @@ describe('Feishu CardKit streaming controller', () => {
   });
 
   test('terminal finalization drains queued mutations before disabling streaming', async () => {
-    const { elementContent, cardSettings, cardUpdate, controller, backend } =
+    const { batchUpdate, cardSettings, cardUpdate, controller, backend } =
       await createThinkingController();
     const order: string[] = [];
     let release!: (value: { code: number }) => void;
     const pending = new Promise<{ code: number }>((resolve) => {
       release = resolve;
     });
-    elementContent.mockImplementationOnce(async () => {
+    batchUpdate.mockImplementationOnce(async () => {
       order.push('content');
       return pending;
     });
@@ -328,7 +327,9 @@ describe('Feishu CardKit streaming controller', () => {
       return { code: 0 };
     });
 
-    const mutation = backend.updateMarkdownContent('probe_slot', 'probe');
+    const mutation = backend.updateMarkdownContents([
+      { elementId: 'probe_slot', content: 'probe' },
+    ]);
     await vi.waitFor(() => expect(order).toEqual(['content']));
     const completing = controller.complete('最终答复');
     await Promise.resolve();

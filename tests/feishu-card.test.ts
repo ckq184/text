@@ -14,7 +14,6 @@ import {
 } from '../src/feishu-cards/length.js';
 import {
   CARD_ELEMENT_IDS,
-  extractTitle,
   formatDuration,
   shortModel,
   buildStatusBannerText,
@@ -237,60 +236,6 @@ describe('formatters', () => {
     expect(shortModel('claude-sonnet-4-6')).toBe('sonnet-4.6');
     expect(shortModel('claude-haiku-4-5-20251001')).toBe('haiku-4.5');
     expect(shortModel('gpt-4o-mini')).toBe('gpt-4o-mini');
-  });
-
-  test('extractTitle picks H1-H3 heading', () => {
-    expect(extractTitle('# Hello\nbody').title).toBe('Hello');
-    expect(extractTitle('## Hi\nbody').title).toBe('Hi');
-    expect(extractTitle('### Yo\nbody').title).toBe('Yo');
-    // 4 levels of # — not a heading, falls back to first-line preview
-    expect(extractTitle('#### Deep\nbody').title).toBe('Deep');
-  });
-
-  test('extractTitle falls back to first-line preview (≤40 chars)', () => {
-    const text = 'Just some plain text that has no markdown heading at all';
-    const { title, bodyStartIndex } = extractTitle(text);
-    expect(title.length).toBeLessThanOrEqual(40);
-    // First line was consumed as the title — bodyStartIndex must skip past it
-    // so the body doesn't echo the same line back (issue #488).
-    expect(bodyStartIndex).toBe(1);
-  });
-
-  test('extractTitle: single-line input yields empty body to avoid duplication', () => {
-    const text = '~/.claude 同步完成：远端已是最新，无本地变更需要推送。';
-    const { title, bodyStartIndex } = extractTitle(text);
-    expect(title).toBe(text);
-    expect(bodyStartIndex).toBe(1);
-    // Stripping past line 1 of a single-line input gives empty body
-    expect(text.split('\n').slice(bodyStartIndex).join('\n').trim()).toBe('');
-  });
-
-  test('extractTitle: long single-line input gets truncated and body still empty', () => {
-    const text =
-      'a'.repeat(60) +
-      ' end of long single line that exceeds the 40 char title cap';
-    const { title, bodyStartIndex } = extractTitle(text);
-    expect(title.length).toBeLessThanOrEqual(40);
-    expect(title.endsWith('...')).toBe(true);
-    expect(bodyStartIndex).toBe(1);
-    expect(text.split('\n').slice(bodyStartIndex).join('\n').trim()).toBe('');
-  });
-
-  test('extractTitle: multi-line fallback strips only the first non-empty line', () => {
-    const text = '\n\nFirst line summary\nSecond line detail\nThird line';
-    const { title, bodyStartIndex } = extractTitle(text);
-    expect(title).toBe('First line summary');
-    // Two leading blank lines + the first content line → bodyStartIndex = 3
-    expect(bodyStartIndex).toBe(3);
-    expect(text.split('\n').slice(bodyStartIndex).join('\n').trim()).toBe(
-      'Second line detail\nThird line',
-    );
-  });
-
-  test('extractTitle: empty input returns default title with no body', () => {
-    const { title, bodyStartIndex } = extractTitle('');
-    expect(title).toBe('Reply');
-    expect(bodyStartIndex).toBe(0);
   });
 });
 
@@ -724,28 +669,8 @@ describe('buildStreamingAgentCard', () => {
     expect(serialized).not.toContain('暂无提问');
   });
 
-  test('legacy (rich:false) streaming card keeps 5-slot flat layout', () => {
-    const card = buildStreamingAgentCard({
-      initialText: 'legacy',
-      rich: false,
-    });
-    const body = card.body as { elements: Array<Record<string, unknown>> };
-    const elementIds = body.elements.map((e) => e.element_id);
-    expect(elementIds).toEqual([
-      CARD_ELEMENT_IDS.AUX_BEFORE,
-      CARD_ELEMENT_IDS.MAIN_CONTENT,
-      CARD_ELEMENT_IDS.AUX_AFTER,
-      CARD_ELEMENT_IDS.INTERRUPT_BTN,
-      CARD_ELEMENT_IDS.STATUS_NOTE,
-    ]);
-    expect(countTag(card, 'collapsible_panel')).toBe(0);
-  });
-
   test('streaming card passes strict v2 validation', () => {
-    const card = buildStreamingAgentCard({
-      initialText: 'seed',
-      meta: { model: 'claude-opus-4-7' },
-    });
+    const card = buildStreamingAgentCard({ initialText: 'seed' });
     expect(validateV2Shape(card)).toEqual([]);
   });
 
