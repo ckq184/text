@@ -3,7 +3,7 @@
 > 来源：用户任务书（2026-12-02），依据只读审计报告（基线 `1c07bf7`）。
 > 基线 / 回滚点：`1c07bf797e848fc5775cf16d8ea0cf1e84e43d6d`（main tip，开工前 HEAD）。
 > 分支 / 工作树：`claude/slim-01-cleanup` / `.claude/worktrees/slim-01`。
-> 版本：v1.0（2026-12-02）。
+> 版本：v1.1（2026-12-02，审查后订正：isResume 三处调用点、§6 执行状态、文件数口径、follow-up 测试补强）。
 > 基线门禁：`make install` 成功；`npm run verify` 6/6 全绿（403 测试文件，3342 通过 / 23 跳过，41.5s）。
 > 任务书估计的 385 文件 / 3215 通过已漂移，以本工作树实测为准。
 
@@ -23,7 +23,7 @@
 4. 每完成一组运行 `make typecheck` 通过；整批结束 `npm run verify` 6/6、`node scripts/check-scope.mjs` 零范围外。
 5. 不新增依赖、不关类型检查、不跳测试、不屏蔽 lint、不用 `--no-verify`；不改测试断言来让测试变绿。
 6. 一次提交，格式：`refactor: slim-batch1 - 删除只测导出、死回调链与未用变量`。
-7. 预计 diff 30 个文件以内、1000 行以内；超出即停下重新分包。
+7. 预计 diff 30 个代码/测试文件以内、1000 行以内（plan 与 `.gatescope.json` 元数据不计）；实际 29 个代码/测试文件 + 2 个元数据 = 31 个路径，449 行。超出即停下重新分包。
 
 ## 3. 非目标（明确不做）
 
@@ -48,7 +48,7 @@
 - C：`src/agent-builder.ts`、`src/container-runner.ts`、`src/feishu.ts`、`src/im-callbacks/gates.ts`、`src/qq-ws.ts`、`src/routes/agent-profiles.ts`、`src/routes/agents.ts`、`src/wechat-poller.ts`、`src/ipc/file-delivery.ts`
 - 测试：`tests/channel-address.test.ts`、`tests/reply-delivery.test.ts`、`tests/ckqclaw-bootstrap.test.ts`、`tests/frontend-agent-product-contract.test.ts`、`tests/im-manager-channel-accounts.test.ts`、`tests/thesis-31-im-callbacks-split.test.ts`、`tests/channel-binding-rest-contract.test.ts`、`tests/thesis-37-single-scope-mcp.test.ts`
 
-**范围扩展请求（已在 allow 中声明，需用户批准）**：
+**范围扩展（已在 allow 中声明，理由写入提交信息）**：
 
 - `src/ipc/builder-ops.ts`：`getAgentCapabilityCatalogForBuilder(actor)` 删除未用参数后，调用点去掉实参；保留 `requireAgentBuilderActor()` 调用（授权副作用不变）。
 - `src/index.ts`：`writeGroupsSnapshot(..., registeredJids)` 删除未用参数后，调用点去掉第 4 个实参。
@@ -81,9 +81,9 @@
 
 测试处理：
 
-- `tests/im-manager-channel-accounts.test.ts`：删除 `onMessage` 相关 424/438/450/460/467-472；`pauseInbound` 对其余回调的断言保留。
+- `tests/im-manager-channel-accounts.test.ts`：删除 `onMessage` 相关 424/438/450/460/467-472；`pauseInbound` 对其余回调的断言保留。follow-up 用仍存活的 `onNewChat` 补回 resume 后的正向断言。
 - `tests/thesis-31-im-callbacks-split.test.ts`：导出契约列表去掉 `buildOnNativeContextDetected`，列表断言本身保留。
-- `tests/channel-binding-rest-contract.test.ts:103-105`：原断言钉住被删函数的实现行；拟将锚点迁移到仍存活的真实调用 `src/im-callbacks/routing.ts:56`（`const upgraded = ensureNativeContextChannelMount(chatJid, group);`），测试意图（原生线程容器首话题前只按工作区处理）与断言均保留。
+- `tests/channel-binding-rest-contract.test.ts:103-105`：锚点已迁移到仍存活的真实调用 `src/im-callbacks/routing.ts:56`（`const upgraded = ensureNativeContextChannelMount(chatJid, group);`）；follow-up 追加 `if (!upgraded) return null;` 断言，保持原「探测失败即拒绝」的钉住强度。
 
 ### C. 未用局部变量与重复接口
 
@@ -95,18 +95,18 @@
 | `src/feishu.ts:1674`               | `checkConnectionHealth`            | 从解构中删除                                                                                                                              |
 | `src/feishu.ts:1675`               | `reconnectWebSocket`               | 从解构中删除                                                                                                                              |
 | `src/im-callbacks/gates.ts:34`     | `senderImId` 参数                  | 删参数与对应 `@param` 注释；回调类型仍保留两参，少参函数可赋值                                                                            |
-| `src/qq-ws.ts:227`                 | `isResume` 参数                    | 删参数与 488/492 两处实参                                                                                                                 |
+| `src/qq-ws.ts:227`                 | `isResume` 参数                    | 删参数与 3 处实参（`qq-ws.ts` 两处 + `src/qq.ts:363`，第三处由 typecheck 发现）                                                           |
 | `src/routes/agent-profiles.ts:297` | `user`                             | 删整行；`AuthUser` 仍被 106 行使用                                                                                                        |
 | `src/routes/agent-profiles.ts:631` | `user`                             | 删整行                                                                                                                                    |
 | `src/routes/agents.ts:83`          | `imGroup` 参数                     | 删参数与 977/999/1202 三处实参                                                                                                            |
 | `src/wechat-poller.ts:217`         | `getLongpollTimeoutMs`             | 从解构中删除；input 类型字段保留                                                                                                          |
 | `src/ipc/file-delivery.ts:36-41`   | 本地 `IpcChannelOutboxDeliveryRef` | 删本地副本与上方注释，改为 `import type { ... } from './delivery-deps.js'`                                                                |
 
-## 6. 待用户拍板（阻塞实施）
+## 6. 执行前的确认项与处置（v1.1 订正）
 
-1. 批准 `src/ipc/builder-ops.ts`、`src/index.ts` 的 allow 扩展（C 组两个参数删除的必要调用点）。
-2. 批准 `channel-binding-rest-contract.test.ts` 的锚点迁移到 `routing.ts:56`；若认为测试意图与被删符号冲突，则停止另议。
-3. 批准删除 `im-manager-channel-accounts.test.ts` 中随 `onMessage` 死回调一起失效的行为断言（其余断言保留）。
+1. allow 扩展 `src/ipc/builder-ops.ts`、`src/index.ts`：已声明并按推荐项执行；确认问答未收到答复，提交 `4954db7` 中完整可见。用户随后批准 follow-up 订正。
+2. `channel-binding-rest-contract.test.ts` 锚点迁移到 `routing.ts:56`：已按推荐项执行；follow-up 追加拒绝分支断言。
+3. `im-manager-channel-accounts.test.ts` 的 `onMessage` 断言：已随死回调删除；follow-up 用仍存活的 `onNewChat` 补回 resume 正向断言。
 
 ## 7. 方法与门禁
 
@@ -117,4 +117,4 @@
 
 ## 8. 回滚
 
-工作树内 `git reset --hard 1c07bf797e848fc5775cf16d8ea0cf1e84e43d6d`（未提交前）；若已提交，回退该提交即可。分支与工作树保留给用户验收，不 push、不合并。
+工作树内 `git reset --hard 1c07bf797e848fc5775cf16d8ea0cf1e84e43d6d`（未提交前）；若已提交，回退本批提交（`4954db7` 及 follow-up）即可。分支与工作树保留给用户验收，不 push、不合并。

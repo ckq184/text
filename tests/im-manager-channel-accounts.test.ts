@@ -460,6 +460,8 @@ describe('IM manager account lifecycle', () => {
     expect(feishu.channel.isConnected()).toBe(true);
 
     manager.resumeInbound();
+    wrapped.onNewChat('feishu:chat', 'Chat');
+    expect(onNewChat).toHaveBeenCalledWith('feishu:chat#account:bot-a', 'Chat');
     await manager.disconnectAll();
   });
 
