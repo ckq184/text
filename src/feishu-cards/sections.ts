@@ -98,36 +98,6 @@ export function shortModel(model: string): string {
   return model.length > 20 ? model.slice(0, 17) + '...' : model;
 }
 
-interface TitleExtractResult {
-  title: string;
-  bodyStartIndex: number;
-}
-
-/**
- * Extract a short title (≤40 chars) from the first H1-H3 heading, or from the
- * first non-empty line. `bodyStartIndex` is the line index where the body starts
- * so the caller can strip the heading from the rendered body.
- */
-export function extractTitle(text: string): TitleExtractResult {
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    if (/^#{1,3}\s+/.test(lines[i])) {
-      return {
-        title: lines[i].replace(/^#+\s*/, '').trim(),
-        bodyStartIndex: i + 1,
-      };
-    }
-    const firstLine = lines[i].replace(/[*_`#\[\]]/g, '').trim();
-    const title =
-      firstLine.length > 40
-        ? firstLine.slice(0, 37) + '...'
-        : firstLine || 'Reply';
-    return { title, bodyStartIndex: i + 1 };
-  }
-  return { title: 'Reply', bodyStartIndex: 0 };
-}
-
 /**
  * Minimal status word shown as the header title when no explicit title is
  * provided. Never derive the title from the body's first line — that was the
