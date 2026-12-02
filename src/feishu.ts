@@ -1024,8 +1024,7 @@ export function createFeishuConnection(
   // bot open_id 拉取、指数退避与 lazy refetch 自愈已抽至 ./feishu-bot-info.ts
   // （ISSUE-12 单元 2.1 原文搬运）；外层 client 为可变 let，经访问器注入。
   const botInfoRefresher = createFeishuBotInfoRefresher(() => client);
-  const { fetchBotOpenIdOnce, fetchBotOpenIdWithRetry, ensureBotOpenIdFresh } =
-    botInfoRefresher;
+  const { fetchBotOpenIdWithRetry, ensureBotOpenIdFresh } = botInfoRefresher;
 
   // 入站三段准入决策（受众门 / mention 门 fail-closed / 路由准入 + 首条 P2P
   // DM 自举 + 群聊 @bot 前缀归一）已抽至 ./feishu-inbound-admission.ts
@@ -1668,12 +1667,7 @@ export function createFeishuConnection(
   // 恢复 recoverQueuedInbox、2.3 runBackfill 经 deps 同名注入，搬运体内
   // 调用点逐字节不变。getWsConnectionState 的唯一调用方
   // checkConnectionHealth 已随迁，不进本文件绑定，经工厂返回面保留。
-  const {
-    startHealthMonitor,
-    stopHealthMonitor,
-    checkConnectionHealth,
-    reconnectWebSocket,
-  } = createFeishuWsLifecycle({
+  const { startHealthMonitor, stopHealthMonitor } = createFeishuWsLifecycle({
     config,
     getWsClient: () => wsClient,
     setWsClient: (ws) => {

@@ -26,13 +26,8 @@ import { getImCallbacksHost } from './host.js';
 /**
  * Mention gating callback: when bot is NOT @mentioned in a group chat,
  * return true to process the message anyway, false to drop it.
- *
- * @param senderImId - 发送者的 IM 标识符（如飞书 open_id），用于 owner_mentioned 模式
  */
-export function shouldProcessGroupMessage(
-  chatJid: string,
-  senderImId?: string,
-): boolean {
+export function shouldProcessGroupMessage(chatJid: string): boolean {
   const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
   if (!group) return false;
 

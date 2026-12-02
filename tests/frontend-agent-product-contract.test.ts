@@ -15,7 +15,6 @@ import { buildTaskWorkspacePatch } from '../web/src/utils/task-edit';
 import type { GroupEntry } from '../web/src/utils/group-utils';
 import {
   getAgentContextSource,
-  withAgentContextSource,
   type AgentProfileRuntimePolicy,
 } from '../web/src/types';
 
@@ -43,10 +42,6 @@ describe('Agent-first frontend product contracts', () => {
 
     expect(getAgentContextSource(managedPolicy)).toBe('managed');
     expect(getAgentContextSource({})).toBe('managed');
-    expect(withAgentContextSource(managedPolicy, 'host_claude')).toEqual({
-      ...managedPolicy,
-      context: { source: 'host_claude' },
-    });
   });
 
   it('shows the legacy built-in Agent name as CKQClaw', () => {

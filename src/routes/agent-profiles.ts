@@ -294,7 +294,6 @@ agentProfileRoutes.delete('/:id/avatar', authMiddleware, (c) => {
 });
 
 agentProfileRoutes.patch('/:id', authMiddleware, async (c) => {
-  const user = c.get('user') as AuthUser;
   const id = c.req.param('id');
   const body = await c.req.json().catch(() => ({}));
   const parsed = AgentProfilePatchSchema.safeParse(body);
@@ -628,7 +627,6 @@ agentProfileRoutes.delete('/:id', authMiddleware, async (c) => {
 });
 
 agentProfileRoutes.post('/:id/runtime-cleanup', authMiddleware, async (c) => {
-  const user = c.get('user') as AuthUser;
   const id = c.req.param('id');
   return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () =>
     withAgentProfileLocks([id], async () => {

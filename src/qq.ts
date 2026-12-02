@@ -73,7 +73,6 @@ export interface QQConnection {
     fileName?: string,
   ): Promise<void>;
   sendFile(chatId: string, filePath: string, fileName: string): Promise<void>;
-  sendChatAction(chatId: string, action: 'typing'): Promise<void>;
   isConnected(): boolean;
   /** Send a C2C stream message chunk. Returns { id } on first chunk. */
   sendStreamMessage(
@@ -361,7 +360,7 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
 
         // Get gateway and connect WebSocket
         const gatewayUrl = await getGatewayUrl();
-        await connectWs(opts, gatewayUrl, false);
+        await connectWs(opts, gatewayUrl);
       } catch (err) {
         logger.error({ err }, 'QQ initial connection failed');
         lastErrorIsTransient = isTransientError(err);
@@ -488,10 +487,6 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
         logger.error({ err, chatId, fileName }, 'Failed to send QQ file');
         throw err;
       }
-    },
-
-    async sendChatAction(_chatId: string, _action: 'typing'): Promise<void> {
-      // QQ Bot API v2 does not support typing indicators
     },
 
     isConnected(): boolean {

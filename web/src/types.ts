@@ -158,16 +158,6 @@ export function getAgentContextSource(
   return policy?.context?.source === 'host_claude' ? 'host_claude' : 'managed';
 }
 
-export function withAgentContextSource(
-  policy: AgentProfileRuntimePolicy,
-  source: AgentContextSource,
-): AgentProfileRuntimePolicy {
-  return {
-    ...policy,
-    context: { ...policy.context, source },
-  };
-}
-
 interface AgentProfileWorkspaceRuntimeSession {
   runtime_agent_id: string;
   sdk_session_id: string;

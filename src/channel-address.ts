@@ -92,20 +92,6 @@ export function channelConversationJid(jid: string): string {
     : `${prefix}${parsed.externalChatId}`;
 }
 
-export function channelAddressKey(input: {
-  provider: string;
-  channelAccountId: string | null;
-  externalChatId: string;
-  threadId?: string | null;
-}): string {
-  return [
-    input.provider,
-    input.channelAccountId ?? 'legacy',
-    input.externalChatId,
-    input.threadId ?? '',
-  ].join('\u0000');
-}
-
 export function isJidForChannelAccount(
   jid: string,
   channelAccountId: string,

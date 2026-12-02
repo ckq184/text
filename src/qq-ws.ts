@@ -224,7 +224,6 @@ export function createQQWsSession(state: QQWsSessionState) {
   async function connectWs(
     opts: QQWsConnectOpts,
     gatewayUrl: string,
-    isResume: boolean = false,
   ): Promise<void> {
     if (getStopping()) return;
 
@@ -485,11 +484,11 @@ export function createQQWsSession(state: QQWsSessionState) {
       try {
         if (getSessionId() && getResumeGatewayUrl()) {
           // Try to resume
-          await connectWs(opts, getResumeGatewayUrl()!, true);
+          await connectWs(opts, getResumeGatewayUrl()!);
         } else {
           // Fresh connection
           const url = await getGatewayUrl();
-          await connectWs(opts, url, false);
+          await connectWs(opts, url);
         }
       } catch (err) {
         logger.error({ err }, 'QQ reconnect failed');

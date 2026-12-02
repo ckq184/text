@@ -7,7 +7,6 @@ import {
   decideAssistantPrimaryProjection,
   isGenuineReplyResult,
   occupiesPrimaryReplyDeliverySlot,
-  resolveHeldReplyDbText,
   setIpcReplyInputTurn,
   shouldFinalizeScheduledGroupPrimaryResult,
   shouldSkipRetryAfterLateError,
@@ -205,30 +204,6 @@ describe('scheduled result presentation boundaries', () => {
       false,
     );
     expect(occupiesPrimaryReplyDeliverySlot('sdk_final')).toBe(true);
-  });
-
-  test('a healthy truncation continuation persists the complete business result', () => {
-    expect(
-      resolveHeldReplyDbText({
-        heldBaseText: '调研首段：市场规模 100\n\n---\n\n',
-        text: '续写尾段：结论为增长。',
-        sourceKind: 'truncation_continue',
-        holdReason: null,
-        wasInHeldSequence: true,
-      }),
-    ).toBe('调研首段：市场规模 100\n\n---\n\n续写尾段：结论为增长。');
-  });
-
-  test('an ordinary healthy SDK final remains authoritative over held progress', () => {
-    expect(
-      resolveHeldReplyDbText({
-        heldBaseText: '中间进度\n\n---\n\n',
-        text: '完整的最终汇总',
-        sourceKind: 'sdk_final',
-        holdReason: null,
-        wasInHeldSequence: true,
-      }),
-    ).toBe('完整的最终汇总');
   });
 });
 

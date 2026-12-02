@@ -96,13 +96,14 @@ describe('channel binding REST contract', () => {
   });
 
   test('a detected native-thread container is workspace-only before its first topic', () => {
-    const nativeContext = read('src/im-callbacks/native-context.ts');
+    const routing = read('src/im-callbacks/routing.ts');
     const agents = read('src/routes/agents.ts');
     const config = read('src/routes/config.ts');
 
-    expect(nativeContext).toContain(
-      'return ensureNativeContextChannelMount(chatJid, group) !== null',
+    expect(routing).toContain(
+      'const upgraded = ensureNativeContextChannelMount(chatJid, group);',
     );
+    expect(routing).toContain('if (!upgraded) return null;');
     for (const source of [agents, config]) {
       expect(source).toContain(
         'Native thread containers can only bind to a workspace',
