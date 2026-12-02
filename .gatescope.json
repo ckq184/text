@@ -1,9 +1,9 @@
 {
-  "task": "SLIM-06a 拆出任务通知模块（审计 #8 第一批）",
-  "base": "7f0cb0c23573b5e45431a00a70b489ce3830927f",
+  "task": "SLIM-06b 通知队列函数收尾迁移（审计 #8 第二批）",
+  "base": "f52bfef3ac73afb5e238c5fbd9521728ac2069d6",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-06a-plan.md",
+    "docs/SLIM-06b-plan.md",
     "docs/审查记录.md",
     "src/db/task-notifications.ts",
     "src/db/tasks.ts",
