@@ -126,17 +126,15 @@ describe('workspace interaction_mode API', () => {
       agent_profile_id: profile.id,
     });
 
-    const workspaceDetail = await workspaceRoutes.request(
-      `/${encodeURIComponent(created.jid)}`,
-      { method: 'GET' },
-    );
-    expect(workspaceDetail.status).toBe(200);
-    await expect(workspaceDetail.json()).resolves.toMatchObject({
-      workspace: {
+    const workspaceList = await workspaceRoutes.request('/', { method: 'GET' });
+    expect(workspaceList.status).toBe(200);
+    const workspaceListBody = await workspaceList.json();
+    expect(workspaceListBody.workspaces).toContainEqual(
+      expect.objectContaining({
         jid: created.jid,
         interaction_mode: 'proactive',
-      },
-    });
+      }),
+    );
   });
 
   test('normalizes the legacy persona API value to proactive', async () => {

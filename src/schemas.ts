@@ -534,33 +534,6 @@ export const WorkspaceMemoryVersionsQuerySchema = z
   })
   .strict();
 
-export const CkqclawOwnerProfileMutationSchema = z.discriminatedUnion(
-  'action',
-  [
-    z
-      .object({
-        action: z.literal('set'),
-        preferredAddress: z.string().trim().min(1).max(200),
-        expectedRevision: z.number().int().min(0).optional(),
-        idempotencyKey: z.string().trim().min(1).max(128).optional(),
-      })
-      .strict(),
-    z
-      .object({
-        action: z.literal('clear'),
-        expectedRevision: z.number().int().positive(),
-        idempotencyKey: z.string().trim().min(1).max(128).optional(),
-      })
-      .strict(),
-    z
-      .object({
-        action: z.literal('skip'),
-        expectedOnboardingRevision: z.number().int().min(0).optional(),
-      })
-      .strict(),
-  ],
-);
-
 export const GroupPatchSchema = z.object({
   name: z.string().min(1).max(MAX_GROUP_NAME_LEN).optional(),
   is_pinned: z.boolean().optional(),
@@ -800,11 +773,3 @@ export const UnifiedProviderSecretsSchema = z
     },
     { message: 'At least one secret field must be provided' },
   );
-
-export const BalancingConfigSchema = z.object({
-  strategy: z
-    .enum(['round-robin', 'weighted-round-robin', 'failover'])
-    .optional(),
-  unhealthyThreshold: z.number().int().min(1).max(20).optional(),
-  recoveryIntervalMs: z.number().int().min(30000).max(3600000).optional(),
-});

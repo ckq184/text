@@ -36,7 +36,6 @@ import {
   UnifiedProviderCreateSchema,
   UnifiedProviderPatchSchema,
   UnifiedProviderSecretsSchema,
-  BalancingConfigSchema,
 } from '../schemas.js';
 import {
   appendClaudeConfigAudit,
@@ -45,7 +44,6 @@ import {
   getDefaultProviderId,
   setDefaultProvider,
   getBalancingConfig,
-  saveBalancingConfig,
   createProvider,
   updateProvider,
   updateProviderSecrets,
@@ -55,7 +53,6 @@ import {
   getAppearanceConfig,
   saveAppearanceConfig,
   getSystemSettings,
-  getEffectiveExternalDir,
   getContainerEnvConfig,
   saveSystemSettings,
 } from '../runtime-config.js';
@@ -543,20 +540,6 @@ async function mutateClaudeConfigForAllGroups<T>(
     );
     return { value: committed?.value, applied };
   }
-}
-
-async function applyClaudeConfigToAllGroups(
-  actor: string,
-  metadata?: Record<string, unknown>,
-  options?: ApplyOptions,
-): Promise<ClaudeApplyResultPayload> {
-  const result = await mutateClaudeConfigForAllGroups(
-    actor,
-    metadata,
-    () => undefined,
-    options,
-  );
-  return result.applied;
 }
 
 // --- Routes ---
@@ -1068,48 +1051,6 @@ configRoutes.get('/claude/providers/health', authMiddleware, (c) => {
   return c.json({ statuses: providerPool.getHealthStatuses() });
 });
 
-// ─── PUT /claude/balancing — 更新负载均衡参数 ─────
-configRoutes.put('/claude/balancing', authMiddleware, async (c) => {
-  const body = await c.req.json().catch(() => ({}));
-  const validation = BalancingConfigSchema.safeParse(body);
-  if (!validation.success) {
-    return zodBadRequest(c, validation.error, 'body-format');
-  }
-
-  const actor = (c.get('user') as AuthUser).username;
-
-  try {
-    const saved = saveBalancingConfig(validation.data);
-    appendClaudeConfigAudit(actor, 'update_balancing', [
-      ...Object.keys(validation.data),
-    ]);
-    return c.json(saved);
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Failed to update balancing';
-    return c.json({ error: message }, 400);
-  }
-});
-
-// ─── POST /claude/apply — 应用配置到所有容器 ─────
-configRoutes.post('/claude/apply', authMiddleware, async (c) => {
-  const actor = (c.get('user') as AuthUser).username;
-  try {
-    return await withClaudeConfigMutationLock(async () => {
-      const result = await applyClaudeConfigToAllGroups(actor, {
-        trigger: 'manual_provider_apply',
-      });
-      if (!result.success) {
-        return c.json(result, 503);
-      }
-      return c.json(result);
-    });
-  } catch (err) {
-    logger.error({ err }, 'Failed to apply Claude config to all groups');
-    return c.json({ error: 'Server not initialized' }, 500);
-  }
-});
-
 // ─── Helpers ────────────────────────────────────────────────────
 
 /** Persist a RegisteredGroup update and sync to the in-memory cache. */
@@ -1484,75 +1425,6 @@ configRoutes.put('/host-integration', authMiddleware, async (c) => {
 
     return c.json(response);
   });
-});
-
-// ─── External Claude resources ──────────────────────────────────────
-
-configRoutes.get('/external-resources', authMiddleware, (c) => {
-  const effectiveDir = getEffectiveExternalDir();
-
-  const result: {
-    dir: string;
-    rules: Array<{ name: string; size: number }>;
-    claudeMd: string | null;
-  } = { dir: effectiveDir, rules: [], claudeMd: null };
-
-  // Rules
-  const rulesDir = path.join(effectiveDir, 'rules');
-  try {
-    if (fs.existsSync(rulesDir)) {
-      for (const entry of fs.readdirSync(rulesDir, { withFileTypes: true })) {
-        if (!entry.isFile() && !entry.isSymbolicLink()) continue;
-        try {
-          const st = fs.statSync(path.join(rulesDir, entry.name));
-          result.rules.push({ name: entry.name, size: st.size });
-        } catch {
-          /* skip */
-        }
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-
-  // CLAUDE.md
-  const claudeMdPath = path.join(effectiveDir, 'CLAUDE.md');
-  try {
-    if (fs.existsSync(claudeMdPath)) {
-      const content = fs.readFileSync(claudeMdPath, 'utf-8');
-      result.claudeMd =
-        content.length > 10000
-          ? content.slice(0, 10000) + '\n...(截断)'
-          : content;
-    }
-  } catch {
-    /* ignore */
-  }
-
-  return c.json(result);
-});
-
-// Read a single rule file content
-configRoutes.get('/external-resources/rule', authMiddleware, (c) => {
-  const name = c.req.query('name');
-  if (!name || name.includes('/') || name.includes('..')) {
-    return c.text('Invalid name', 400);
-  }
-  const effectiveDir = getEffectiveExternalDir();
-  const filePath = path.join(effectiveDir, 'rules', name);
-  try {
-    const resolved = fs.realpathSync(filePath);
-    // 确保解析后的路径仍在 rules 目录内
-    if (
-      !resolved.startsWith(fs.realpathSync(path.join(effectiveDir, 'rules')))
-    ) {
-      return c.text('Forbidden', 403);
-    }
-    const content = fs.readFileSync(resolved, 'utf-8');
-    return c.text(content);
-  } catch {
-    return c.text('Not found', 404);
-  }
 });
 
 // ─── IM Binding management (bindings panoramic page) ────────────
