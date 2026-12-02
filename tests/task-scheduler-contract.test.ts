@@ -128,7 +128,6 @@ const db = await import('../src/db.js');
 const {
   cancelTaskRunNow,
   computeNextRunForTaskResume,
-  deliverPersistedNotificationPayload,
   getRunningTaskIds,
   hasAuthoritativeScheduledGroupTerminal,
   processClaimedTaskRunNotification,
@@ -138,6 +137,8 @@ const {
   shouldFinalizeScheduledRunOutput,
   triggerTaskNow,
 } = await import('../src/task-scheduler.js');
+const { deliverPersistedNotificationPayload } =
+  await import('../src/task-notification.js');
 
 const GROUP_JID = 'web:task-contract';
 const GROUP_FOLDER = 'task-contract';
