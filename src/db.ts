@@ -20,7 +20,7 @@
  *   加列用 `ALTER TABLE ... ADD COLUMN` 前先 PRAGMA table_info 判存在。
  * - 每次升级前强制备份（enforcePreMigrationBackup），拒绝降级打开。
  */
-import Database from './sqlite-compat.js';
+import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { STORE_DIR } from './config.js';

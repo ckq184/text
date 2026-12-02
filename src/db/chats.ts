@@ -756,8 +756,7 @@ export function deleteChatHistory(chatJid: string): void {
 }
 
 export function deleteMessagesForChatJid(chatJid: string): void {
-  getDatabase().prepare('DELETE FROM messages WHERE chat_jid = ?').run(chatJid);
-  getDatabase().prepare('DELETE FROM chats WHERE jid = ?').run(chatJid);
+  deleteChatHistory(chatJid);
 }
 
 export function getMessage(
