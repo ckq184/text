@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import WebSocket from 'ws';
 import { logger } from './logger.js';
 import { splitTextChunks, createDedupCache } from './im-utils.js';
+import { REJECT_COOLDOWN_MS } from './im-inbound-pipeline.js';
 import { ProcessingLock } from './im-safety/index.js';
 import { isTransientError } from './qq-reconnect.js';
 import { createQQTokenManager } from './qq-token.js';
@@ -160,7 +161,6 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
 
   // Rate-limit rejection messages
   const rejectTimestamps = new Map<string, number>();
-  const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 
   // ─── Token Management ──────────────────────────────────────
   // getAccessToken / refreshToken 及其专属状态（tokenInfo /
@@ -243,10 +243,11 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
   // 以 kind 参数承载全部差异点（双态保留，不合并选边），工厂返回
   // handleC2CMessage / handleGroupMessage 原名入口，2.14 qq-ws 的
   // onC2CMessage / onGroupMessage 接线行零改动。dedup / processingLock /
-  // rejectTimestamps / REJECT_COOLDOWN_MS 状态本体留守本文件状态区
-  // （disconnect 清理行逐字节不变，2.14 状态留守同款）；lastIncomingMsgId
-  // 于 2.16 随流式状态簇迁至 ./qq-stream.ts，本接线经其返回面同名 Map
-  // 注入（同一实例，写入点随 c2c 分支在 qq-inbound）。本块须置于 WS 接线之前：
+  // rejectTimestamps 状态本体留守本文件状态区，REJECT_COOLDOWN_MS 改由
+  // ./im-inbound-pipeline 导出并同名注入（disconnect 清理行逐字节不变，
+  // 2.14 状态留守同款）；lastIncomingMsgId 于 2.16 随流式状态簇迁至
+  // ./qq-stream.ts，本接线经其返回面同名 Map 注入（同一实例，写入点随
+  // c2c 分支在 qq-inbound）。本块须置于 WS 接线之前：
   // 入口为 const 解构（非函数声明提升），onC2CMessage 值引用要求先于此
   // 完成求值。
   const { handleC2CMessage, handleGroupMessage } = createQQInboundProcessor({

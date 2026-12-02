@@ -14,6 +14,7 @@
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { logger } from './logger.js';
 import { createDedupCache } from './im-utils.js';
+import { REJECT_COOLDOWN_MS } from './im-inbound-pipeline.js';
 import { createWeChatApiClient, DEFAULT_BASE_URL } from './wechat-api.js';
 import { createWeChatSender } from './wechat-outbound.js';
 import { createWeChatMedia } from './wechat-media.js';
@@ -342,7 +343,6 @@ export function createWeChatConnection(
 
   // Avoid turning an unauthorized sender into a reply-amplification source.
   const rejectTimestamps = new Map<string, number>();
-  const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 
   // Message deduplication: key -> timestamp
   // LRU deduplication cache（共享 helper）
@@ -472,7 +472,8 @@ export function createWeChatConnection(
   // 机械替换，仅 opts 形参类型收窄为 WeChatInboundConnectOpts 结构子集，
   // 2.15 qq-inbound ④同款）。状态留守+引用注入（disconnect / connect 清理
   // 行逐字节不变，2.15 同款）：dedup / knownJids / contextTokenCache /
-  // rejectTimestamps / REJECT_COOLDOWN_MS——contextTokenCache 与 2.18
+  // rejectTimestamps 留守本文件，REJECT_COOLDOWN_MS 改由
+  // ./im-inbound-pipeline 导出后同名注入；contextTokenCache 与 2.18
   // contextTokens 注入为同一 Map 实例，写读语义不变。
   // sendMessageApi（2.18 返回面）/ processImageItem / processFileItem
   //（2.19 返回面）同名透传；MESSAGE_TYPE_BOT / MESSAGE_ITEM_TYPE_TEXT /
