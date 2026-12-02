@@ -1,11 +1,14 @@
 /**
- * THESIS-32：db.ts 任务域拆分契约。
+ * THESIS-32 / SLIM-06a：db.ts 任务域拆分契约。
  *
- * 锁定四件事：
- * 1. 51 个任务函数与 5 个通知载荷类型由 src/db/tasks.ts 定义，src/db.ts 不再定义；
- * 2. src/db.ts 经 './db/tasks.js' 再导出全部函数与类型；
- * 3. 再导出恒等：db[name] === tasks[name]；
- * 4. 生产代码不得绕过 src/db.ts 直接导入 src/db/**。
+ * 锁定五件事：
+ * 1. 47 个任务函数由 src/db/tasks.ts 定义，4 个通知函数与 5 个通知载荷类型
+ *    由 src/db/task-notifications.ts 定义，src/db.ts 不再定义；
+ * 2. src/db.ts 分别经 './db/tasks.js' / './db/task-notifications.js' 再导出；
+ * 3. 再导出恒等：db[name] 与归属模块同名值恒等；类型在运行时被擦除，
+ *    归属由「唯一定义处 + db.ts 类型导出块」逐名字断言；
+ * 4. 生产代码不得绕过 src/db.ts 直接导入 src/db/**；
+ * 5. 通知模块不得导入 './tasks.js'，也不得运行时导入 ../db.js（避免反向环）。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,8 +19,8 @@ const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
 
-/** 任务定义 / 运行 / 通知 / 日志访问器（base e3aa7dc: src/db.ts:1227–4530 + :8373–8388）。 */
-const TASK_FUNCTIONS = [
+/** 任务定义 / 运行 / 日志访问器（仍留在 src/db/tasks.ts）。 */
+const REMAINING_TASK_FUNCTIONS = [
   'createTask',
   'getTaskById',
   'getAllTasks',
@@ -53,10 +56,6 @@ const TASK_FUNCTIONS = [
   'storeScheduledGroupWorkspaceResultAndFinalize',
   'cancelTaskRun',
   'cancelDeliveredGroupTaskRunWithWorkspaceIntent',
-  'recordTaskRunNotificationReceipt',
-  'recordGroupWorkspaceProjectionFailureAndFinalize',
-  'replaceTaskRunNotificationReceipt',
-  'finalizeTaskRunNotificationIfPending',
   'claimNextTaskRunNotification',
   'finalizeExpiredTaskRunNotificationAttempts',
   'renewTaskRunNotificationLease',
@@ -71,7 +70,16 @@ const TASK_FUNCTIONS = [
   'getTaskRunLogs',
 ] as const;
 
-const TASK_TYPES = [
+/** 已搬入 src/db/task-notifications.ts 的 4 个通知函数。 */
+const NOTIFICATION_FUNCTIONS = [
+  'recordTaskRunNotificationReceipt',
+  'recordGroupWorkspaceProjectionFailureAndFinalize',
+  'replaceTaskRunNotificationReceipt',
+  'finalizeTaskRunNotificationIfPending',
+] as const;
+
+/** 已搬入 src/db/task-notifications.ts 的 5 个通知载荷类型。 */
+const NOTIFICATION_TYPES = [
   'TaskRunTextNotificationPayload',
   'TaskRunAtomicNotificationPayload',
   'TaskRunNotificationPayload',
@@ -79,10 +87,17 @@ const TASK_TYPES = [
   'ClaimedTaskRunNotification',
 ] as const;
 
-/** 取 `export { ... } from './db/tasks.js'` 花括号内的名称集合。 */
-function namesInExportBlock(source: string, kind: 'export' | 'export type') {
+/** 取指定模块 `export { ... } from '...'` 花括号内的名称集合。 */
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function namesInExportBlock(
+  source: string,
+  kind: 'export' | 'export type',
+  module: './db/tasks.js' | './db/task-notifications.js',
+) {
   const pattern = new RegExp(
-    `${kind}\\s*\\{([^}]*)\\}\\s*from\\s*'\\./db/tasks\\.js'`,
+    `${kind}\\s*\\{([^}]*)\\}\\s*from\\s*'${escapeRegExp(module)}'`,
     'g',
   );
   const names = new Set<string>();
@@ -96,55 +111,130 @@ function namesInExportBlock(source: string, kind: 'export' | 'export type') {
 }
 
 describe('THESIS-32 db 任务域拆分', () => {
-  test('src/db/tasks.ts 定义 51 个任务函数', () => {
-    const source = read('src/db/tasks.ts');
-    expect(TASK_FUNCTIONS).toHaveLength(51);
-    for (const name of TASK_FUNCTIONS) {
-      expect(source, `${name} 应定义在 src/db/tasks.ts`).toMatch(
+  test('任务函数按模块归属：47 个在 tasks.ts，4 个在 task-notifications.ts', () => {
+    const tasks = read('src/db/tasks.ts');
+    const notifications = read('src/db/task-notifications.ts');
+    expect(REMAINING_TASK_FUNCTIONS).toHaveLength(47);
+    expect(NOTIFICATION_FUNCTIONS).toHaveLength(4);
+    expect(
+      REMAINING_TASK_FUNCTIONS.length + NOTIFICATION_FUNCTIONS.length,
+    ).toBe(51);
+    for (const name of REMAINING_TASK_FUNCTIONS) {
+      expect(tasks, `${name} 应定义在 src/db/tasks.ts`).toMatch(
         new RegExp(`export function ${name}\\b`),
       );
     }
-  });
-
-  test('src/db/tasks.ts 定义 5 个通知载荷类型', () => {
-    const source = read('src/db/tasks.ts');
-    expect(TASK_TYPES).toHaveLength(5);
-    for (const name of TASK_TYPES) {
-      expect(source, `${name} 应定义在 src/db/tasks.ts`).toMatch(
-        new RegExp(`export (interface|type) ${name}\\b`),
+    for (const name of NOTIFICATION_FUNCTIONS) {
+      expect(tasks, `${name} 不应再定义于 src/db/tasks.ts`).not.toMatch(
+        new RegExp(`(?:export )?function ${name}\\b`),
       );
+      expect(
+        notifications,
+        `${name} 应定义在 src/db/task-notifications.ts`,
+      ).toMatch(new RegExp(`export function ${name}\\b`));
     }
   });
 
-  test('src/db.ts 不再定义任务域符号，只从 ./db/tasks.js 再导出', () => {
+  test('src/db/task-notifications.ts 定义 5 个通知载荷类型，tasks.ts 不再定义', () => {
+    const notifications = read('src/db/task-notifications.ts');
+    const tasks = read('src/db/tasks.ts');
+    expect(NOTIFICATION_TYPES).toHaveLength(5);
+    for (const name of NOTIFICATION_TYPES) {
+      expect(
+        notifications,
+        `${name} 应定义在 src/db/task-notifications.ts`,
+      ).toMatch(new RegExp(`export (interface|type) ${name}\\b`));
+      expect(tasks, `${name} 不应再定义于 src/db/tasks.ts`).not.toMatch(
+        new RegExp(`(?:export )?(interface|type) ${name}\\b`),
+      );
+    }
+    // §4c 批准：TaskRunRow 随 A 段迁入，tasks.ts 仅类型回导。
+    expect(notifications).toMatch(/export interface TaskRunRow\b/);
+    expect(tasks).not.toMatch(/(?:export )?interface TaskRunRow\b/);
+  });
+
+  test('src/db.ts 不再定义任务域符号，按模块归属再导出', () => {
     const source = read('src/db.ts');
-    for (const name of TASK_FUNCTIONS) {
+    for (const name of [
+      ...REMAINING_TASK_FUNCTIONS,
+      ...NOTIFICATION_FUNCTIONS,
+    ]) {
       expect(source, `${name} 不应仍定义在 src/db.ts`).not.toMatch(
-        new RegExp(`export function ${name}\\b`),
+        new RegExp(`(?:export )?function ${name}\\b`),
       );
     }
-    for (const name of TASK_TYPES) {
+    for (const name of NOTIFICATION_TYPES) {
       expect(source, `${name} 不应仍定义在 src/db.ts`).not.toMatch(
-        new RegExp(`export (interface|type) ${name}\\b`),
+        new RegExp(`(?:export )?(interface|type) ${name}\\b`),
       );
     }
 
-    const valueExports = namesInExportBlock(source, 'export');
-    for (const name of TASK_FUNCTIONS) {
-      expect(valueExports, `src/db.ts 应再导出 ${name}`).toContain(name);
+    const taskValueExports = namesInExportBlock(
+      source,
+      'export',
+      './db/tasks.js',
+    );
+    const notificationValueExports = namesInExportBlock(
+      source,
+      'export',
+      './db/task-notifications.js',
+    );
+    for (const name of REMAINING_TASK_FUNCTIONS) {
+      expect(
+        taskValueExports,
+        `src/db.ts 应经 tasks.js 再导出 ${name}`,
+      ).toContain(name);
+      expect(
+        notificationValueExports,
+        `${name} 不应出现在 task-notifications.js 导出块`,
+      ).not.toContain(name);
     }
-    const typeExports = namesInExportBlock(source, 'export type');
-    for (const name of TASK_TYPES) {
-      expect(typeExports, `src/db.ts 应再导出类型 ${name}`).toContain(name);
+    for (const name of NOTIFICATION_FUNCTIONS) {
+      expect(
+        notificationValueExports,
+        `src/db.ts 应经 task-notifications.js 再导出 ${name}`,
+      ).toContain(name);
+      expect(
+        taskValueExports,
+        `${name} 不应出现在 tasks.js 导出块`,
+      ).not.toContain(name);
+    }
+
+    const taskTypeExports = namesInExportBlock(
+      source,
+      'export type',
+      './db/tasks.js',
+    );
+    const notificationTypeExports = namesInExportBlock(
+      source,
+      'export type',
+      './db/task-notifications.js',
+    );
+    for (const name of NOTIFICATION_TYPES) {
+      expect(
+        notificationTypeExports,
+        `src/db.ts 应经 task-notifications.js 再导出类型 ${name}`,
+      ).toContain(name);
+      expect(
+        taskTypeExports,
+        `${name} 不应出现在 tasks.js 类型导出块`,
+      ).not.toContain(name);
     }
   });
 
-  test('再导出恒等：db[name] === tasks[name]', async () => {
+  test('再导出恒等：db[name] 与归属模块定义一致', async () => {
     const db = await import('../src/db.js');
     const tasks = await import('../src/db/tasks.js');
-    for (const name of TASK_FUNCTIONS) {
+    const notifications = await import('../src/db/task-notifications.js');
+    for (const name of REMAINING_TASK_FUNCTIONS) {
       expect(typeof tasks[name], `${name} 应为函数`).toBe('function');
       expect(db[name], `${name} 经 db.js 再导出应恒等`).toBe(tasks[name]);
+    }
+    for (const name of NOTIFICATION_FUNCTIONS) {
+      expect(typeof notifications[name], `${name} 应为函数`).toBe('function');
+      expect(db[name], `${name} 经 db.js 再导出应恒等`).toBe(
+        notifications[name],
+      );
     }
   });
 
@@ -188,15 +278,20 @@ describe('THESIS-32 db 任务域拆分', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('src/db/tasks.ts 不以运行时值导入 ../db.js（避免反向环）', () => {
-    const source = read('src/db/tasks.ts');
-    // 允许 `typeof import('../db.js').storeMessageDirect` 这一处类型查询。
-    const withoutTypeQuery = source.replace(
-      /typeof\s+import\('\.\.\/db\.js'\)/g,
-      '',
-    );
-    expect(withoutTypeQuery).not.toContain("'../db.js'");
-    expect(withoutTypeQuery).not.toContain('"../db.js"');
+  test('db 子模块不以运行时值导入 ../db.js，通知模块也不导入 tasks.ts（避免反向环）', () => {
+    for (const file of ['src/db/tasks.ts', 'src/db/task-notifications.ts']) {
+      const source = read(file);
+      // 允许 `typeof import('../db.js').storeMessageDirect` 这一处类型查询。
+      const withoutTypeQuery = source.replace(
+        /typeof\s+import\('\.\.\/db\.js'\)/g,
+        '',
+      );
+      expect(withoutTypeQuery, file).not.toContain("'../db.js'");
+      expect(withoutTypeQuery, file).not.toContain('"../db.js"');
+    }
+    const notifications = read('src/db/task-notifications.ts');
+    expect(notifications).not.toContain("'./tasks.js'");
+    expect(notifications).not.toContain('"./tasks.js"');
   });
 
   test('生产入口仍可用：db.js 暴露 initDatabase 与任务访问器', async () => {
