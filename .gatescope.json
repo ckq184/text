@@ -1,12 +1,11 @@
 {
-  "task": "SLIM-07 拆出调度器通知追踪与投递段（审计 #8）",
-  "base": "da0ba1688749db4c456aa35b22d933a59985ed08",
+  "task": "SLIM-08 拆出 GroupQueue 暂停与 IPC 回收支撑（审计 #8）",
+  "base": "3350380401e58b4e54bd0c7ffeea51b21d2cae66",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-07-plan.md",
+    "docs/SLIM-08-plan.md",
     "docs/审查记录.md",
-    "src/task-notification.ts",
-    "src/task-scheduler.ts",
-    "tests/task-scheduler-contract.test.ts"
+    "src/group-queue-support.ts",
+    "src/group-queue.ts"
   ]
 }
