@@ -421,7 +421,6 @@ describe('IM manager account lifecycle', () => {
     const manager = new IMConnectionManager();
     const feishu = fakeChannel('feishu');
     const onNewChat = vi.fn();
-    const onMessage = vi.fn();
     const onAgentMessage = vi.fn();
     const onCommand = vi.fn().mockResolvedValue('ok');
     const resolveEffectiveChatJid = vi.fn().mockReturnValue({
@@ -435,7 +434,6 @@ describe('IM manager account lifecycle', () => {
       {
         onReady: vi.fn(),
         onNewChat,
-        onMessage,
         onAgentMessage,
         onCommand,
         isChatAuthorized: () => true,
@@ -447,7 +445,6 @@ describe('IM manager account lifecycle', () => {
     manager.pauseInbound();
 
     wrapped.onNewChat('feishu:chat', 'Chat');
-    wrapped.onMessage?.('feishu:chat', 'hello', 'sender');
     wrapped.onAgentMessage?.('feishu:chat', 'session');
     await expect(
       wrapped.onCommand?.('feishu:chat', '/status', 'sender'),
@@ -457,19 +454,14 @@ describe('IM manager account lifecycle', () => {
       'Channel binding resolver rejected route',
     );
     expect(onNewChat).not.toHaveBeenCalled();
-    expect(onMessage).not.toHaveBeenCalled();
     expect(onAgentMessage).not.toHaveBeenCalled();
     expect(onCommand).not.toHaveBeenCalled();
     expect(resolveEffectiveChatJid).not.toHaveBeenCalled();
     expect(feishu.channel.isConnected()).toBe(true);
 
     manager.resumeInbound();
-    wrapped.onMessage?.('feishu:chat', 'after resume', 'sender');
-    expect(onMessage).toHaveBeenCalledWith(
-      'feishu:chat#account:bot-a',
-      'after resume',
-      'sender',
-    );
+    wrapped.onNewChat('feishu:chat', 'Chat');
+    expect(onNewChat).toHaveBeenCalledWith('feishu:chat#account:bot-a', 'Chat');
     await manager.disconnectAll();
   });
 

@@ -35,10 +35,7 @@ import {
   shouldProcessGroupMessage,
 } from './gates.js';
 import { getImCallbacksHost } from './host.js';
-import {
-  buildOnNativeContextDetected,
-  resolveFeishuConversationPlanForMessage,
-} from './native-context.js';
+import { resolveFeishuConversationPlanForMessage } from './native-context.js';
 import { buildOnBotRemovedFromGroup, buildOnNewChat } from './new-chat.js';
 import {
   buildOnAgentMessage,
@@ -116,7 +113,6 @@ export async function reloadChannelAccountById(
     resolveGroupFolder: (jid: string) => resolveEffectiveFolder(jid),
     resolveEffectiveChatJid: buildResolveEffectiveChatJid(),
     onAgentMessage: buildOnAgentMessage(),
-    onNativeContextDetected: buildOnNativeContextDetected(),
     onBotRemovedFromGroup: buildOnBotRemovedFromGroup(),
   };
 

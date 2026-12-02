@@ -1,24 +1,3 @@
-interface CkqclawBootstrapTurn {
-  turnId?: string;
-  isHome: boolean;
-  isDefaultProfile: boolean;
-  isScheduledTask?: boolean;
-}
-
-/**
- * Restrict the one-shot first-wake ritual to a real interactive turn of the
- * built-in CKQClaw in Home. Process warmups have no turnId; scheduled runs,
- * custom Agents, and non-Home workspaces are always excluded.
- */
-export function isCkqclawBootstrapTurn(input: CkqclawBootstrapTurn): boolean {
-  return Boolean(
-    input.turnId &&
-    input.isHome &&
-    input.isDefaultProfile &&
-    !input.isScheduledTask,
-  );
-}
-
 interface CkqclawOwnerProfileRuntime {
   isHome: boolean;
   isDefaultProfile: boolean;

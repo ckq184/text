@@ -74,20 +74,6 @@ export function occupiesPrimaryReplyDeliverySlot(
   return sourceKind !== 'input_rejection_warning';
 }
 
-export function resolveHeldReplyDbText(input: {
-  heldBaseText: string;
-  text: string;
-  sourceKind?: string | null;
-  holdReason: 'bg_tasks' | 'truncated' | null;
-  wasInHeldSequence: boolean;
-}): string {
-  if (input.holdReason) return input.heldBaseText + input.text;
-  if (input.wasInHeldSequence && input.sourceKind === 'truncation_continue') {
-    return input.heldBaseText + input.text;
-  }
-  return input.text;
-}
-
 interface RetrySkipDecisionInput {
   /** Set once a genuine (isGenuineReplyResult) result was delivered this run. */
   genuineReplyDelivered: boolean;

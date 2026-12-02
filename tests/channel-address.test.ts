@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import {
-  channelAddressKey,
   extractProviderTarget,
   parseChannelAddress,
   scopeChannelJid,
@@ -32,24 +31,6 @@ describe('account-scoped channel address', () => {
     });
     expect(extractProviderTarget(scoped)).toBe(
       'oc_same#thread:omt_1#root:om_1',
-    );
-  });
-
-  test('same external chat is isolated by account and thread', () => {
-    expect(
-      channelAddressKey({
-        provider: 'feishu',
-        channelAccountId: 'bot-a',
-        externalChatId: 'same',
-        threadId: 't1',
-      }),
-    ).not.toBe(
-      channelAddressKey({
-        provider: 'feishu',
-        channelAccountId: 'bot-b',
-        externalChatId: 'same',
-        threadId: 't1',
-      }),
     );
   });
 

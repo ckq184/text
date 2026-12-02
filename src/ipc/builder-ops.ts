@@ -92,10 +92,10 @@ export async function processIpcBuilderOps(
 
     case 'agent_capability_catalog': {
       try {
-        const actor = requireAgentBuilderActor();
+        requireAgentBuilderActor();
         writeTaskResult(tasksDir, data.type, data.requestId, {
           success: true,
-          catalog: getAgentCapabilityCatalogForBuilder(actor),
+          catalog: getAgentCapabilityCatalogForBuilder(),
         });
       } catch (error) {
         writeTaskResult(tasksDir, data.type, data.requestId, {
