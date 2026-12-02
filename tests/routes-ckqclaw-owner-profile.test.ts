@@ -52,35 +52,14 @@ vi.mock('../src/middleware/auth.ts', () => ({
 
 const db = await import('../src/db.js');
 const memoryStore = await import('../src/memory-store.js');
-const workspaceRoutes = (await import('../src/routes/workspaces.js')).default;
+const ownerProfileStore = await import('../src/owner-profile-store.js');
 const memoryRoutes = (await import('../src/routes/memory.js')).default;
 
 const OWNER_ID = 'route-owner';
-let homeJid: string;
 let skipHomeJid: string;
 
 function requestHash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
-}
-
-async function ownerProfileRequest(
-  workspaceJid: string,
-  method = 'GET',
-  body?: unknown,
-): Promise<{ status: number; body: any }> {
-  const response = await workspaceRoutes.request(
-    `/${encodeURIComponent(workspaceJid)}/owner-profile`,
-    {
-      method,
-      headers:
-        body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    },
-  );
-  return {
-    status: response.status,
-    body: await response.json().catch(() => ({})),
-  };
 }
 
 async function genericMemoryRequest(
@@ -107,7 +86,6 @@ async function genericMemoryRequest(
 beforeAll(() => {
   db.initDatabase();
   createTestUserRow(db, OWNER_ID);
-  homeJid = db.ensureUserHomeGroup(OWNER_ID, OWNER_ID);
 
   skipHomeJid = 'web:route-owner-skip-home';
   db.setRegisteredGroup(skipHomeJid, {
@@ -133,178 +111,20 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('/api/workspaces/:jid/owner-profile', () => {
-  test('owner can get, set, update, clear, and retain completed onboarding', async () => {
-    asOwnerProfileRouteUser(OWNER_ID);
-    expect(await ownerProfileRequest(homeJid)).toMatchObject({
-      status: 200,
-      body: {
-        profile: {
-          preferredAddress: null,
-          revision: null,
-          onboarding: { state: 'pending', revision: 0 },
-        },
-      },
-    });
-
-    const set = await ownerProfileRequest(homeJid, 'PATCH', {
-      action: 'set',
-      preferredAddress: '小何',
-      expectedRevision: 0,
-      idempotencyKey: 'route-owner-first-set',
-    });
-    expect(set).toMatchObject({
-      status: 200,
-      body: {
-        changed: true,
-        replayed: false,
-        projection: {
-          preferredAddress: '小何',
-          revision: 1,
-          onboarding: { state: 'completed' },
-        },
-      },
-    });
-
-    const stale = await ownerProfileRequest(homeJid, 'PATCH', {
-      action: 'set',
-      preferredAddress: '过期写入',
-      expectedRevision: 0,
-    });
-    expect(stale).toMatchObject({
-      status: 409,
-      body: {
-        error: 'revision_conflict',
-        currentRevision: 1,
-      },
-    });
-
-    const updated = await ownerProfileRequest(homeJid, 'PATCH', {
-      action: 'set',
-      preferredAddress: '何先生',
-      expectedRevision: 1,
-    });
-    expect(updated).toMatchObject({
-      status: 200,
-      body: {
-        projection: { preferredAddress: '何先生', revision: 2 },
-      },
-    });
-    const cleared = await ownerProfileRequest(homeJid, 'PATCH', {
-      action: 'clear',
-      expectedRevision: 2,
-    });
-    expect(cleared).toMatchObject({
-      status: 200,
-      body: {
-        projection: {
-          preferredAddress: null,
-          revision: 3,
-          onboarding: { state: 'completed' },
-        },
-      },
-    });
-    expect(await ownerProfileRequest(homeJid)).toMatchObject({
-      status: 200,
-      body: {
-        profile: {
-          preferredAddress: null,
-          revision: 3,
-          onboarding: { state: 'completed' },
-        },
-      },
-    });
-
-    const raw = new Database(path.join(storeDir, 'messages.db'), {
-      readonly: true,
-    });
-    const actors = raw
-      .prepare(
-        `SELECT actor_id
-         FROM workspace_memory_versions
-         WHERE workspace_jid = ? AND canonical_key = ?
-         ORDER BY revision`,
-      )
-      .all(
-        homeJid,
-        memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
-      ) as Array<{ actor_id: string }>;
-    expect(actors).toEqual([
-      { actor_id: OWNER_ID },
-      { actor_id: OWNER_ID },
-      { actor_id: OWNER_ID },
-    ]);
-    raw.close();
-  });
-
-  test('owner can permanently skip first-wake onboarding', async () => {
-    asOwnerProfileRouteUser(OWNER_ID);
-    const initial = await ownerProfileRequest(skipHomeJid);
-    const revision = initial.body.profile.onboarding.revision;
-    const skipped = await ownerProfileRequest(skipHomeJid, 'PATCH', {
-      action: 'skip',
-      expectedOnboardingRevision: revision,
-    });
-    expect(skipped).toMatchObject({
-      status: 200,
-      body: {
-        changed: true,
-        projection: {
-          preferredAddress: null,
-          onboarding: { state: 'skipped' },
-        },
-      },
-    });
-  });
-
-  test('non-Home and custom-profile Home workspaces fail closed', async () => {
-    const defaultProfile = db.getOrCreateDefaultAgentProfile();
-    db.setRegisteredGroup('web:route-owner-non-home', {
-      name: 'Non Home',
-      folder: 'route-owner-non-home',
-      added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
-      is_home: false,
-    });
-    db.assignWorkspaceAgentProfile('route-owner-non-home', defaultProfile.id);
-
-    const custom = db.createAgentProfile({
-      ownerUserId: OWNER_ID,
-      name: 'Custom route profile',
-      identityPrompt: 'Remain isolated from CKQClaw Owner Profile.',
-    });
-    const customJid = 'web:route-owner-custom-home';
-    db.setRegisteredGroup(customJid, {
-      name: 'Temporarily non-Home',
-      folder: 'route-owner-custom-home',
-      added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
-      is_home: false,
-    });
-    db.assignWorkspaceAgentProfile('route-owner-custom-home', custom.id);
-    db.setRegisteredGroup(customJid, {
-      name: 'Corrupt custom-profile Home',
-      folder: 'route-owner-custom-home',
-      added_at: new Date().toISOString(),
-      created_by: OWNER_ID,
-      is_home: true,
-    });
-
-    asOwnerProfileRouteUser(OWNER_ID);
-    expect((await ownerProfileRequest('web:route-owner-non-home')).status).toBe(
-      404,
-    );
-    expect((await ownerProfileRequest(customJid)).status).toBe(404);
-  });
-
+describe('Workspace Memory reserved CKQClaw owner item', () => {
   test('generic Workspace Memory API cannot create, update, or forget the reserved item', async () => {
     asOwnerProfileRouteUser(OWNER_ID);
-    const created = await ownerProfileRequest(skipHomeJid, 'PATCH', {
-      action: 'set',
+    ownerProfileStore.setCkqclawOwnerPreferredAddress({
+      workspaceJid: skipHomeJid,
       preferredAddress: '专用称呼',
       expectedRevision: 0,
+      context: {
+        actorId: OWNER_ID,
+        sourceType: 'web_user',
+        sourceId: `api:${skipHomeJid}:owner-profile`,
+        observedAt: new Date().toISOString(),
+      },
     });
-    expect(created.status).toBe(200);
 
     const genericCreate = await genericMemoryRequest(skipHomeJid, '', 'POST', {
       kind: 'fact',

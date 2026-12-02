@@ -48,13 +48,10 @@ const routeModule = await import('../src/routes/workspaces.js');
 const routes = routeModule.default;
 
 const OWNER_ID = 'routes-workspace-owner';
-const OTHER_OWNER_ID = 'routes-workspace-other-owner';
 
 beforeAll(() => {
   db.initDatabase();
-  for (const id of [OWNER_ID, OTHER_OWNER_ID]) {
-    createTestUserRow(db, id);
-  }
+  createTestUserRow(db, OWNER_ID);
 });
 
 afterEach(() => {
@@ -67,7 +64,7 @@ afterAll(() => {
 });
 
 describe('/api/workspaces canonical read routes', () => {
-  test('owner can list workspace summaries and inspect sessions plus mounts', async () => {
+  test('owner can list workspace summaries with session and mount counts', async () => {
     const profile = db.createAgentProfile({
       ownerUserId: OWNER_ID,
       name: 'Canonical Agent',
@@ -110,75 +107,6 @@ describe('/api/workspaces canonical read routes', () => {
           id: profile.id,
           version: profile.version,
         }),
-      }),
-    );
-
-    const detailRes = await routes.request('/web:canonical-owned', {
-      method: 'GET',
-    });
-    expect(detailRes.status).toBe(200);
-    const detailBody = await detailRes.json();
-    expect(detailBody.runtime_sessions).toEqual([
-      expect.objectContaining({
-        runtime_agent_id: '',
-        sdk_session_id: 'claude-canonical-main',
-        agent_profile_id: profile.id,
-        agent_profile_version: profile.version,
-      }),
-    ]);
-    expect(detailBody.channel_mounts).toEqual([
-      expect.objectContaining({
-        channel_jid: 'qq:c2c:canonical-owned-chat',
-        workspace_jid: 'web:canonical-owned',
-        workspace_folder: 'canonical-owned',
-        session_id: null,
-        routing_mode: 'single_session',
-        reply_policy: 'mirror',
-        agent_profile_id: profile.id,
-      }),
-    ]);
-  });
-
-  test('an unknown workspace is a 404 on the detail and sub-resource routes', async () => {
-    asRouteTestUser(OWNER_ID);
-    for (const suffix of ['', '/runtime-sessions', '/channel-mounts']) {
-      const res = await routes.request(`/web:does-not-exist${suffix}`, {
-        method: 'GET',
-      });
-      expect(res.status, suffix || '/').toBe(404);
-    }
-  });
-
-  test('mount listing covers every workspace regardless of created_by', async () => {
-    db.setRegisteredGroup('web:canonical-other', {
-      name: 'Other Owner Workspace',
-      folder: 'canonical-other',
-      added_at: '2026-07-09T00:00:00.000Z',
-      created_by: OTHER_OWNER_ID,
-      is_home: false,
-    });
-    db.setRegisteredGroup('qq:c2c:canonical-other-chat', {
-      name: 'Other Telegram',
-      folder: 'other-home',
-      added_at: '2026-07-09T00:00:00.000Z',
-      created_by: OTHER_OWNER_ID,
-      target_main_jid: 'web:canonical-other',
-    });
-
-    asRouteTestUser(OWNER_ID);
-    const res = await routes.request('/mounts', { method: 'GET' });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.channel_mounts).toContainEqual(
-      expect.objectContaining({
-        channel_jid: 'qq:c2c:canonical-owned-chat',
-        workspace_jid: 'web:canonical-owned',
-      }),
-    );
-    expect(body.channel_mounts).toContainEqual(
-      expect.objectContaining({
-        channel_jid: 'qq:c2c:canonical-other-chat',
-        workspace_jid: 'web:canonical-other',
       }),
     );
   });

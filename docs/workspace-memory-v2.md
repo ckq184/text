@@ -41,9 +41,8 @@ Miniclaw 的相关数据分成三个彼此独立的层次：
   首次唤醒。宿主用 `workspace_onboarding_states` 原子 claim 一次 lease；只有新 claim
   的 turn 可以说一次“刚醒来”。同一 lease 的后续消息可以完成设置，但不能重复
   first-wake。
-- 称呼通过专用 `miniclaw_owner_profile` 工具或
-  `/api/workspaces/:jid/owner-profile` 管理。owner 明确拒绝时记录 `skipped`；
-  清空称呼保持 onboarding 已完成，不会重新触发。
+- 称呼通过专用 `miniclaw_owner_profile` 工具管理。owner 明确拒绝时记录
+  `skipped`；清空称呼保持 onboarding 已完成，不会重新触发。
 - 物理唯一真相仍是 Workspace Memory item
   `miniclaw.owner.preferred_address`，因此沿用 revision、provenance、audit
   和 CAS；但它是平台保留项，通用 Memory 的 create/update/forget、列表、详情、
