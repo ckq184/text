@@ -15,11 +15,11 @@
  * 唯一替换是 opts 形参类型收窄为 WeChatInboundConnectOpts 结构子集
  *（2.15 qq-inbound ④同款，完整 WeChatConnectOpts 经结构化类型自然满足）。
  *
- * 状态留守+引用注入（2.15 qq-inbound 同款）：四状态簇本体与
- * REJECT_COOLDOWN_MS 常数留守 src/wechat.ts 状态区——connect / disconnect
- * 的清理行因此逐字节不变；contextTokenCache 与 2.18 createWeChatSender 的
- * contextTokens 注入为同一 Map 实例，processMessage 的 set 写点即该缓存
- * 本体，写读语义不变。
+ * 状态留守+引用注入（2.15 qq-inbound 同款）：四状态簇本体留守
+ * src/wechat.ts 状态区，REJECT_COOLDOWN_MS 改由 ./im-inbound-pipeline
+ * 导出后同名注入——connect / disconnect 的清理行因此逐字节不变；
+ * contextTokenCache 与 2.18 createWeChatSender 的 contextTokens 注入为
+ * 同一 Map 实例，processMessage 的 set 写点即该缓存本体，写读语义不变。
  *
  * 依赖注入：sendMessageApi（2.18 createWeChatSender 返回面）、
  * processImageItem / processFileItem（2.19 createWeChatMedia 返回面）经
@@ -32,11 +32,15 @@
  * 等强改锚本模块，断言文本逐字不变（2.15 体例）。
  */
 import crypto from 'crypto';
-import { storeChatMetadata, storeMessageDirect, updateChatName } from './db.js';
-import { notifyNewImMessage } from './message-notifier.js';
-import { broadcastNewMessage } from './web.js';
+import { storeChatMetadata, updateChatName } from './db.js';
 import { logger } from './logger.js';
 import { markdownToPlainText } from './im-utils.js';
+import {
+  handlePairingAttempt,
+  parseSlashCommand,
+  sendRejectionOnce,
+  storeAndBroadcastInboundMessage,
+} from './im-inbound-pipeline.js';
 import { rememberWeChatContextToken } from './wechat-context-tokens.js';
 import {
   parseChannelPairingCode,
@@ -250,41 +254,37 @@ export function createWeChatInboundProcessor(deps: WeChatInboundDeps) {
       // 及 channel-admission 共享语义保持一致。
       const pairCode = parseChannelPairingCode(content);
       if (pairCode !== null && opts.onPairAttempt) {
-        try {
-          const success = await opts.onPairAttempt(jid, chatName, pairCode);
-          if (msg.context_token) {
-            await sendMessageApi(
-              fromUserId,
-              msg.context_token,
-              success
-                ? '配对成功，此微信会话已连接。'
-                : '配对码无效或已过期，请在网页设置中重新生成。',
-            );
-          }
-        } catch (err) {
-          logger.error({ err, jid }, 'WeChat pair attempt failed');
-          if (msg.context_token) {
-            await sendMessageApi(
-              fromUserId,
-              msg.context_token,
-              '配对失败，请稍后重试。',
-            );
-          }
-        }
+        await handlePairingAttempt({
+          code: pairCode,
+          jid,
+          chatName,
+          onPairAttempt: opts.onPairAttempt,
+          send: (text) =>
+            msg.context_token
+              ? sendMessageApi(fromUserId, msg.context_token, text)
+              : Promise.resolve(),
+          texts: {
+            success: '配对成功，此微信会话已连接。',
+            failure: '配对码无效或已过期，请在网页设置中重新生成。',
+            error: '配对失败，请稍后重试。',
+          },
+          errorLogMessage: 'WeChat pair attempt failed',
+        });
         return;
       }
 
       if (!(opts.isChatAuthorized?.(jid) ?? false)) {
-        const now = Date.now();
-        const lastReject = rejectTimestamps.get(jid) ?? 0;
-        if (msg.context_token && now - lastReject >= REJECT_COOLDOWN_MS) {
-          rejectTimestamps.set(jid, now);
-          await sendMessageApi(
-            fromUserId,
-            msg.context_token,
-            '此微信会话尚未配对。请在网页设置中生成配对码，然后发送 /pair <配对码>。',
-          );
-        }
+        await sendRejectionOnce({
+          jid,
+          rejectTimestamps,
+          cooldownMs: REJECT_COOLDOWN_MS,
+          canSend: Boolean(msg.context_token),
+          text: '此微信会话尚未配对。请在网页设置中生成配对码，然后发送 /pair <配对码>。',
+          send: (text) =>
+            msg.context_token
+              ? sendMessageApi(fromUserId, msg.context_token, text)
+              : Promise.resolve(),
+        });
         logger.debug({ jid }, 'Unauthorized WeChat chat, message ignored');
         return;
       }
@@ -323,11 +323,8 @@ export function createWeChatInboundProcessor(deps: WeChatInboundDeps) {
       }
 
       // Handle slash commands
-      const slashMatch = content.match(/^\/(\S+)(?:\s+(.*))?$/i);
-      if (slashMatch && opts.onCommand) {
-        const cmdBody = (
-          slashMatch[1] + (slashMatch[2] ? ' ' + slashMatch[2] : '')
-        ).trim();
+      const cmdBody = parseSlashCommand(content);
+      if (cmdBody !== null && opts.onCommand) {
         try {
           const reply = await opts.onCommand(jid, cmdBody, fromUserId);
           if (reply) {
@@ -413,36 +410,17 @@ export function createWeChatInboundProcessor(deps: WeChatInboundDeps) {
       const senderId = `wechat:${fromUserId}`;
 
       if (targetJid !== jid) storeChatMetadata(targetJid, timestamp);
-      storeMessageDirect(
+      storeAndBroadcastInboundMessage({
         id,
         targetJid,
+        sourceJid: jid,
         senderId,
         senderName,
         content,
         timestamp,
-        false,
-        {
-          attachments: attachmentsJson,
-          sourceJid: jid,
-        },
-      );
-
-      broadcastNewMessage(
-        targetJid,
-        {
-          id,
-          chat_jid: targetJid,
-          source_jid: jid,
-          sender: senderId,
-          sender_name: senderName,
-          content,
-          timestamp,
-          attachments: attachmentsJson,
-          is_from_me: false,
-        },
-        agentRouting?.agentId ?? undefined,
-      );
-      notifyNewImMessage();
+        attachmentsJson,
+        agentId: agentRouting?.agentId ?? undefined,
+      });
 
       if (agentRouting?.agentId) {
         opts.onAgentMessage?.(jid, agentRouting.agentId);
