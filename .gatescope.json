@@ -1,13 +1,12 @@
 {
-  "task": "SLIM-06b 通知队列函数收尾迁移（审计 #8 第二批）",
-  "base": "f52bfef3ac73afb5e238c5fbd9521728ac2069d6",
+  "task": "SLIM-07 拆出调度器通知追踪与投递段（审计 #8）",
+  "base": "da0ba1688749db4c456aa35b22d933a59985ed08",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-06b-plan.md",
+    "docs/SLIM-07-plan.md",
     "docs/审查记录.md",
-    "src/db/task-notifications.ts",
-    "src/db/tasks.ts",
-    "src/db.ts",
-    "tests/thesis-32-db-split-tasks.test.ts"
+    "src/task-notification.ts",
+    "src/task-scheduler.ts",
+    "tests/task-scheduler-contract.test.ts"
   ]
 }
