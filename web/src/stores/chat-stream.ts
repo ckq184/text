@@ -33,6 +33,7 @@ type ChatSet = (
 ) => void;
 type ChatGet = () => ChatState;
 
+/** Record the moment thinking starts; resets on transition non-thinking → thinking. */
 function markThinkingStarted(prev: StreamingState, next: StreamingState): void {
   if (!prev.isThinking) {
     next.thinkingStartedAt = Date.now();
