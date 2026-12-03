@@ -1,11 +1,14 @@
 {
-  "task": "SLIM-08 拆出 GroupQueue 暂停与 IPC 回收支撑（审计 #8）",
-  "base": "3350380401e58b4e54bd0c7ffeea51b21d2cae66",
+  "task": "SLIM-09a 从 index.ts 外移 3 个非管线函数（审计 #8 第一批）",
+  "base": "63f5cf5d62db03ab1480276c1e24adb51b4fc3f8",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-08-plan.md",
+    "docs/SLIM-09a-plan.md",
     "docs/审查记录.md",
-    "src/group-queue-support.ts",
-    "src/group-queue.ts"
+    "src/index.ts",
+    "src/container-runner.ts",
+    "src/terminal-manager.ts",
+    "src/im-downloader.ts",
+    "tests/container-image-unavailable-wiring.test.ts"
   ]
 }
