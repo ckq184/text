@@ -72,7 +72,10 @@ describe('agent_reply notice broadcast contract', () => {
 
   test('frontend subscribes to agent_reply and routes notices into the chat store', () => {
     const layout = read('web/src/components/layout/AppLayout.tsx');
-    const chat = read('web/src/stores/chat.ts');
+    const chat = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
 
     expect(layout).toContain("wsManager.on('agent_reply'");
     expect(layout).toContain('handleAgentNotice');

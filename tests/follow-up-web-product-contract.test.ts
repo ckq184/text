@@ -41,7 +41,10 @@ describe('Codex-style Web follow-up product contract', () => {
 
   test('uses an exact query attempt instead of a warm or backoff process for stop state', () => {
     const chatView = read('web/src/components/chat/ChatView.tsx');
-    const store = read('web/src/stores/chat.ts');
+    const store = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
 
     expect(chatView).not.toMatch(/activeAgent\?\.status === 'running'/);
     expect(chatView).toMatch(/isRunning=\{currentContextWaiting\}/);
@@ -88,7 +91,10 @@ describe('Codex-style Web follow-up product contract', () => {
   });
 
   test('replaces a stopped stream with one terminal presentation', () => {
-    const store = read('web/src/stores/chat.ts');
+    const store = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
 
     expect(store).not.toMatch(/interruptPartialWhileFrozen/);
     expect(store).toMatch(

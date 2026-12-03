@@ -44,7 +44,10 @@ describe('web bubble only keeps duration', () => {
   });
 
   test('chat store serializes only durationMs and numTurns in both usage paths', () => {
-    const source = read('web/src/stores/chat.ts');
+    const source = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
     const serialized = source.match(
       /JSON\.stringify\(\{\s*durationMs: usage\.durationMs,\s*numTurns: usage\.numTurns,?\s*\}\)/g,
     );

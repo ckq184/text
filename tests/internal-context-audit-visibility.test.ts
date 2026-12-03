@@ -35,7 +35,10 @@ describe('internal context audit visibility contract', () => {
     expect(web).not.toMatch(/recordRunContextSnapshot/);
     expect(web).not.toMatch(/snap\.contextAudit/);
 
-    const store = read('web/src/stores/chat.ts');
+    const store = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
     expect(store).not.toMatch(/context_audit/);
     expect(store).not.toMatch(/StreamEvent\['contextAudit'\]/);
 
@@ -46,7 +49,10 @@ describe('internal context audit visibility contract', () => {
   });
 
   test('drops live and cached diagnostics before rendering chat UI', () => {
-    const store = read('web/src/stores/chat.ts');
+    const store = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-stream.ts'),
+    ].join('\n');
     const display = read('web/src/components/chat/StreamingDisplay.tsx');
 
     // Snapshot restore still scrubs non user-visible kinds before caching.
