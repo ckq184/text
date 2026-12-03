@@ -100,10 +100,7 @@ import {
   isPermanentProviderAuthError,
   PROVIDER_FAILURE_USER_NOTICE,
 } from './provider-failure.js';
-import {
-  CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX,
-  CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
-} from './container-image-failure.js';
+import { containerEnvironmentFailureNotice } from './container-image-failure.js';
 import {
   closeDatabase,
   deleteExpiredSessions,
@@ -5283,18 +5280,26 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       return true;
     }
 
-    // 容器镜像不存在 / 拉取被拒（ISSUE-20）：确定性失败，6 轮指数退避注定
-    // 全部失败且用户全程零反馈。跳过重试，向 Web 工作区和 IM 发送方告知原因
-    // 与处理建议；镜像名和 Docker 原文只进服务端日志（拍板 3a）。
-    if (errorDetail.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)) {
+    // 容器运行环境不可用：镜像不存在 / 拉取被拒（ISSUE-20）或 Docker 未运行
+    // （NEW-04）。确定性失败，6 轮指数退避注定全部失败且用户全程零反馈。跳过
+    // 重试，向 Web 工作区和 IM 发送方告知原因与处理建议；镜像名、socket 路径
+    // 和 Docker 原文只进服务端日志（拍板 3a）。
+    const containerEnvironmentNotice =
+      containerEnvironmentFailureNotice(errorDetail);
+    if (containerEnvironmentNotice) {
       logger.warn(
-        { group: group.name, chatJid, error: errorDetail },
-        'Agent container image unavailable; skipping retry',
+        {
+          group: group.name,
+          chatJid,
+          noticeKey: containerEnvironmentNotice.key,
+          error: errorDetail,
+        },
+        'Agent container environment unavailable; skipping retry',
       );
       sendSystemMessage(
         chatJid,
         'agent_error',
-        CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+        containerEnvironmentNotice.text,
       );
       const imageNoticeScope = channelOutboxScopesByInput.get(
         ipcReplyTurnTracker.inputTurnId,
@@ -5306,16 +5311,17 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           inputTurnId: ipcReplyTurnTracker.inputTurnId,
           targetJid: imageNoticeScope?.sourceJid ?? replySourceImJid,
           scope: imageNoticeScope,
+          notice: containerEnvironmentNotice,
         });
       } catch (err) {
         logger.warn(
           { group: group.name, chatJid, err },
-          'Failed to deliver container image notice to IM',
+          'Failed to deliver container environment notice to IM',
         );
       }
       await projectCurrentScheduledGroupTerminal(
         'failed',
-        CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+        containerEnvironmentNotice.text,
       );
       commitCursor();
       await clearProcessingIndicatorForInput(ipcReplyTurnTracker.inputTurnId);

@@ -6,6 +6,9 @@
  *
  * 识别刻意收窄（用户拍板 1）：只认退出码 125 且 stderr 命中镜像不可用文案；
  * 挂载、参数错误等其他 125 仍走现有重试。
+ *
+ * NEW-04：Docker daemon 未运行同属确定性失败（`docker run` 以 1 或 125 退出，
+ * stderr 为 daemon 不可达文案），同样识别后立即告知、跳过重试，文案独立。
  */
 
 /** 主路径失败处理按此前缀分类（风格同 `context_overflow:` 等确定性失败）。 */
@@ -23,6 +26,51 @@ const IMAGE_UNAVAILABLE_PATTERNS: RegExp[] = [
   /repository does not exist/i,
   /repository \S+ not found/i,
 ];
+
+export const DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX =
+  'docker_daemon_unavailable:';
+
+/** 用户可见文案：不暴露 socket 路径与 Docker 原文。告知后不自动重放，需用户重新发送。 */
+export const DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE =
+  '⚠️ Docker 未运行，本次处理已停止（已跳过自动重试）。请启动 Docker 后重新发送，或将工作区切换为宿主机模式。';
+
+// 第二条为 Windows Docker Desktop 的 `error during connect` 形态。
+const DAEMON_UNAVAILABLE_PATTERNS: RegExp[] = [
+  /Cannot connect to the Docker daemon/i,
+  /docker daemon is not running/i,
+];
+
+export function isDockerDaemonUnavailableExit(
+  exitLabel: string,
+  stderr: string,
+): boolean {
+  if (exitLabel !== 'code 1' && exitLabel !== 'code 125') return false;
+  return DAEMON_UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(stderr));
+}
+
+export interface ContainerEnvironmentNotice {
+  key: string;
+  text: string;
+}
+
+/** 主路径按错误前缀取告知；非容器环境类失败返回 null（走其他分支或重试）。 */
+export function containerEnvironmentFailureNotice(
+  errorDetail: string,
+): ContainerEnvironmentNotice | null {
+  if (errorDetail.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)) {
+    return {
+      key: 'container-image-unavailable',
+      text: CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+    };
+  }
+  if (errorDetail.startsWith(DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX)) {
+    return {
+      key: 'docker-daemon-unavailable',
+      text: DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE,
+    };
+  }
+  return null;
+}
 
 export function isContainerImageUnavailableExit(
   exitLabel: string,
@@ -47,12 +95,13 @@ export function buildContainerExitError(
   exitLabel: string,
 ): { result: string | null; error: string } {
   const base = `Container exited with ${exitLabel}: ${summarizeStderr(stderr)}`;
-  return {
-    result: null,
-    error: isContainerImageUnavailableExit(exitLabel, stderr)
-      ? `${CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX} ${base}`
-      : base,
-  };
+  let error = base;
+  if (isContainerImageUnavailableExit(exitLabel, stderr)) {
+    error = `${CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX} ${base}`;
+  } else if (isDockerDaemonUnavailableExit(exitLabel, stderr)) {
+    error = `${DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX} ${base}`;
+  }
+  return { result: null, error };
 }
 
 /**
