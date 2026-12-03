@@ -281,6 +281,13 @@ describe('recoverStuckPendingGroups orchestration', () => {
       FORCE_RESTART_MS,
     );
     expect(queue.restartGroup).toHaveBeenCalledWith(candidate.jid);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatJid: candidate.jid,
+        restartReason: 'idle_ceiling',
+      }),
+      'Runner has owed user work but no activity; restarting',
+    );
   });
 
   test('skips a candidate that revalidation reports as stale', async () => {
@@ -291,7 +298,7 @@ describe('recoverStuckPendingGroups orchestration', () => {
 
     expect(queue.restartGroup).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(
-      expect.anything(),
+      expect.objectContaining({ chatJid: candidate.jid }),
       'Skipping stale stuck-runner candidate after CPU probe',
     );
   });
@@ -308,7 +315,10 @@ describe('recoverStuckPendingGroups orchestration', () => {
 
     expect(queue.restartGroup).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith(
-      expect.anything(),
+      expect.objectContaining({
+        chatJid: candidate.jid,
+        deferReason: 'container_grace',
+      }),
       'Runner recovery deferred while owed work remains within its grace policy',
     );
   });
