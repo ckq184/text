@@ -10,3 +10,14 @@ describe('chat store source encoding', () => {
     );
   });
 });
+
+describe('chat stream module boundary', () => {
+  test('仅以 type-only import 引用 store 模块', () => {
+    const source = readFileSync(
+      new URL('./chat-stream.ts', import.meta.url),
+      'utf8',
+    );
+    expect(source).toMatch(/from '\.\/chat'/);
+    expect(source).not.toMatch(/^import\s+(?!type\b)[^;]*from '\.\/chat';/m);
+  });
+});
