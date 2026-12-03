@@ -32,7 +32,7 @@
 | A   | Major  | `web/src/stores/chat-source.test.ts` | `CHAT_IMPORT_SPEC` 改为 `['"]\.\/chat(?:\.(?:js\|ts\|tsx))?['"]`；其余检测逻辑不动                                           | 三种后缀的运行时 import 全部拦截，无后缀行为不变        |
 | B   | m1     | 同上                                 | bad 追加 `import { ChatState, type Message } from './chat';`                                                                 | 该样例判为运行时 import（非空违规）                     |
 | C   | m3     | 同上                                 | 真实源码用例在 `runtimeChatReferences(source)` 前加 `expect(source).toMatch(/from ['"]\.\/chat(?:\.(?:js\|ts\|tsx))?['"]/);` | 锚点命中至少一处 `./chat` specifier，负向断言不再空通过 |
-| D   | 对称   | 同上                                 | good 追加 `import type { ChatState } from './chat.ts';`；bad 追加 `.ts` / `.js` / `.tsx` 三条运行时样例                      | bad 11 条全部拦截、good 6 条全部放行；原有样例一条不删  |
+| D   | 对称   | 同上                                 | good 追加 `import type { ChatState } from './chat.ts';`；bad 追加 `.ts` / `.js` / `.tsx` 三条运行时样例                      | bad 12 条全部拦截、good 6 条全部放行；原有样例一条不删  |
 
 ## 后缀覆盖矩阵
 
