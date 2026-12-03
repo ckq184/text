@@ -34,7 +34,7 @@ export const DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX =
 export const DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE =
   '⚠️ Docker 未运行，本次处理已停止（已跳过自动重试）。请启动 Docker 后重新发送，或将工作区切换为宿主机模式。';
 
-// 第二条为 Windows Docker Desktop 的 `error during connect` 形态。
+// 第二条覆盖 Windows Docker Desktop：其 `error during connect` 报错正文含该句。
 const DAEMON_UNAVAILABLE_PATTERNS: RegExp[] = [
   /Cannot connect to the Docker daemon/i,
   /docker daemon is not running/i,

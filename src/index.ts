@@ -5301,7 +5301,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         'agent_error',
         containerEnvironmentNotice.text,
       );
-      const imageNoticeScope = channelOutboxScopesByInput.get(
+      const environmentNoticeScope = channelOutboxScopesByInput.get(
         ipcReplyTurnTracker.inputTurnId,
       );
       try {
@@ -5309,8 +5309,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           logicalChatJid: chatJid,
           scopeKey: channelTurnScope(effectiveGroup.folder),
           inputTurnId: ipcReplyTurnTracker.inputTurnId,
-          targetJid: imageNoticeScope?.sourceJid ?? replySourceImJid,
-          scope: imageNoticeScope,
+          targetJid: environmentNoticeScope?.sourceJid ?? replySourceImJid,
+          scope: environmentNoticeScope,
           notice: containerEnvironmentNotice,
         });
       } catch (err) {
