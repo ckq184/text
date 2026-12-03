@@ -2,7 +2,11 @@ import { describe, test, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { isContainerImageUnavailableExit } from '../src/container-image-failure';
+import {
+  buildContainerExitError,
+  containerEnvironmentFailureNotice,
+  isContainerImageUnavailableExit,
+} from '../src/container-image-failure';
 
 // ISSUE-20：主路径失败处理接线（源码结构断言，风格同 provider-auth-error.test.ts）。
 // NEW-04：Docker 未运行与镜像不可用共用同一分支，文案与 noticeKey 由
@@ -31,6 +35,19 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
     expect(image).toBeGreaterThan(auth);
     expect(oom).toBeGreaterThan(image);
     expect(silentRetry).toBeGreaterThan(image);
+  });
+
+  test('Docker 未运行（NEW-04）经同一分支：错误串可被分支判定取到告知', () => {
+    const daemonError = buildContainerExitError(
+      'Cannot connect to the Docker daemon at unix:///x/docker.sock. Is the docker daemon running?',
+      'code 1',
+    ).error;
+    expect(containerEnvironmentFailureNotice(daemonError)?.key).toBe(
+      'docker-daemon-unavailable',
+    );
+    expect(main).not.toContain(
+      'errorDetail.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)',
+    );
   });
 
   test('Web 工作区收到原因与建议（不含原始错误）', () => {

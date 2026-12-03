@@ -265,6 +265,17 @@ describe('buildContainerExitError：Docker 未运行（NEW-04）', () => {
     expect(out.error).toContain('Cannot connect to the Docker daemon');
   });
 
+  test('同时含镜像与 daemon 文案的 125：镜像优先，只带镜像前缀', () => {
+    const out = buildContainerExitError(
+      `${PULL_DENIED_STDERR}${DAEMON_DOWN_STDERR}`,
+      'code 125',
+    );
+    expect(out.error.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)).toBe(
+      true,
+    );
+    expect(out.error).not.toContain(DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX);
+  });
+
   test('镜像不可用仍只带镜像前缀', () => {
     const out = buildContainerExitError(PULL_DENIED_STDERR, 'code 125');
     expect(out.error.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)).toBe(
