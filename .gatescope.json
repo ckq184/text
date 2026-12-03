@@ -1,15 +1,12 @@
 {
-  "task": "SLIM-09d 清理 9b/9c 审查遗留：文档漂移与恢复链路单测",
-  "base": "c76155b9d00d2f198957b942bad227099fc23124",
+  "task": "SLIM-10a 外移 chat store 的会话/子 Agent 动作",
+  "base": "6ec7276cb9cf86f2d3bdf5dd2a1e4b516d481c43",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-09d-plan.md",
+    "docs/SLIM-10a-plan.md",
     "docs/审查记录.md",
-    "src/web.ts",
-    "src/group-registration.ts",
-    "src/stuck-runner-recovery.ts",
-    "src/conversation-agent-recovery.ts",
-    "tests/stuck-runner-recovery-policy.test.ts",
-    "tests/conversation-agent-recovery.test.ts"
+    "tests/frontend-interaction-mode-contract.test.ts",
+    "web/src/stores/chat.ts",
+    "web/src/stores/chat-agents.ts"
   ]
 }
