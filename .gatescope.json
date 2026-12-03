@@ -1,15 +1,11 @@
 {
-  "task": "SLIM-12 收口清理：卡片死键、注释漂移与模块边界契约",
-  "base": "b4d838b3a3292ce60be522530f5591f822208a49",
+  "task": "SLIM-13 修复模块边界契约覆盖盲区",
+  "base": "8d4eee782b83ff1b9dbc67811ce410e22c304d26",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-12-plan.md",
+    "docs/SLIM-13-plan.md",
     "docs/审查记录.md",
-    "src/feishu-cards/sections.ts",
-    "src/feishu-cards/builder.ts",
-    "web/src/stores/chat-agents.ts",
-    "tests/feishu-card-module-boundaries.test.ts",
     "web/src/stores/chat-source.test.ts",
-    "tests/thesis-09-bubble-duration-only.test.ts"
+    "tests/feishu-card-module-boundaries.test.ts"
   ]
 }
