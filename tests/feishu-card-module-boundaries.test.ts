@@ -23,9 +23,9 @@ describe('feishu card module boundaries', () => {
 
   test('controller 从 backends 模块引入三个类且不再本地定义', () => {
     const source = read('src/feishu-streaming-card.ts');
-    expect(source).toMatch(/from '\.\/feishu-card-backends\.js'/);
+    expect(source).toMatch(/from ['"]\.\/feishu-card-backends\.js['"]/);
     expect(source).not.toMatch(
-      /^(?:export\s+)?class (CardKitBackend|StreamingModeBackend|MultiCardManager)/m,
+      /\bclass\s+(?:CardKitBackend|StreamingModeBackend|MultiCardManager)\b/,
     );
 
     const backends = read('src/feishu-card-backends.ts');
