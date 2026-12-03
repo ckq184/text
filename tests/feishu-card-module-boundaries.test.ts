@@ -11,13 +11,13 @@ describe('feishu card module boundaries', () => {
       'src/feishu-card-shared.ts',
       'src/feishu-card-backends.ts',
     ]) {
-      expect(read(file)).not.toMatch(/from '\.\/feishu-streaming-card/);
+      expect(read(file)).not.toMatch(/from ['"]\.\/feishu-streaming-card/);
     }
   });
 
   test('shared 不得 import backends', () => {
     expect(read('src/feishu-card-shared.ts')).not.toMatch(
-      /from '\.\/feishu-card-backends/,
+      /from ['"]\.\/feishu-card-backends/,
     );
   });
 
@@ -25,7 +25,18 @@ describe('feishu card module boundaries', () => {
     const source = read('src/feishu-streaming-card.ts');
     expect(source).toMatch(/from '\.\/feishu-card-backends\.js'/);
     expect(source).not.toMatch(
-      /^class (CardKitBackend|StreamingModeBackend|MultiCardManager)/m,
+      /^(?:export\s+)?class (CardKitBackend|StreamingModeBackend|MultiCardManager)/m,
     );
+
+    const backends = read('src/feishu-card-backends.ts');
+    for (const name of [
+      'CardKitBackend',
+      'StreamingModeBackend',
+      'MultiCardManager',
+    ]) {
+      expect(
+        backends.match(new RegExp(`^export class ${name}\\b`, 'gm')) ?? [],
+      ).toHaveLength(1);
+    }
   });
 });
