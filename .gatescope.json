@@ -1,12 +1,16 @@
 {
-  "task": "SLIM-10a 外移 chat store 的会话/子 Agent 动作",
-  "base": "6ec7276cb9cf86f2d3bdf5dd2a1e4b516d481c43",
+  "task": "SLIM-10b 外移 chat store 流式引擎与事件动作",
+  "base": "bacefa182306259a9c173253c540781709801c0a",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-10a-plan.md",
+    "docs/SLIM-10b-plan.md",
     "docs/审查记录.md",
-    "tests/frontend-interaction-mode-contract.test.ts",
     "web/src/stores/chat.ts",
-    "web/src/stores/chat-agents.ts"
+    "web/src/stores/chat-stream.ts",
+    "tests/thesis-09-bubble-duration-only.test.ts",
+    "tests/follow-up-web-product-contract.test.ts",
+    "tests/web-refresh-lifecycle-contract.test.ts",
+    "tests/internal-context-audit-visibility.test.ts",
+    "tests/agent-notice-broadcast-contract.test.ts"
   ]
 }
