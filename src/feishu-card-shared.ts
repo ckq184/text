@@ -87,7 +87,7 @@ export async function replyInteractiveCard(
 
 // ─── Code-Block-Safe Splitting ───────────────────────────────
 
-interface CodeBlockRange {
+export interface CodeBlockRange {
   open: number;
   close: number;
   lang: string;
@@ -236,7 +236,7 @@ export function extractTitleAndBody(text: string): {
 
 // ─── Shared Card Content Builder ─────────────────────────────
 
-interface CardContentResult {
+export interface CardContentResult {
   title: string;
   contentElements: Array<Record<string, unknown>>;
 }
@@ -577,7 +577,7 @@ export function buildStreamingCard(
 
 // ─── Schema 2.0 Card Builder ─────────────────────────────────
 
-type Schema2State = 'streaming' | 'completed' | 'aborted' | 'frozen';
+export type Schema2State = 'streaming' | 'completed' | 'aborted' | 'frozen';
 
 const SCHEMA2_NOTE_MAP: Record<Schema2State, string> = {
   streaming: '⏳ 生成中...',

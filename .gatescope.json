@@ -1,11 +1,13 @@
 {
-  "task": "SLIM-11a 外移飞书卡片共享 helper",
-  "base": "385952322c6eda71d59965fe16ea81126a59d08b",
+  "task": "SLIM-11b 外移飞书卡片后端与多卡管理并清理 11a 遗留",
+  "base": "deb8c7e389b7b0391504554c041bcc97ac1c8fd7",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-11a-plan.md",
+    "docs/SLIM-11b-plan.md",
     "docs/审查记录.md",
     "src/feishu-streaming-card.ts",
-    "src/feishu-card-shared.ts"
+    "src/feishu-card-backends.ts",
+    "src/feishu-card-shared.ts",
+    "tests/feishu-card-module-boundaries.test.ts"
   ]
 }
