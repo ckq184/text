@@ -1,13 +1,15 @@
 {
-  "task": "SLIM-11b 外移飞书卡片后端与多卡管理并清理 11a 遗留",
-  "base": "deb8c7e389b7b0391504554c041bcc97ac1c8fd7",
+  "task": "SLIM-12 收口清理：卡片死键、注释漂移与模块边界契约",
+  "base": "b4d838b3a3292ce60be522530f5591f822208a49",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-11b-plan.md",
+    "docs/SLIM-12-plan.md",
     "docs/审查记录.md",
-    "src/feishu-streaming-card.ts",
-    "src/feishu-card-backends.ts",
-    "src/feishu-card-shared.ts",
-    "tests/feishu-card-module-boundaries.test.ts"
+    "src/feishu-cards/sections.ts",
+    "src/feishu-cards/builder.ts",
+    "web/src/stores/chat-agents.ts",
+    "tests/feishu-card-module-boundaries.test.ts",
+    "web/src/stores/chat-source.test.ts",
+    "tests/thesis-09-bubble-duration-only.test.ts"
   ]
 }
