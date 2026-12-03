@@ -157,7 +157,10 @@ describe('usage accumulator', () => {
 // 迁自 THESIS-07（清理 B）：宿主两条回复路径的接线与模块纯度。
 describe('usage accumulator wiring (source contract)', () => {
   const read = (relativePath: string) =>
-    fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+    fs.readFileSync(
+      path.join(path.resolve(import.meta.dirname, '..'), relativePath),
+      'utf8',
+    );
 
   test('index.ts uses the in-memory accumulator for both reply paths', () => {
     const source = read('src/index.ts');

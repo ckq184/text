@@ -213,6 +213,22 @@ describe('ProviderEditor 接线（源码契约）', () => {
     'utf8',
   );
 
+  // 迁自 THESIS-03（清理 B v1.1）：创建与编辑的提交路径。
+  test('创建与编辑都只提交第三方供应商', () => {
+    expect(src).toMatch(/type: 'third_party'/);
+    expect(src).toMatch(/anthropicBaseUrl/);
+    expect(src).toMatch(/anthropicAuthToken/);
+    // 创建走 POST、编辑走 PATCH，密钥变更走 secrets 的第三方字段
+    expect(src).toMatch(/await api\.post\('\/api\/config\/claude\/providers'/);
+    expect(src).toMatch(
+      /await api\.patch\(\s*`\/api\/config\/claude\/providers\/\$\{provider!\.id\}`/,
+    );
+    expect(src).toMatch(/clearAnthropicAuthToken/);
+    // 第三方表单的关键交互仍在（ISSUE-24 的请求头编辑与窗口声明）
+    expect(src).toMatch(/自定义请求头/);
+    expect(src).toMatch(/contextWindow/);
+  });
+
   test('第三方供应商加载时迁入请求头、保存时写回', () => {
     expect(src).toMatch(/extractCustomHeaders\(/);
     expect(src).toMatch(/applyCustomHeaders\(/);
