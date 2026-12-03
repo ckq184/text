@@ -11,7 +11,7 @@ describe('chat store source encoding', () => {
   });
 });
 
-const CHAT_IMPORT_SPEC = String.raw`['"]\.\/chat['"]`;
+const CHAT_IMPORT_SPEC = String.raw`['"]\.\/chat(?:\.(?:js|ts|tsx))?['"]`;
 
 /** 返回源码中所有对 ./chat 的运行时引用；type-only 形式不算。 */
 function runtimeChatReferences(source: string): string[] {
@@ -71,6 +71,7 @@ describe('chat stream module boundary', () => {
       new URL('./chat-stream.ts', import.meta.url),
       'utf8',
     );
+    expect(source).toMatch(/from ['"]\.\/chat(?:\.(?:js|ts|tsx))?['"]/);
     expect(runtimeChatReferences(source)).toEqual([]);
   });
 
@@ -84,6 +85,10 @@ describe('chat stream module boundary', () => {
       "export * from './chat';",
       "const m = await import('./chat');",
       'const m = require("./chat");',
+      "import { x } from './chat.ts';",
+      "import x from './chat.js';",
+      "import { x } from './chat.tsx';",
+      "import { ChatState, type Message } from './chat';",
     ];
     for (const snippet of bad) {
       expect(runtimeChatReferences(snippet), `应拦截：${snippet}`).not.toEqual(
@@ -97,6 +102,7 @@ describe('chat stream module boundary', () => {
       "import { type ChatState, type Message } from './chat';",
       "export type { ChatState } from './chat';",
       "export { type ChatState } from './chat';",
+      "import type { ChatState } from './chat.ts';",
     ];
     for (const snippet of good) {
       expect(runtimeChatReferences(snippet), `应放行：${snippet}`).toEqual([]);
