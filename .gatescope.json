@@ -1,26 +1,15 @@
 {
-  "task": "清理 B 删除裁减期契约测试",
-  "base": "4fb8a18cce2a4df235dbd8bcbb53bf294d1516d6",
+  "task": "NEW-04 Docker 未运行时立即告知",
+  "base": "919b3595adb95cd6229a6e82ba0217794fb96570",
   "allow": [
     ".gatescope.json",
-    "docs/cleanup-b-contract-tests-plan.md",
+    "docs/new-04-docker-daemon-unavailable-plan.md",
     "docs/审查记录.md",
-    "tests/thesis-03-provider-ui.test.ts",
-    "tests/thesis-06-usage-page-removal.test.ts",
-    "tests/thesis-07-usage-ledger-stop.test.ts",
-    "tests/thesis-08-model-pricing-removal.test.ts",
-    "tests/thesis-09-bubble-duration-only.test.ts",
-    "tests/thesis-13-personal-docs.test.ts",
-    "tests/thesis-14-drop-dead-tables.test.ts",
-    "tests/thesis-16-personal-ui-wording.test.ts",
-    "tests/thesis-18-dead-code-sweep.test.ts",
-    "tests/thesis-22-im-config-single-source.test.ts",
-    "tests/thesis-24-drop-bug-report.test.ts",
-    "tests/thesis-25-drop-profile-generator.test.ts",
-    "tests/thesis-38-personal-slim-closeout.test.ts",
-    "tests/issue24-provider-multi-custom-headers.test.ts",
-    "tests/usage-accumulator.test.ts",
-    "tests/feishu-channel-account-owner.test.ts",
-    "tests/message-bubble-duration-only.test.tsx"
+    "smoke-test-bugs.md",
+    "src/container-image-failure.ts",
+    "src/index.ts",
+    "src/im-delivery/notices.ts",
+    "tests/container-image-failure.test.ts",
+    "tests/container-image-unavailable-wiring.test.ts"
   ]
 }
