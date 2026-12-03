@@ -1,13 +1,13 @@
 {
-  "task": "SLIM-09b 从 index.ts 外移 registerGroup 与 recoverStuckPendingGroups（审计 #8 第二批）",
-  "base": "cbc4be2493bb19a86194de4b7620f4248377e3d2",
+  "task": "SLIM-09c 从 index.ts 外移 recoverConversationAgents 并复用游标工具",
+  "base": "08fe1011ec33646b0817407e3fdc3cc012c5274e",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-09b-plan.md",
+    "docs/SLIM-09c-plan.md",
     "docs/审查记录.md",
     "src/index.ts",
-    "src/group-registration.ts",
-    "src/stuck-runner-recovery.ts",
-    "tests/group-created-ws.test.ts"
+    "src/delivery-cursor.ts",
+    "src/conversation-agent-recovery.ts",
+    "tests/stuck-runner-recovery-policy.test.ts"
   ]
 }
