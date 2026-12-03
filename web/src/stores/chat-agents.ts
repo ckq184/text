@@ -1,3 +1,7 @@
+/**
+ * 从 chat.ts 外移的会话/子 Agent 动作。
+ * 无模块级可变状态；对 ./chat 仅允许 type-only import。
+ */
 import { api } from '../api/client';
 import {
   deleteAgentMessageSnapshot,

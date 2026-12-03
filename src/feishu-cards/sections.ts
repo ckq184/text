@@ -26,11 +26,7 @@ import { splitIntoBodySections } from './length.js';
  *  transitioning from streaming to completed.
  */
 export const CARD_ELEMENT_IDS = {
-  // Legacy streaming slots. AUX_BEFORE/AUX_AFTER are unused after the flat
-  // skeleton removal (kept for a later cleanup batch); the v1 fallback card
-  // still uses STATUS_NOTE.
-  AUX_BEFORE: 'aux_before',
-  AUX_AFTER: 'aux_after',
+  // Legacy fallback slot; the v1 fallback card still uses STATUS_NOTE.
   STATUS_NOTE: 'status_note',
 
   // Rich streaming slots (Phase C)

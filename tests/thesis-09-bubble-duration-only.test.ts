@@ -6,7 +6,8 @@
  * - `MessageBubble.tsx` 不再引用三个 token 明细辅助函数，也不再出现 token
  *   字样与悬停明细；
  * - `token-usage-presentation.ts` 只导出 `parseTokenUsage`；
- * - `stores/chat.ts` 两处实时拼装只写 `durationMs`/`numTurns`；
+ * - `stores/chat-stream.ts` 两处实时拼装只写 `durationMs`/`numTurns`
+ *   （测试联合读取 `chat.ts` 与 `chat-stream.ts`）；
  * - 飞书 legacy note 与 v2 meta row 不再保留 token/费用字段或格式化函数；
  * - `CardMeta` 不再有 token/cost 字段。
  *
