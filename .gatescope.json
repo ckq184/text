@@ -1,14 +1,13 @@
 {
-  "task": "SLIM-09a 从 index.ts 外移 3 个非管线函数（审计 #8 第一批）",
-  "base": "63f5cf5d62db03ab1480276c1e24adb51b4fc3f8",
+  "task": "SLIM-09b 从 index.ts 外移 registerGroup 与 recoverStuckPendingGroups（审计 #8 第二批）",
+  "base": "cbc4be2493bb19a86194de4b7620f4248377e3d2",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-09a-plan.md",
+    "docs/SLIM-09b-plan.md",
     "docs/审查记录.md",
     "src/index.ts",
-    "src/container-runner.ts",
-    "src/terminal-manager.ts",
-    "src/im-downloader.ts",
-    "tests/container-image-unavailable-wiring.test.ts"
+    "src/group-registration.ts",
+    "src/stuck-runner-recovery.ts",
+    "tests/group-created-ws.test.ts"
   ]
 }

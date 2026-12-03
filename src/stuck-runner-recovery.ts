@@ -233,3 +233,95 @@ export function decideStuckRunnerRecovery(
   }
   return { action: 'restart', reason: 'idle' };
 }
+
+const STUCK_RUNNER_IDLE_MS = 3 * 60 * 1000;
+// Recovery grace is bounded at 10 minutes. IPC-injected work measures this
+// against its dedicated debt clock so ordinary runner output cannot postpone
+// the ceiling; other candidates use their uninterrupted idle age (#618).
+const STUCK_RUNNER_FORCE_RESTART_MS = 10 * 60 * 1000;
+
+export interface StuckRecoveryQueue {
+  getStuckPendingGroups(
+    idleThresholdMs: number,
+    ipcForceThresholdMs?: number,
+  ): StuckRecoveryCandidate[];
+  revalidateStuckRecoveryCandidate(
+    candidate: StuckRecoveryCandidate,
+    idleThresholdMs: number,
+    ipcForceThresholdMs?: number,
+  ): StuckRecoveryCandidate | null;
+  restartGroup(jid: string): Promise<void>;
+}
+
+export async function recoverStuckPendingGroups(
+  queue: StuckRecoveryQueue,
+): Promise<void> {
+  const stuckGroups = queue.getStuckPendingGroups(
+    STUCK_RUNNER_IDLE_MS,
+    STUCK_RUNNER_FORCE_RESTART_MS,
+  );
+  for (const candidate of stuckGroups) {
+    const pid = candidate.runnerPid ?? undefined;
+    const cpuActivity = await resolveRunnerCpuActivity(candidate);
+    const currentCandidate = queue.revalidateStuckRecoveryCandidate(
+      candidate,
+      STUCK_RUNNER_IDLE_MS,
+      STUCK_RUNNER_FORCE_RESTART_MS,
+    );
+    if (!currentCandidate) {
+      logger.info(
+        {
+          chatJid: candidate.jid,
+          queryId: candidate.queryId,
+          runnerGeneration: candidate.runnerGeneration,
+          pid,
+          reason: candidate.reason,
+          runtime: candidate.runtime,
+        },
+        'Skipping stale stuck-runner candidate after CPU probe',
+      );
+      continue;
+    }
+    const { jid, idleMs, reason, runtime, ipcOwedMs } = currentCandidate;
+    const decision = decideStuckRunnerRecovery(
+      currentCandidate,
+      cpuActivity,
+      STUCK_RUNNER_FORCE_RESTART_MS,
+    );
+    if (decision.action === 'defer') {
+      logger.info(
+        {
+          chatJid: jid,
+          idleMs,
+          ipcOwedMs,
+          pid,
+          reason,
+          runtime,
+          cpuActivity,
+          deferReason: decision.reason,
+        },
+        'Runner recovery deferred while owed work remains within its grace policy',
+      );
+      continue;
+    }
+
+    logger.warn(
+      {
+        chatJid: jid,
+        idleMs,
+        ipcOwedMs,
+        reason,
+        runtime,
+        cpuActivity,
+        restartReason: decision.reason,
+      },
+      'Runner has owed user work but no activity; restarting',
+    );
+    queue.restartGroup(jid).catch((err) => {
+      logger.error(
+        { chatJid: jid, err },
+        'Failed to restart stuck runner with pending messages',
+      );
+    });
+  }
+}

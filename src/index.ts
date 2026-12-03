@@ -90,12 +90,8 @@ import {
 import { runTerminalWarmup } from './terminal-manager.js';
 import { extractLocalImImagePaths } from './im-downloader.js';
 import { resolveRunnerLivenessTimeouts } from './runner-liveness.js';
-import {
-  decideStuckRunnerRecovery,
-  resolveRunnerCpuActivity,
-} from './stuck-runner-recovery.js';
+import { recoverStuckPendingGroups } from './stuck-runner-recovery.js';
 import { resolveFeishuCliBoundAccountId } from './feishu-cli-runtime.js';
-import { isValidWorkspaceFolderName } from './workspace-folder.js';
 import {
   PROVIDER_AUTH_USER_NOTICE,
   isPermanentProviderAuthError,
@@ -400,10 +396,6 @@ import {
   HOST_EXECUTION_FORBIDDEN_ERROR,
 } from './host-execution-policy.js';
 import {
-  parseContainerConfig,
-  validateAdditionalMountsStrict,
-} from './mount-security.js';
-import {
   isRealpathInside,
   stripAgentInternalTags,
   stripVirtualJidSuffix,
@@ -414,7 +406,6 @@ import {
   broadcastNewMessage,
   broadcastStreamEvent,
   broadcastAgentStatus,
-  broadcastGroupCreated,
   shutdownTerminals,
   shutdownWebServer,
   getActiveStreamingTexts,
@@ -422,6 +413,10 @@ import {
   broadcastFollowUpUpdate,
 } from './web.js';
 import { claimOwner, persistGroupUpdate } from './group-owner.js';
+import {
+  isAdminHostOnlyPolicyActive,
+  registerGroup,
+} from './group-registration.js';
 import { buildRecentConversationHistoryContext } from './conversation-history.js';
 import {
   collectKnownReferenceAttachmentIndexes,
@@ -657,11 +652,6 @@ const queue = new GroupQueue();
 const EMPTY_CURSOR: MessageCursor = { timestamp: '', id: '' };
 const terminalWarmupInFlight = new Set<string>();
 const STUCK_RUNNER_CHECK_INTERVAL_POLLS = 15;
-const STUCK_RUNNER_IDLE_MS = 3 * 60 * 1000;
-// Recovery grace is bounded at 10 minutes. IPC-injected work measures this
-// against its dedicated debt clock so ordinary runner output cannot postpone
-// the ceiling; other candidates use their uninterrupted idle age (#618).
-const STUCK_RUNNER_FORCE_RESTART_MS = 10 * 60 * 1000;
 const STUCK_RUNNER_SCAN_INTERVAL_MS =
   STUCK_RUNNER_CHECK_INTERVAL_POLLS * POLL_INTERVAL;
 let stuckRunnerScanTimer: ReturnType<typeof setInterval> | null = null;
@@ -672,7 +662,7 @@ let stuckRunnerScanTimer: ReturnType<typeof setInterval> | null = null;
 function startStuckRunnerScan(): void {
   if (stuckRunnerScanTimer) return;
   stuckRunnerScanTimer = setInterval(() => {
-    void recoverStuckPendingGroups();
+    void recoverStuckPendingGroups(queue);
   }, STUCK_RUNNER_SCAN_INTERVAL_MS);
   stuckRunnerScanTimer.unref?.();
 }
@@ -1782,11 +1772,6 @@ async function clearSessionRuntimeFiles(
   }
 }
 
-function isAdminHostOnlyPolicyActive(): boolean {
-  if (!getSystemSettings().adminHostOnlyMode) return false;
-  return canExecuteOnHost(getActiveAccount());
-}
-
 interface SendMessageOptions {
   /** Stable logical message id for replay-safe Web projection. */
   messageId?: string;
@@ -2014,74 +1999,6 @@ function pruneCursorState(): number {
   }
   if (pruned > 0) saveState();
   return pruned;
-}
-
-function registerGroup(jid: string, group: RegisteredGroup): void {
-  // 严格校验 folder 名：注册路径来自 IPC（agent register_group 工具）和直接调用，
-  // folder 会直接拼到 path.join(GROUPS_DIR, ...) 上。任何含 `..`、绝对路径或
-  // 路径分隔符的 folder 都会让 mkdir/写入跑出 GROUPS_DIR 之外（agent
-  // bypass-permissions 模式下完全可达）。规则与典型 unix 目录命名一致。
-  if (!group.folder || !isValidWorkspaceFolderName(group.folder)) {
-    throw new Error(`registerGroup: invalid folder name: ${group.folder}`);
-  }
-
-  if (isAdminHostOnlyPolicyActive()) {
-    group = { ...group, executionMode: 'host' };
-  }
-
-  // register_group is reachable from an agent IPC channel. Treat its
-  // containerConfig as untrusted and apply the same structural, privilege and
-  // filesystem policy checks as the HTTP creation route.
-  const parsedContainerConfig = parseContainerConfig(group.containerConfig);
-  if (parsedContainerConfig.error) {
-    throw new Error(
-      `registerGroup: invalid container config: ${parsedContainerConfig.error}`,
-    );
-  }
-  const additionalMounts = parsedContainerConfig.config?.additionalMounts ?? [];
-  if (additionalMounts.length > 0) {
-    if (group.executionMode === 'host') {
-      throw new Error(
-        'registerGroup: additional mounts require container execution mode',
-      );
-    }
-    if (!canExecuteOnHost(getActiveAccount())) {
-      throw new Error(
-        'registerGroup: host directory mounts require a currently active account',
-      );
-    }
-    const validated = validateAdditionalMountsStrict(
-      additionalMounts,
-      group.name,
-      group.is_home === true,
-    );
-    group = {
-      ...group,
-      containerConfig: {
-        ...parsedContainerConfig.config,
-        version: 1,
-        additionalMounts: validated.map((mount) => mount.persisted),
-      },
-    };
-  } else if (parsedContainerConfig.config) {
-    group = { ...group, containerConfig: parsedContainerConfig.config };
-  }
-
-  getRegisteredGroups()[jid] = group;
-  setRegisteredGroup(jid, group);
-
-  // Create group folder
-  const groupDir = path.join(GROUPS_DIR, group.folder);
-  fs.mkdirSync(path.join(groupDir, 'logs'), { recursive: true });
-
-  // ISSUE-16 A(a)：非 Web 创建路径（IM /new、Agent register_group）通知
-  // 已登录 Web 客户端刷新侧边栏；Web POST 创建路径不经此函数。
-  broadcastGroupCreated(jid, group.folder, group.name);
-
-  logger.info(
-    { jid, name: group.name, folder: group.folder },
-    'Group registered',
-  );
 }
 
 /**
@@ -8769,77 +8686,6 @@ async function startMessageLoop(): Promise<void> {
     }
 
     await interruptibleSleep(POLL_INTERVAL);
-  }
-}
-
-async function recoverStuckPendingGroups(): Promise<void> {
-  const stuckGroups = queue.getStuckPendingGroups(
-    STUCK_RUNNER_IDLE_MS,
-    STUCK_RUNNER_FORCE_RESTART_MS,
-  );
-  for (const candidate of stuckGroups) {
-    const pid = candidate.runnerPid ?? undefined;
-    const cpuActivity = await resolveRunnerCpuActivity(candidate);
-    const currentCandidate = queue.revalidateStuckRecoveryCandidate(
-      candidate,
-      STUCK_RUNNER_IDLE_MS,
-      STUCK_RUNNER_FORCE_RESTART_MS,
-    );
-    if (!currentCandidate) {
-      logger.info(
-        {
-          chatJid: candidate.jid,
-          queryId: candidate.queryId,
-          runnerGeneration: candidate.runnerGeneration,
-          pid,
-          reason: candidate.reason,
-          runtime: candidate.runtime,
-        },
-        'Skipping stale stuck-runner candidate after CPU probe',
-      );
-      continue;
-    }
-    const { jid, idleMs, reason, runtime, ipcOwedMs } = currentCandidate;
-    const decision = decideStuckRunnerRecovery(
-      currentCandidate,
-      cpuActivity,
-      STUCK_RUNNER_FORCE_RESTART_MS,
-    );
-    if (decision.action === 'defer') {
-      logger.info(
-        {
-          chatJid: jid,
-          idleMs,
-          ipcOwedMs,
-          pid,
-          reason,
-          runtime,
-          cpuActivity,
-          deferReason: decision.reason,
-        },
-        'Runner recovery deferred while owed work remains within its grace policy',
-      );
-      continue;
-    }
-
-    logger.warn(
-      {
-        chatJid: jid,
-        idleMs,
-        ipcOwedMs,
-        reason,
-        runtime,
-        cpuActivity,
-        restartReason: decision.reason,
-      },
-      'Runner has owed user work but no activity; restarting',
-    );
-    queue.restartGroup(jid).catch((err) => {
-      logger.error(
-        { chatJid: jid, err },
-        'Failed to restart stuck runner with pending messages',
-      );
-    });
   }
 }
 
