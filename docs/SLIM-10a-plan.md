@@ -56,9 +56,10 @@
 | `clearSdkTaskStaleTimer(...)`       | `deps.clearSdkTaskStaleTimer(...)`   |
 | `removeSdkTaskAliases(...)`         | `deps.removeSdkTaskAliases(...)`     |
 
-除以上 4 处替换外，动作体逐字保留，包括注释、错误文案、请求字段、
-`localStorage` key、`get().handleRunStarted(...)`、`get().clearing[jid]` 锁、
-`showToast` 文案与快照合并顺序。
+除以上 4 处替换及 Prettier 因缩进产生的换行/尾逗号外，动作内容逐字保留，
+包括注释、错误文案、请求字段、`localStorage` key、
+`get().handleRunStarted(...)`、`get().clearing[jid]` 锁、`showToast` 文案与
+快照合并顺序。
 
 ## 5. `chat.ts` 接线
 
@@ -89,7 +90,7 @@
 `setActiveAgentTab` 中的三行文本。动作搬走后该用例必然失败，与“不改测试”
 和“10 个动作全部外移”同时冲突。处置：仅把该用例的 store 读取改为同时读取
 `chat.ts` 与 `chat-agents.ts`，断言不增不减；其余测试零改动。因此本批
-`tests/` 的 diff 仅此 1 个文件、3 行上下文。
+`tests/` 的 diff 仅此 1 个文件、+4/-1 行。
 
 ## 7. 非目标
 
@@ -138,7 +139,7 @@ git diff --name-only 6ec7276..HEAD -- tests/
 无运行时循环依赖。
 
 预期 verify 6/6，文件/用例数与基线一致（404 / 3,331 / 23）；
-check-scope 5 路径全部在 allow 内。
+check-scope 6 路径（含测试例外）全部在 allow 内。
 
 ## 9. 回滚
 
@@ -152,4 +153,4 @@ check-scope 5 路径全部在 allow 内。
   直接暴露；优先调整 `ChatSet` 类型，不修改动作体。
 - `noUnusedLocals` 会拦截遗留 import；按任务书只保留 `saveAgentMessageSnapshot`。
 - 移动 399 行动作存在逐字复制风险；实现后用基线/工作树逐段 diff 核对，
-  除 4 处 helper 替换外应无差异。
+  除 4 处 helper 替换与 Prettier 换行外应无差异。
