@@ -171,3 +171,81 @@ describe('启动期预检（拍板 4）', () => {
     expect(body).toContain('image: CONTAINER_IMAGE');
   });
 });
+
+// 对话型 / spawn Agent 路径（NEW-04 遗留，docs/agent-path-container-env-plan.md）。
+// runner 错误不经 onOutput，hadError/lastError 不会被置位，因此分支须以本次输出判定。
+const AGENT_BRANCH_ANCHOR =
+  "containerEnvironmentFailureNotice(output.error ?? '')";
+
+function agentBranch(): string {
+  const start = main.indexOf(AGENT_BRANCH_ANCHOR);
+  expect(start).toBeGreaterThan(-1);
+  return main.slice(
+    start,
+    main.indexOf('const activeAgentInputPhysicallyAcknowledged', start),
+  );
+}
+
+describe('Agent 路径容器环境失败（立即告知、不重试不重放）', () => {
+  test('位于 processAgentConversation 的转录重置之后、游标与 closed 处理之前', () => {
+    const fn = main.indexOf('async function processAgentConversation(');
+    const transcript = main.indexOf(
+      "errorForReset.includes('unrecoverable_transcript:')",
+      fn,
+    );
+    const anchor = main.indexOf(AGENT_BRANCH_ANCHOR, fn);
+    const cursor = main.indexOf(
+      'const activeAgentInputPhysicallyAcknowledged',
+      fn,
+    );
+    expect(fn).toBeGreaterThan(-1);
+    expect(transcript).toBeGreaterThan(fn);
+    expect(anchor).toBeGreaterThan(transcript);
+    expect(cursor).toBeGreaterThan(anchor);
+    expect(main.slice(anchor - 120, anchor)).toContain(
+      "output.status === 'error'",
+    );
+  });
+
+  test('Web 虚拟会话与 Agent IM 路由收到同一文案（不含原始错误）', () => {
+    const branch = agentBranch();
+    expect(branch).toMatch(
+      /sendSystemMessage\(\s*virtualChatJid,\s*'agent_error',\s*agentContainerEnvironmentNotice\.text,?\s*\)/,
+    );
+    expect(branch).not.toMatch(/sendSystemMessage\([^)]*output\.error/);
+    expect(branch).toContain('deliverContainerImageUnavailableNotice(');
+    expect(branch).toContain(
+      'scopeKey: channelTurnScope(effectiveGroup.folder, agentId)',
+    );
+    expect(branch).toContain('agentChannelOutboxScopesByInput.get(');
+    expect(branch).toContain('replySourceImJid');
+    expect(branch).toContain('notice: agentContainerEnvironmentNotice,');
+  });
+
+  test('收尾：卡片按出错收口、IM 回合终态失败、提交游标、清指示', () => {
+    const branch = agentBranch();
+    expect(branch).toContain('hadError = true;');
+    expect(branch).toContain(
+      'lastError = agentContainerEnvironmentNotice.text;',
+    );
+    expect(branch).toContain(
+      'agentDeterministicTerminalError = agentContainerEnvironmentNotice.text;',
+    );
+    expect(branch).toContain('commitCursor();');
+    expect(branch).toContain(
+      'clearAgentProcessingIndicatorForInput(activeAgentInputTurnId)',
+    );
+  });
+
+  test('proactive 模式不重新打开重试', () => {
+    const fn = main.indexOf('async function processAgentConversation(');
+    const anchor = main.indexOf(AGENT_BRANCH_ANCHOR, fn);
+    const proactive = main.indexOf(
+      "interactionMode === 'proactive' &&",
+      anchor,
+    );
+    expect(main.slice(proactive, proactive + 200)).toContain(
+      '!agentContainerEnvironmentNotice',
+    );
+  });
+});
