@@ -5,14 +5,15 @@ import path from 'node:path';
 import { isContainerImageUnavailableExit } from '../src/container-image-failure';
 
 // ISSUE-20：主路径失败处理接线（源码结构断言，风格同 provider-auth-error.test.ts）。
+// NEW-04：Docker 未运行与镜像不可用共用同一分支，文案与 noticeKey 由
+// containerEnvironmentFailureNotice 按错误前缀给出（映射本身由 container-image-failure.test.ts 覆盖）。
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
 const main = read('src/index.ts');
 // THESIS-30：系统通知 helper 自 src/index.ts 迁至 src/im-delivery/notices.ts。
 const notices = read('src/im-delivery/notices.ts');
 
-const IMAGE_BRANCH_ANCHOR =
-  'errorDetail.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)';
+const IMAGE_BRANCH_ANCHOR = 'containerEnvironmentFailureNotice(errorDetail)';
 
 function imageBranch(): string {
   const start = main.indexOf(IMAGE_BRANCH_ANCHOR);
@@ -35,14 +36,16 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
   test('Web 工作区收到原因与建议（不含原始错误）', () => {
     const branch = imageBranch();
     expect(branch).toMatch(
-      /sendSystemMessage\(\s*chatJid,\s*'agent_error',\s*CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,?\s*\)/,
+      /sendSystemMessage\(\s*chatJid,\s*'agent_error',\s*containerEnvironmentNotice\.text,?\s*\)/,
     );
     expect(branch).not.toMatch(/sendSystemMessage\([^)]*errorDetail/);
   });
 
   test('沿当前 Turn 的 IM 路由发同文案，不在 Web 重复存一条', () => {
     const branch = imageBranch();
+    expect(branch).toContain('if (containerEnvironmentNotice) {');
     expect(branch).toContain('deliverContainerImageUnavailableNotice(');
+    expect(branch).toContain('notice: containerEnvironmentNotice,');
     expect(branch).toContain('channelOutboxScopesByInput.get(');
     expect(branch).toContain('replySourceImJid');
 
@@ -53,8 +56,9 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
     const helper = notices.slice(start, notices.indexOf('\n}\n', start));
     expect(helper).toContain('resolveSystemNoticeRoute(');
     expect(helper).toContain('deliverIndependentChannelSystemNotice(');
-    expect(helper).toContain("noticeKey: 'container-image-unavailable'");
-    expect(helper).toContain('text: CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE');
+    expect(helper).toContain('notice: ContainerEnvironmentNotice;');
+    expect(helper).toContain('noticeKey: input.notice.key,');
+    expect(helper).toContain('text: input.notice.text,');
     expect(helper).toContain('storeMessage: false');
     // Web-only 会话没有 IM 路由时不发
     expect(helper).toContain('if (!input.targetJid || !route) return false;');
@@ -73,7 +77,9 @@ describe('镜像不可用分支（拍板 2：立即停止；拍板 3：告知 We
 
   test('完整收尾：定时任务终态、提交游标、清指示、不重试', () => {
     const branch = imageBranch();
-    expect(branch).toContain('projectCurrentScheduledGroupTerminal(');
+    expect(branch).toMatch(
+      /projectCurrentScheduledGroupTerminal\(\s*'failed',\s*containerEnvironmentNotice\.text,?\s*\)/,
+    );
     expect(branch).toContain('commitCursor()');
     expect(branch).toContain('clearProcessingIndicatorForInput');
     expect(branch).toContain('return true;');

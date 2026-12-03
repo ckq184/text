@@ -5,8 +5,12 @@ import path from 'node:path';
 import {
   CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX,
   CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+  DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX,
+  DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE,
   buildContainerExitError,
+  containerEnvironmentFailureNotice,
   isContainerImageUnavailableExit,
+  isDockerDaemonUnavailableExit,
   summarizeStderr,
   warnIfContainerImageMissing,
 } from '../src/container-image-failure';
@@ -201,5 +205,117 @@ describe('退出错误接线（源码结构断言，风格同 provider-auth-erro
     expect(read('src/container-runner.ts')).not.toMatch(
       /stderr\w*\.slice\(-200\)/,
     );
+  });
+});
+
+// NEW-04：2026-12-01 冒烟实机日志（container-2026-12-01T01-35-09-987Z.log，Exit Code: 1）的 stderr 原文形态
+const DAEMON_DOWN_STDERR =
+  'Cannot connect to the Docker daemon at unix:///Users/someone/.docker/run/docker.sock. Is the docker daemon running?\n';
+const WINDOWS_DAEMON_DOWN_STDERR =
+  'error during connect: this error may indicate that the docker daemon is not running: ' +
+  'Get "http://%2F%2F.%2Fpipe%2Fdocker_engine/v1.24/containers/json": open //./pipe/docker_engine: The system cannot find the file specified.\n';
+
+describe('isDockerDaemonUnavailableExit（NEW-04）', () => {
+  test('实机形态：code 1 + Cannot connect to the Docker daemon 命中', () => {
+    expect(isDockerDaemonUnavailableExit('code 1', DAEMON_DOWN_STDERR)).toBe(
+      true,
+    );
+  });
+
+  test('code 125 + 同文案命中（旧版 CLI 形态）', () => {
+    expect(isDockerDaemonUnavailableExit('code 125', DAEMON_DOWN_STDERR)).toBe(
+      true,
+    );
+  });
+
+  test('Windows Docker Desktop 形态命中', () => {
+    expect(
+      isDockerDaemonUnavailableExit('code 1', WINDOWS_DAEMON_DOWN_STDERR),
+    ).toBe(true);
+  });
+
+  test('其他退出码 / 信号即使含同文案也不命中', () => {
+    for (const label of ['code 137', 'code 2', 'code 10', 'signal SIGKILL']) {
+      expect(isDockerDaemonUnavailableExit(label, DAEMON_DOWN_STDERR)).toBe(
+        false,
+      );
+    }
+  });
+
+  test('code 1 + 无关文案 / 空 stderr 不命中（仍走重试）', () => {
+    expect(isDockerDaemonUnavailableExit('code 1', 'boom')).toBe(false);
+    expect(isDockerDaemonUnavailableExit('code 1', '')).toBe(false);
+    expect(isDockerDaemonUnavailableExit('code 125', PULL_DENIED_STDERR)).toBe(
+      false,
+    );
+  });
+});
+
+describe('buildContainerExitError：Docker 未运行（NEW-04）', () => {
+  test('daemon 不可达：带 daemon 前缀，不带镜像前缀', () => {
+    const out = buildContainerExitError(DAEMON_DOWN_STDERR, 'code 1');
+    expect(out.result).toBeNull();
+    expect(out.error.startsWith(DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX)).toBe(
+      true,
+    );
+    expect(out.error.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)).toBe(
+      false,
+    );
+    expect(out.error).toContain('Container exited with code 1');
+    expect(out.error).toContain('Cannot connect to the Docker daemon');
+  });
+
+  test('镜像不可用仍只带镜像前缀', () => {
+    const out = buildContainerExitError(PULL_DENIED_STDERR, 'code 125');
+    expect(out.error.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX)).toBe(
+      true,
+    );
+    expect(out.error.startsWith(DOCKER_DAEMON_UNAVAILABLE_ERROR_PREFIX)).toBe(
+      false,
+    );
+  });
+});
+
+describe('DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE（NEW-04）', () => {
+  test('说明 Docker 未运行、已跳过重试，并建议启动后重新发送或切换宿主机模式', () => {
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).toContain('Docker 未运行');
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).toContain('已跳过自动重试');
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).toContain('重新发送');
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).toContain('宿主机模式');
+  });
+
+  test('不暴露 socket 路径或 Docker 原文，且不同于镜像文案', () => {
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).not.toMatch(
+      /docker\.sock|unix:\/\/|Cannot connect|pipe/i,
+    );
+    expect(DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE).not.toBe(
+      CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+    );
+  });
+});
+
+describe('containerEnvironmentFailureNotice（NEW-04：主路径按前缀取告知）', () => {
+  test('镜像前缀 → 镜像文案与原 noticeKey', () => {
+    const error = buildContainerExitError(PULL_DENIED_STDERR, 'code 125').error;
+    expect(containerEnvironmentFailureNotice(error)).toEqual({
+      key: 'container-image-unavailable',
+      text: CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+    });
+  });
+
+  test('daemon 前缀 → daemon 文案与独立 noticeKey', () => {
+    const error = buildContainerExitError(DAEMON_DOWN_STDERR, 'code 1').error;
+    expect(containerEnvironmentFailureNotice(error)).toEqual({
+      key: 'docker-daemon-unavailable',
+      text: DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE,
+    });
+  });
+
+  test('其他错误返回 null', () => {
+    expect(
+      containerEnvironmentFailureNotice('Container exited with code 1: boom'),
+    ).toBeNull();
+    expect(containerEnvironmentFailureNotice('context_overflow: x')).toBeNull();
+    expect(containerEnvironmentFailureNotice('')).toBeNull();
   });
 });

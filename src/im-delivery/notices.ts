@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { ASSISTANT_NAME } from '../config.js';
-import { CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE } from '../container-image-failure.js';
+import type { ContainerEnvironmentNotice } from '../container-image-failure.js';
 import { PROACTIVE_TAIL_INTERRUPTION_NOTICE } from '../workspace-interaction-runtime.js';
 import {
   channelConversationJid,
@@ -273,6 +273,7 @@ export async function deliverProactiveTailInterruptionNotice(input: {
 
 /**
  * ISSUE-20：容器镜像不可用时，把同一份用户文案回复给 IM 发送方（拍板 3b）。
+ * NEW-04：Docker 未运行共用本 helper，文案与 noticeKey 由调用方按失败类型传入。
  * Web 工作区已由调用方发 agent_error 系统消息，这里不再存 Web 副本。
  * Web-only 会话（无 IM 路由）直接跳过。
  */
@@ -282,6 +283,7 @@ export async function deliverContainerImageUnavailableNotice(input: {
   inputTurnId: string;
   targetJid?: string | null;
   scope?: ActiveChannelOutboxScope;
+  notice: ContainerEnvironmentNotice;
 }): Promise<boolean> {
   const route = resolveSystemNoticeRoute(input.scope, input.targetJid);
   if (!input.targetJid || !route) return false;
@@ -292,8 +294,8 @@ export async function deliverContainerImageUnavailableNotice(input: {
     originalInputTurnId: input.inputTurnId,
     originalRunId:
       input.scope?.turnRunId ?? `container-image:${input.inputTurnId}`,
-    noticeKey: 'container-image-unavailable',
-    text: CONTAINER_IMAGE_UNAVAILABLE_USER_NOTICE,
+    noticeKey: input.notice.key,
+    text: input.notice.text,
     sender: '__system__',
     senderName: 'system',
     presentation: 'native',
