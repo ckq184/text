@@ -14,6 +14,7 @@ const {
   probeHostRunnerCpu,
   resolveRunnerCpuActivity,
   isProcessKillErrorAlive,
+  recoverStuckPendingGroups,
 } = await import('../src/stuck-runner-recovery.js');
 const { logger } = await import('../src/logger.js');
 
@@ -243,5 +244,95 @@ describe('windows stuck-runner recovery branch (win32)', () => {
     expect(isProcessKillErrorAlive({ code: 'ESRCH' })).toBe(false);
     expect(isProcessKillErrorAlive(new Error('boom'))).toBe(false);
     expect(isProcessKillErrorAlive(null)).toBe(false);
+  });
+});
+
+describe('recoverStuckPendingGroups orchestration', () => {
+  function fakeQueue(
+    candidates: Candidate[],
+    revalidate: (candidate: Candidate) => Candidate | null = (candidate) =>
+      candidate,
+  ) {
+    return {
+      getStuckPendingGroups: vi.fn(() => candidates),
+      revalidateStuckRecoveryCandidate: vi.fn(revalidate),
+      restartGroup: vi.fn(async () => {}),
+    };
+  }
+
+  test('passes both thresholds through and restarts at the idle ceiling', async () => {
+    const candidate = ipcCandidate({
+      runtime: 'container',
+      reason: 'pending_messages',
+      idleMs: FORCE_RESTART_MS,
+      ipcOwedMs: null,
+    });
+    const queue = fakeQueue([candidate]);
+
+    await recoverStuckPendingGroups(queue);
+
+    expect(queue.getStuckPendingGroups).toHaveBeenCalledWith(
+      3 * 60 * 1000,
+      FORCE_RESTART_MS,
+    );
+    expect(queue.revalidateStuckRecoveryCandidate).toHaveBeenCalledWith(
+      candidate,
+      3 * 60 * 1000,
+      FORCE_RESTART_MS,
+    );
+    expect(queue.restartGroup).toHaveBeenCalledWith(candidate.jid);
+  });
+
+  test('skips a candidate that revalidation reports as stale', async () => {
+    const candidate = ipcCandidate({ runtime: 'container' });
+    const queue = fakeQueue([candidate], () => null);
+
+    await recoverStuckPendingGroups(queue);
+
+    expect(queue.restartGroup).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.anything(),
+      'Skipping stale stuck-runner candidate after CPU probe',
+    );
+  });
+
+  test('defers container work inside the grace window without restarting', async () => {
+    const candidate = ipcCandidate({
+      runtime: 'container',
+      idleMs: 60_000,
+      ipcOwedMs: 60_000,
+    });
+    const queue = fakeQueue([candidate]);
+
+    await recoverStuckPendingGroups(queue);
+
+    expect(queue.restartGroup).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.anything(),
+      'Runner recovery deferred while owed work remains within its grace policy',
+    );
+  });
+
+  test('swallows restart failures and logs them', async () => {
+    const candidate = ipcCandidate({
+      runtime: 'container',
+      reason: 'pending_messages',
+      idleMs: FORCE_RESTART_MS,
+      ipcOwedMs: null,
+    });
+    const queue = fakeQueue([candidate]);
+    queue.restartGroup.mockRejectedValue(new Error('restart failed'));
+
+    await expect(recoverStuckPendingGroups(queue)).resolves.toBeUndefined();
+
+    await vi.waitFor(() => {
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chatJid: candidate.jid,
+          err: expect.any(Error),
+        }),
+        'Failed to restart stuck runner with pending messages',
+      );
+    });
   });
 });
