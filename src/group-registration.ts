@@ -1,3 +1,13 @@
+/**
+ * Workspace group registration for every non-Web creation path (IM `/new`,
+ * Agent `register_group` IPC).
+ *
+ * Extracted from src/index.ts. Owns registration validation: folder-name
+ * safety, admin-host-only execution override, and untrusted containerConfig /
+ * additional-mount policy. Web clients only learn about it via the
+ * `broadcastGroupCreated` call, so the dependency is one-way: this module may
+ * import ./web.js, never the reverse.
+ */
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -15,11 +25,21 @@ import type { RegisteredGroup } from './types.js';
 import { broadcastGroupCreated } from './web.js';
 import { isValidWorkspaceFolderName } from './workspace-folder.js';
 
+/**
+ * True when admin-host-only mode is on and the active account may execute on
+ * the host. Registration then forces `executionMode: 'host'` regardless of the
+ * caller-supplied mode.
+ */
 export function isAdminHostOnlyPolicyActive(): boolean {
   if (!getSystemSettings().adminHostOnlyMode) return false;
   return canExecuteOnHost(getActiveAccount());
 }
 
+/**
+ * Single registration entry point for every non-Web path. Inputs arrive from
+ * agent IPC, so folder-name and containerConfig/additional-mount validation
+ * must stay in place before persisting, creating the folder and broadcasting.
+ */
 export function registerGroup(jid: string, group: RegisteredGroup): void {
   // 严格校验 folder 名：注册路径来自 IPC（agent register_group 工具）和直接调用，
   // folder 会直接拼到 path.join(GROUPS_DIR, ...) 上。任何含 `..`、绝对路径或
