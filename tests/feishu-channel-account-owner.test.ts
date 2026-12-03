@@ -180,3 +180,53 @@ describe('Feishu owner discovery is per channel account', () => {
     expect(reload).not.toContain('saveFeishuOwnerOpenId');
   });
 });
+
+// 迁自 THESIS-22（清理 B）：飞书配置状态与 ownerOpenId 只从渠道账号读取。
+describe('Feishu owner and setup status read from channel accounts (source contract)', () => {
+  function fileSlice(
+    relative: string,
+    startMarker: string,
+    endMarker: string,
+  ): string {
+    const source = fs.readFileSync(
+      new URL(`../${relative}`, import.meta.url),
+      'utf8',
+    );
+    const start = source.indexOf(startMarker);
+    const end = source.indexOf(endMarker, start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return source.slice(start, end);
+  }
+
+  test('setupStatus derives feishuConfigured from channel accounts', () => {
+    const setup = fileSlice(
+      'src/routes/auth.ts',
+      'function buildSetupStatus()',
+      '// --- Routes ---',
+    );
+    expect(setup).not.toContain('getFeishuProviderConfigWithSource');
+    expect(setup).toContain('listEnabledChannelAccounts()');
+    expect(setup).toMatch(/provider === 'feishu'/);
+  });
+
+  test('/allow owner backfill reads ownerOpenId from the channel account secret', () => {
+    const allow = fileSlice(
+      'src/im-commands/owner.ts',
+      'function readChannelAccountOwnerOpenId(',
+      'function handleDisallowCommand(',
+    );
+    expect(allow).toContain('loadChannelAccountSecret(');
+    expect(allow).not.toContain('getUserFeishuConfig');
+  });
+
+  test('unknown Feishu admission reads ownerOpenId from the channel account secret', () => {
+    const admission = fileSlice(
+      'src/im-callbacks/gates.ts',
+      'function isSenderAllowedInGroup(',
+      'function handleIncomingFollowUp(',
+    );
+    expect(admission).toContain('readChannelAccountOwnerOpenId(');
+    expect(admission).not.toContain('getUserFeishuConfig');
+  });
+});

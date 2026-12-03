@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
 import { describe, expect, test } from 'vitest';
 
 import { createUsageAccumulator } from '../src/usage-accumulator.js';
@@ -148,5 +151,34 @@ describe('usage accumulator', () => {
         numTurns: 1,
       }),
     ).toEqual({ durationMs: 500, numTurns: 1 });
+  });
+});
+
+// 迁自 THESIS-07（清理 B）：宿主两条回复路径的接线与模块纯度。
+describe('usage accumulator wiring (source contract)', () => {
+  const read = (relativePath: string) =>
+    fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
+
+  test('index.ts uses the in-memory accumulator for both reply paths', () => {
+    const source = read('src/index.ts');
+    expect(source).toContain("from './usage-accumulator.js'");
+    expect(source).toContain('createUsageAccumulator');
+    expect(source.match(/replyUsageAccumulator\.accrue\(/g) ?? []).toHaveLength(
+      2,
+    );
+    expect(source).toContain('replyUsageKey(chatJid, lastReplyMsgId)');
+    expect(source).toContain(
+      'replyUsageKey(virtualChatJid, lastAgentReplyMsgId)',
+    );
+    expect(source.match(/JSON\.stringify\(totals\)/g) ?? []).toHaveLength(2);
+    expect(source).toContain('updateLatestMessageTokenUsage');
+    expect(source).toMatch(/eventType === 'usage'/);
+  });
+
+  test('accumulator module is a side-effect-free pure helper', () => {
+    const source = read('src/usage-accumulator.ts');
+    expect(source).not.toMatch(/from '\.\/(db|logger|config)\.js'/);
+    expect(source).not.toContain('fs.');
+    expect(source).not.toContain('process.');
   });
 });
