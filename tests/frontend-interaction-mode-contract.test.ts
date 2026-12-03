@@ -94,7 +94,10 @@ describe('frontend workspace interaction mode contract', () => {
 
   test('re-evaluates workspace read state when the active conversation changes', () => {
     const chatView = read('web/src/components/chat/ChatView.tsx');
-    const store = read('web/src/stores/chat.ts');
+    const store = [
+      read('web/src/stores/chat.ts'),
+      read('web/src/stores/chat-agents.ts'),
+    ].join('\n');
 
     expect(chatView).toContain('}, [activeAgentTab, groupJid, markChatRead]);');
     expect(store).toContain('s.currentGroup === jid && s.unreadReplies[jid]');
