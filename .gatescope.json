@@ -1,11 +1,10 @@
 {
-  "task": "SLIM-13 修复模块边界契约覆盖盲区",
-  "base": "8d4eee782b83ff1b9dbc67811ce410e22c304d26",
+  "task": "SLIM-14 补齐边界检测器的 specifier 后缀与自检样例",
+  "base": "d4bc07ab4c4817156f6af807290888e92cbcb717",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-13-plan.md",
+    "docs/SLIM-14-plan.md",
     "docs/审查记录.md",
-    "web/src/stores/chat-source.test.ts",
-    "tests/feishu-card-module-boundaries.test.ts"
+    "web/src/stores/chat-source.test.ts"
   ]
 }
