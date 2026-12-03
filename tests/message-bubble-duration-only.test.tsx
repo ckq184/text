@@ -8,8 +8,8 @@
  * - 旧格式的历史消息（含完整 token 明细）仍能解析，但只渲染耗时；
  * - 耗时为 0 或缺失时不渲染。
  *
- * 明细提示（Tooltip）在 happy-dom 中不会展开，由
- * tests/thesis-09-bubble-duration-only.test.ts 的源码契约兜底。
+ * 明细提示（Tooltip）在 happy-dom 中不会展开，本文件不覆盖；原兜底的
+ * THESIS-09 源码契约已随清理 B 删除（见 docs/cleanup-b-contract-tests-plan.md）。
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';

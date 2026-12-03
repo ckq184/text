@@ -237,3 +237,20 @@ describe('ProviderEditor 接线（源码契约）', () => {
     expect(setup).not.toMatch(/custom-headers/);
   });
 });
+
+// 迁自 THESIS-03（清理 B）：引导页仍是可直接完成的第三方表单。
+describe('SetupProvidersPage 第三方表单（源码契约）', () => {
+  test('第三方三必填仍在，引导可直接用第三方端点完成', () => {
+    const src = fs.readFileSync(
+      path.join(root, 'web/src/pages/SetupProvidersPage.tsx'),
+      'utf8',
+    );
+    expect(src).toMatch(/type: 'third_party'/);
+    expect(src).toMatch(/ANTHROPIC_BASE_URL/);
+    expect(src).toMatch(/ANTHROPIC_AUTH_TOKEN/);
+    expect(src).toMatch(/第三方渠道必须填写/);
+    expect(src).toMatch(
+      /await api\.post<UnifiedProviderPublic>\('\/api\/config\/claude\/providers'/,
+    );
+  });
+});
