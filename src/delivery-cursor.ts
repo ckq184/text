@@ -1,5 +1,18 @@
 import type { MessageCursor } from './types.js';
 
+export const EMPTY_CURSOR: MessageCursor = { timestamp: '', id: '' };
+
+/** True when `candidate` sorts strictly after `base` in lexicographic
+ * `(timestamp, id)` order. */
+export function isCursorAfter(
+  candidate: MessageCursor,
+  base: MessageCursor,
+): boolean {
+  if (candidate.timestamp > base.timestamp) return true;
+  if (candidate.timestamp < base.timestamp) return false;
+  return candidate.id > base.id;
+}
+
 interface CursorOrderedMessage {
   timestamp: string;
   id: string;

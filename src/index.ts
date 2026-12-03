@@ -10,7 +10,7 @@
  * - 渠道输出口已迁至 src/im-delivery/**（durable 投递、重试发送、系统通知、
  *   任务图片/文件投递）；本文件保留 IPC 结算与接线
  * - IM 命令处理已迁至 src/im-commands/**（handleCommand：/bind /new /allow /recall 等）
- * - 状态持久化与群元数据同步（loadState / saveState / registerGroup / syncGroupMetadata）
+ * - 状态持久化与群元数据同步（loadState / saveState / syncGroupMetadata；群注册见 src/group-registration.ts）
  * - 群消息主流程（processGroupMessages）与任务 IPC（processTaskIpc）
  * - Agent 运行核心（runAgent）与会话处理（processAgentConversation）
  * - 消息主循环（startMessageLoop）与启动恢复（recoverPendingMessages 等）
@@ -71,10 +71,13 @@ import { SteeringTransitionRegistry } from './steering-transition.js';
 import { discardStartupTypedIpcDeliveries } from './ipc-delivery-recovery.js';
 import {
   DeferredOutOfBandCursorLedger,
+  EMPTY_CURSOR,
   hasEarlierCursorMessage,
   hasUncoveredCursorMessageThrough,
+  isCursorAfter,
   shouldRecoverPendingHistory,
 } from './delivery-cursor.js';
+import { recoverConversationAgents } from './conversation-agent-recovery.js';
 import {
   AvailableGroup,
   ContainerInput,
@@ -157,7 +160,6 @@ import {
   markRunningTaskAgentsAsError,
   markAllRunningTaskAgentsAsError,
   markStaleSpawnAgentsAsError,
-  listActiveConversationAgents,
   getSession,
   getSessionAgentIdentity,
   getAgentProfileForWorkspace,
@@ -439,6 +441,9 @@ const OOM_EXIT_RE = /code 137/;
 // Recovery-safe cursor: only advances when an agent actually finishes processing.
 // recoverPendingMessages() uses this to detect IPC-injected but unprocessed messages.
 let lastCommittedCursor: Record<string, MessageCursor> = {};
+function getCommittedCursor(jid: string): MessageCursor | undefined {
+  return lastCommittedCursor[jid];
+}
 const deferredOutOfBandCursors = new DeferredOutOfBandCursorLedger();
 const startupRecoveredDeliveryJids = new Set<string>();
 
@@ -649,7 +654,6 @@ let shuttingDown = false;
 const shutdownSavedJids = new Set<string>();
 
 const queue = new GroupQueue();
-const EMPTY_CURSOR: MessageCursor = { timestamp: '', id: '' };
 const terminalWarmupInFlight = new Set<string>();
 const STUCK_RUNNER_CHECK_INTERVAL_POLLS = 15;
 const STUCK_RUNNER_SCAN_INTERVAL_MS =
@@ -1697,12 +1701,6 @@ async function settleAndRecordTaskIpcDeliveries(
     );
   }
   return { accepted: true, receipt: outcome.receipt };
-}
-
-function isCursorAfter(candidate: MessageCursor, base: MessageCursor): boolean {
-  if (candidate.timestamp > base.timestamp) return true;
-  if (candidate.timestamp < base.timestamp) return false;
-  return candidate.id > base.id;
 }
 
 function normalizeCursor(value: unknown): MessageCursor {
@@ -8759,119 +8757,6 @@ function recoverPendingMessages(): void {
   }
 }
 
-/**
- * Startup recovery for conversation agents.
- * After restart, running conversation agents have dead processes.
- * Reset their status and re-trigger processing if they have pending messages.
- */
-function recoverConversationAgents(): void {
-  // Archive long-inactive sessions first so restart recovery only walks the
-  // genuinely live set; production grew this monotonically (51 → 73 in three
-  // days) because conversation agents had no inactivity terminal state.
-  const archived = archiveInactiveConversationAgents(
-    new Date(
-      Date.now() - CONVERSATION_AGENT_ARCHIVE_DAYS * 24 * 60 * 60 * 1000,
-    ).toISOString(),
-  );
-  if (archived > 0) {
-    logger.info(
-      { archived, retentionDays: CONVERSATION_AGENT_ARCHIVE_DAYS },
-      'Recovery: archived inactive conversation agents',
-    );
-  }
-  const agents = listActiveConversationAgents();
-  if (agents.length === 0) return;
-
-  logger.info(
-    { count: agents.length },
-    'Recovery: found active conversation agents from previous session',
-  );
-
-  for (const agent of agents) {
-    try {
-      const chatJid = agent.chat_jid;
-      const agentId = agent.id;
-
-      // Reset running → idle (process is dead)
-      if (agent.status === 'running') {
-        updateAgentStatus(agentId, 'idle');
-        broadcastAgentStatus(
-          chatJid,
-          agentId,
-          'idle',
-          agent.name,
-          agent.prompt,
-          agent.result_summary ?? undefined,
-          agent.kind,
-        );
-      }
-
-      // Check for pending messages on the virtual JID
-      const virtualChatJid = `${chatJid}#agent:${agentId}`;
-      const committedCursor = lastCommittedCursor[virtualChatJid];
-      const pullCursor = getLastAgentTimestamp()[virtualChatJid];
-      const pullWasAhead =
-        !!pullCursor &&
-        (!committedCursor || isCursorAfter(pullCursor, committedCursor));
-      if (pullWasAhead) {
-        clearPersistedIpcDeliveriesForChats(new Set([virtualChatJid]));
-        rewindNextPullCursorToCommitted(virtualChatJid);
-        logger.warn(
-          {
-            virtualChatJid,
-            pullCursor,
-            committedCursor: committedCursor || EMPTY_CURSOR,
-          },
-          'Startup recovery rewound conversation-agent IPC delivery',
-        );
-      }
-      const sinceCursor = committedCursor || EMPTY_CURSOR;
-      const pending = getMessagesSince(virtualChatJid, sinceCursor);
-
-      if (pending.length > 0) {
-        logger.info(
-          { agentId, agentName: agent.name, pendingCount: pending.length },
-          'Recovery: re-triggering conversation agent with pending messages',
-        );
-
-        // Store a system notice so the user sees something in the chat
-        const now = new Date().toISOString();
-        const noticeId = `system-recover-${agentId}-${Date.now()}`;
-        storeMessageDirect(
-          noticeId,
-          virtualChatJid,
-          'system',
-          ASSISTANT_NAME,
-          '服务已重启，正在恢复上次未完成的任务...',
-          now,
-          true,
-        );
-        broadcastNewMessage(virtualChatJid, {
-          id: noticeId,
-          chat_jid: virtualChatJid,
-          sender: 'system',
-          sender_name: ASSISTANT_NAME,
-          content: '服务已重启，正在恢复上次未完成的任务...',
-          timestamp: now,
-          is_from_me: true,
-          source_jid: virtualChatJid,
-        });
-
-        // Enqueue the agent conversation for processing
-        const taskId = `agent-recover:${agentId}:${Date.now()}`;
-        queue.enqueueTask(virtualChatJid, taskId, async () => {
-          return processAgentConversation(chatJid, agentId);
-        });
-      }
-    } catch (err) {
-      logger.error(
-        { err, agentId: agent.id, groupFolder: agent.group_folder },
-        'Recovery: failed to recover conversation agent, skipping',
-      );
-    }
-  }
-}
-
 function recoverStartupTypedIpcDeliveries(): void {
   let chatJids = new Set<string>();
   const receipts = discardStartupTypedIpcDeliveries(
@@ -9750,7 +9635,13 @@ async function main(): Promise<void> {
   recoverStreamingBuffer();
   recoverStartupTypedIpcDeliveries();
   recoverPendingMessages();
-  recoverConversationAgents();
+  recoverConversationAgents({
+    getCommittedCursor,
+    clearPersistedIpcDeliveriesForChats,
+    rewindNextPullCursorToCommitted,
+    queue,
+    processAgentConversation,
+  });
   // Converge host runners orphaned by a previous force-killed server before
   // any new spawn can register under this boot's id.
   void reapOrphanedHostRunners().catch((err) => {
