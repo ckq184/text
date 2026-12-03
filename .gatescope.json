@@ -1,15 +1,11 @@
 {
-  "task": "NEW-04 Docker 未运行时立即告知",
-  "base": "919b3595adb95cd6229a6e82ba0217794fb96570",
+  "task": "对话型 Agent 路径容器环境失败立即告知",
+  "base": "3673e919a5b9e093d3174f584081b33ae6c78f7f",
   "allow": [
     ".gatescope.json",
-    "docs/new-04-docker-daemon-unavailable-plan.md",
+    "docs/agent-path-container-env-plan.md",
     "docs/审查记录.md",
-    "smoke-test-bugs.md",
-    "src/container-image-failure.ts",
     "src/index.ts",
-    "src/im-delivery/notices.ts",
-    "tests/container-image-failure.test.ts",
     "tests/container-image-unavailable-wiring.test.ts"
   ]
 }
