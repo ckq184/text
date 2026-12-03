@@ -79,7 +79,10 @@ describe('group_created WebSocket producer', () => {
 
   test('registerGroup (single exit for IM /new and agent register_group) emits the broadcast', () => {
     const source = fs
-      .readFileSync(path.join(process.cwd(), 'src/index.ts'), 'utf8')
+      .readFileSync(
+        path.join(process.cwd(), 'src/group-registration.ts'),
+        'utf8',
+      )
       .replace(/\r\n/g, '\n');
     const start = source.indexOf(
       'function registerGroup(jid: string, group: RegisteredGroup): void {',
