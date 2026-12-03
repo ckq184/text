@@ -8039,6 +8039,54 @@ async function processAgentConversation(
       await clearAgentProcessingIndicatorForInput(activeAgentInputTurnId);
     }
 
+    // 容器运行环境不可用（ISSUE-20 / NEW-04 在 Agent 路径的对应分支）：确定性
+    // 失败，重放与重试注定失败。runner 错误不经 onOutput，hadError/lastError
+    // 未置位，故按本次输出判定；告知 Web 与 IM 后终结本轮，用户恢复后重发。
+    const agentContainerEnvironmentNotice =
+      output.status === 'error'
+        ? containerEnvironmentFailureNotice(output.error ?? '')
+        : null;
+    if (agentContainerEnvironmentNotice) {
+      hadError = true;
+      lastError = agentContainerEnvironmentNotice.text;
+      logger.warn(
+        {
+          chatJid,
+          agentId,
+          folder: effectiveGroup.folder,
+          noticeKey: agentContainerEnvironmentNotice.key,
+          error: output.error,
+        },
+        'Agent container environment unavailable in conversation agent; skipping retry',
+      );
+      sendSystemMessage(
+        virtualChatJid,
+        'agent_error',
+        agentContainerEnvironmentNotice.text,
+      );
+      const environmentNoticeScope = agentChannelOutboxScopesByInput.get(
+        activeAgentInputTurnId,
+      );
+      try {
+        await deliverContainerImageUnavailableNotice({
+          logicalChatJid: virtualChatJid,
+          scopeKey: channelTurnScope(effectiveGroup.folder, agentId),
+          inputTurnId: activeAgentInputTurnId,
+          targetJid: environmentNoticeScope?.sourceJid ?? replySourceImJid,
+          scope: environmentNoticeScope,
+          notice: agentContainerEnvironmentNotice,
+        });
+      } catch (err) {
+        logger.warn(
+          { chatJid, agentId, err },
+          'Failed to deliver agent container environment notice to IM',
+        );
+      }
+      agentDeterministicTerminalError = agentContainerEnvironmentNotice.text;
+      commitCursor();
+      await clearAgentProcessingIndicatorForInput(activeAgentInputTurnId);
+    }
+
     // Only commit cursor if a reply was actually sent.  Without a reply the
     // messages haven't been "processed" — leaving the cursor behind lets the
     // recovery logic pick them up after a restart.
@@ -8085,6 +8133,7 @@ async function processAgentConversation(
     }
     if (
       interactionMode === 'proactive' &&
+      !agentContainerEnvironmentNotice &&
       (output.status === 'error' || hadError)
     ) {
       const utteranceDelivered =
