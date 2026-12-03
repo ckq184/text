@@ -103,9 +103,9 @@ follow-up、IM、drafts/unread、`ChatState` 与 store 组装。
    本批 10 个动作内，但自检要求 `chat.ts` 不再含 `pendingDeltas`。处置：把
    `cancelPendingDelta` 一并导出，`interruptQuery` 的
    `cancelAnimationFrame(entry.raf); pendingDeltas.delete(key)` 替换为
-   `cancelPendingDelta(key)`——语义逐字等价，最小差异。这与 §2.6“其余 helper
-   保持模块私有”冲突，按“消除 `chat.ts` 中的 `pendingDeltas`/rAF 原语”优先，
-   并作为任务书偏差记录。
+   `cancelPendingDelta(key)`——语义逐字等价，最小差异。这与任务书 §2.6“其余
+   helper 保持模块私有”冲突，按“消除 `chat.ts` 中的 `pendingDeltas`/rAF 原语”
+   优先，并作为任务书偏差记录。
 2. **`tests/web-refresh-lifecycle-contract.test.ts` 有 4 处
    `read('web/src/stores/chat.ts')`**（任务书写“三处”）。第 4 处
    （`runner process state no longer owns query snapshot cleanup`）断言
