@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { GROUPS_DIR, MAX_FILE_SIZE } from './config.js';
 import { extractFileText } from './file-text-extractor.js';
+import { isRealpathInside } from './utils.js';
 
 // MAX_FILE_SIZE 统一由 config.ts 定义（可通过 MAX_FILE_SIZE_MB 环境变量配置），
 // 此处 re-export 保持既有 import 路径不变。IM 渠道收文件与 Web 上传共用此上限。
@@ -188,4 +189,77 @@ export async function buildInlinedFileContent(
 
   const fence = pickContentFence(extracted.text);
   return `[文件: ${relPath}]\n${fence}\n${extracted.text}\n${fence}`;
+}
+
+const RELATIVE_IMAGE_EXTENSIONS = new Set([
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.bmp',
+  '.svg',
+]);
+
+export function extractLocalImImagePaths(
+  text: string,
+  groupFolder?: string,
+): string[] {
+  if (!groupFolder || !text) return [];
+
+  const workspaceRoot = path.resolve(GROUPS_DIR, groupFolder);
+  const seen = new Set<string>();
+  const imagePaths: string[] = [];
+  const candidates: string[] = [];
+  const markdownImageRe = /!\[[^\]]*]\(([^)]+)\)/g;
+  const taggedImageRe = /\[图片:\s*([^\]\n]+)\]/g;
+
+  const pushCandidate = (raw: string): void => {
+    const trimmed = raw.trim().replace(/^<|>$/g, '');
+    const pathToken = trimmed
+      .split(/\s+/)[0]
+      ?.trim()
+      .replace(/^['"]|['"]$/g, '');
+    if (
+      !pathToken ||
+      pathToken.startsWith('/') ||
+      pathToken.startsWith('data:') ||
+      /^[a-z]+:\/\//i.test(pathToken)
+    ) {
+      return;
+    }
+    candidates.push(pathToken);
+  };
+
+  for (const match of text.matchAll(markdownImageRe)) {
+    pushCandidate(match[1] || '');
+  }
+  for (const match of text.matchAll(taggedImageRe)) {
+    pushCandidate(match[1] || '');
+  }
+
+  for (const candidate of candidates) {
+    const resolved = path.resolve(workspaceRoot, candidate);
+    const ext = path.extname(resolved).toLowerCase();
+    if (!RELATIVE_IMAGE_EXTENSIONS.has(ext)) continue;
+    if (
+      resolved !== workspaceRoot &&
+      !resolved.startsWith(workspaceRoot + path.sep)
+    )
+      continue;
+    // Symlink-escape protection: reject paths whose realpath leaves the
+    // workspace (a symlink with an in-workspace lexical path could otherwise
+    // exfiltrate arbitrary host/other-user files via IM).
+    if (!isRealpathInside(resolved, workspaceRoot)) continue;
+    if (seen.has(resolved)) continue;
+    try {
+      if (!fs.statSync(resolved).isFile()) continue;
+      seen.add(resolved);
+      imagePaths.push(resolved);
+    } catch {
+      continue;
+    }
+  }
+
+  return imagePaths;
 }

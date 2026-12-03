@@ -4,6 +4,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { logger } from './logger.js';
 import { resolveHostNodeBinary } from './node-resolver.js';
+import { getRegisteredGroups } from './host-state.js';
+import { getSystemSettings } from './runtime-config.js';
+import { resolveRunnerLivenessTimeouts } from './runner-liveness.js';
+import { stripAgentInternalTags } from './utils.js';
+import type { RegisteredGroup } from './types.js';
+import type { ContainerOutput } from './container-runner.js';
+import type { StreamEvent } from './stream-event.types.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -70,7 +77,16 @@ export class TerminalManager {
       try {
         const workerArgs = JSON.stringify({
           file: 'docker',
-          args: ['exec', '-it', '-u', 'node', containerName, '/bin/sh', '-c', shellBootstrap],
+          args: [
+            'exec',
+            '-it',
+            '-u',
+            'node',
+            containerName,
+            '/bin/sh',
+            '-c',
+            shellBootstrap,
+          ],
           name: 'xterm-256color',
           cols,
           rows,
@@ -93,7 +109,9 @@ export class TerminalManager {
 
         // Track whether PTY worker has been alive long enough to be considered healthy
         let ptyHealthy = false;
-        const ptyHealthTimer = setTimeout(() => { ptyHealthy = true; }, 2000);
+        const ptyHealthTimer = setTimeout(() => {
+          ptyHealthy = true;
+        }, 2000);
 
         // When the PTY worker fails to spawn, BOTH 'error' and 'close' fire.
         // Without this once-only guard, each would delete the session and call
@@ -104,7 +122,13 @@ export class TerminalManager {
           fellBackToPipe = true;
           this.ptyDisabled = true;
           this.sessions.delete(groupJid);
-          this.startPipeMode(groupJid, containerName, shellBootstrap, onData, onExit);
+          this.startPipeMode(
+            groupJid,
+            containerName,
+            shellBootstrap,
+            onData,
+            onExit,
+          );
         };
 
         // Parse JSON-line messages from the worker
@@ -121,7 +145,10 @@ export class TerminalManager {
                 onData(msg.data);
               } else if (msg.type === 'exit') {
                 if (!session.stoppedManually) {
-                  logger.info({ groupJid, exitCode: msg.exitCode, signal: msg.signal }, 'Terminal session exited');
+                  logger.info(
+                    { groupJid, exitCode: msg.exitCode, signal: msg.signal },
+                    'Terminal session exited',
+                  );
                   this.sessions.delete(groupJid);
                   onExit(msg.exitCode, msg.signal);
                 }
@@ -134,7 +161,10 @@ export class TerminalManager {
         });
 
         proc.stderr?.on('data', (chunk: Buffer) => {
-          logger.warn({ groupJid, stderr: chunk.toString().trim() }, 'PTY worker stderr');
+          logger.warn(
+            { groupJid, stderr: chunk.toString().trim() },
+            'PTY worker stderr',
+          );
         });
 
         proc.on('close', (exitCode) => {
@@ -142,7 +172,10 @@ export class TerminalManager {
           if (session.stoppedManually || !this.sessions.has(groupJid)) return;
           // If PTY worker crashes quickly (< 2s), node-pty is broken — fall back to pipe mode permanently
           if (!ptyHealthy) {
-            logger.warn({ groupJid, exitCode }, 'PTY worker crashed on startup, disabling PTY and falling back to pipe mode');
+            logger.warn(
+              { groupJid, exitCode },
+              'PTY worker crashed on startup, disabling PTY and falling back to pipe mode',
+            );
             fallBackToPipeOnce();
             return;
           }
@@ -171,7 +204,10 @@ export class TerminalManager {
         this.ptyDisabled = true;
       }
     } else if (!fs.existsSync(PTY_WORKER_PATH)) {
-      logger.warn({ path: PTY_WORKER_PATH }, 'PTY worker script not found, falling back to pipe terminal');
+      logger.warn(
+        { path: PTY_WORKER_PATH },
+        'PTY worker script not found, falling back to pipe terminal',
+      );
     }
 
     this.startPipeMode(groupJid, containerName, shellBootstrap, onData, onExit);
@@ -185,13 +221,26 @@ export class TerminalManager {
     onData: (data: string) => void,
     onExit: (exitCode: number, signal?: number) => void,
   ): void {
-    const proc = spawn('docker', ['exec', '-i', '-u', 'node', containerName, '/bin/sh', '-c', shellBootstrap], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        TERM: process.env.TERM || 'xterm-256color',
+    const proc = spawn(
+      'docker',
+      [
+        'exec',
+        '-i',
+        '-u',
+        'node',
+        containerName,
+        '/bin/sh',
+        '-c',
+        shellBootstrap,
+      ],
+      {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: {
+          ...process.env,
+          TERM: process.env.TERM || 'xterm-256color',
+        },
       },
-    });
+    );
 
     const session: PipeTerminalSession = {
       mode: 'pipe',
@@ -240,7 +289,9 @@ export class TerminalManager {
 
     if (session.mode === 'pty') {
       // Send write command to PTY worker via JSON line
-      session.process.stdin?.write(JSON.stringify({ type: 'write', data }) + '\n');
+      session.process.stdin?.write(
+        JSON.stringify({ type: 'write', data }) + '\n',
+      );
     } else if (session.process.stdin?.writable) {
       // Pipe mode: local line buffer with editing support.
       // Characters are buffered locally; only the final edited line is sent
@@ -306,7 +357,9 @@ export class TerminalManager {
     const session = this.sessions.get(groupJid);
     if (session?.mode === 'pty') {
       try {
-        session.process.stdin?.write(JSON.stringify({ type: 'resize', cols, rows }) + '\n');
+        session.process.stdin?.write(
+          JSON.stringify({ type: 'resize', cols, rows }) + '\n',
+        );
       } catch {
         // Worker may already be dead — ignore
       }
@@ -322,7 +375,11 @@ export class TerminalManager {
       try {
         if (session.mode === 'pty') {
           session.process.stdin?.write(JSON.stringify({ type: 'kill' }) + '\n');
-          setTimeout(() => { try { session.process.kill(); } catch {} }, 500);
+          setTimeout(() => {
+            try {
+              session.process.kill();
+            } catch {}
+          }, 500);
         } else {
           session.process.kill();
         }
@@ -340,5 +397,105 @@ export class TerminalManager {
     for (const [groupJid] of this.sessions) {
       this.stop(groupJid);
     }
+  }
+}
+
+export interface TerminalWarmupDeps {
+  queue: { closeStdin(chatJid: string): void };
+  runAgent: (
+    group: RegisteredGroup,
+    prompt: string,
+    chatJid: string,
+    turnId: string | undefined,
+    onOutput: (output: ContainerOutput) => Promise<void>,
+  ) => Promise<{ status: string; error?: string }>;
+  sendMessage: (chatJid: string, text: string) => Promise<unknown>;
+  broadcastStreamEvent: (chatJid: string, event: StreamEvent) => void;
+}
+
+export async function runTerminalWarmup(
+  chatJid: string,
+  deps: TerminalWarmupDeps,
+): Promise<void> {
+  const group = getRegisteredGroups()[chatJid];
+  if (!group) return;
+  if ((group.executionMode || 'container') === 'host') return;
+
+  logger.info({ chatJid, group: group.name }, 'Starting terminal warmup run');
+
+  const warmupReadyToken = '<terminal_ready>';
+  const warmupPrompt = [
+    '这是系统触发的终端预热请求。',
+    `请只回复 ${warmupReadyToken}，不要回复其它内容，也不要调用工具。`,
+  ].join(' ');
+
+  let bootstrapCompleted = false;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  const warmupIdleCloseMs = resolveRunnerLivenessTimeouts({
+    executionTimeoutMs:
+      group.containerConfig?.timeout ?? getSystemSettings().containerTimeout,
+    idleTimeoutMs: getSystemSettings().idleTimeout,
+  }).idleCloseMs;
+  const resetIdleTimer = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      logger.debug(
+        { chatJid, group: group.name },
+        'Terminal warmup idle timeout, closing stdin',
+      );
+      deps.queue.closeStdin(chatJid);
+    }, warmupIdleCloseMs);
+  };
+
+  try {
+    const output = await deps.runAgent(
+      group,
+      warmupPrompt,
+      chatJid,
+      undefined,
+      async (result) => {
+        if (result.status === 'stream' && result.streamEvent) {
+          deps.broadcastStreamEvent(chatJid, result.streamEvent);
+          return;
+        }
+
+        if (result.status === 'error') return;
+
+        // During warmup query, NEVER emit assistant text to chat.
+        // Only mark bootstrap complete after the session update marker.
+        if (result.result === null) {
+          if (!bootstrapCompleted) {
+            bootstrapCompleted = true;
+            resetIdleTimer();
+          }
+          return;
+        }
+
+        if (!bootstrapCompleted) return;
+
+        const raw =
+          typeof result.result === 'string'
+            ? result.result
+            : JSON.stringify(result.result);
+        const text = stripAgentInternalTags(raw);
+        if (!text || text === warmupReadyToken) return;
+        await deps.sendMessage(chatJid, text);
+        resetIdleTimer();
+      },
+    );
+
+    if (output.status === 'error') {
+      logger.warn(
+        { chatJid, group: group.name, error: output.error },
+        'Terminal warmup run ended with error',
+      );
+    } else {
+      logger.info(
+        { chatJid, group: group.name },
+        'Terminal warmup run completed',
+      );
+    }
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
   }
 }
