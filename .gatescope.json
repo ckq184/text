@@ -1,13 +1,15 @@
 {
-  "task": "SLIM-09c 从 index.ts 外移 recoverConversationAgents 并复用游标工具",
-  "base": "08fe1011ec33646b0817407e3fdc3cc012c5274e",
+  "task": "SLIM-09d 清理 9b/9c 审查遗留：文档漂移与恢复链路单测",
+  "base": "c76155b9d00d2f198957b942bad227099fc23124",
   "allow": [
     ".gatescope.json",
-    "docs/SLIM-09c-plan.md",
+    "docs/SLIM-09d-plan.md",
     "docs/审查记录.md",
-    "src/index.ts",
-    "src/delivery-cursor.ts",
+    "src/web.ts",
+    "src/group-registration.ts",
+    "src/stuck-runner-recovery.ts",
     "src/conversation-agent-recovery.ts",
-    "tests/stuck-runner-recovery-policy.test.ts"
+    "tests/stuck-runner-recovery-policy.test.ts",
+    "tests/conversation-agent-recovery.test.ts"
   ]
 }

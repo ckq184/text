@@ -240,6 +240,11 @@ const STUCK_RUNNER_IDLE_MS = 3 * 60 * 1000;
 // the ceiling; other candidates use their uninterrupted idle age (#618).
 const STUCK_RUNNER_FORCE_RESTART_MS = 10 * 60 * 1000;
 
+/**
+ * Structural seam over the GroupQueue operations recovery needs. Keeping this
+ * interface local avoids a reverse import of the concrete class from
+ * `group-queue.ts`, which only type-imports this module.
+ */
 export interface StuckRecoveryQueue {
   getStuckPendingGroups(
     idleThresholdMs: number,
@@ -253,6 +258,11 @@ export interface StuckRecoveryQueue {
   restartGroup(jid: string): Promise<void>;
 }
 
+/**
+ * Scan stuck runners, probe host CPU activity, revalidate each candidate and
+ * either defer within the grace policy or restart. `restartGroup` failures are
+ * only logged as errors and never propagate out of this pass.
+ */
 export async function recoverStuckPendingGroups(
   queue: StuckRecoveryQueue,
 ): Promise<void> {

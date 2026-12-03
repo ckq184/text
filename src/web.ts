@@ -2092,8 +2092,8 @@ export function broadcastStreamEvent(
 
 /**
  * ISSUE-16 A(a)：`group_created` 的唯一生产者。不经 Web 的工作区创建路径
- * （IM `/new` 命令、Agent `register_group` 工具）经 src/index.ts 的
- * registerGroup 统一出口调用，前端 AppLayout 收到后刷新侧边栏与任务列表。
+ * （IM `/new` 命令、Agent `register_group` 工具）经 src/group-registration.ts
+ * 的 registerGroup 统一出口调用，前端 AppLayout 收到后刷新侧边栏与任务列表。
  * 单账号下所有已登录会话都是同一账号，不再按工作区所有者过滤。
  */
 export function broadcastGroupCreated(

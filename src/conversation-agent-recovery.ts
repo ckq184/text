@@ -1,9 +1,11 @@
 /**
  * Startup-time conversation-agent recovery.
  *
- * Extracted from src/index.ts. Only owns the startup recovery pass: cursor
- * lookup, IPC-delivery clearing, cursor rewind, enqueue and the conversation
- * processor are injected by the caller via `deps`.
+ * Extracted from src/index.ts. Only owns the startup recovery pass and imports
+ * config/db/delivery-cursor/host-state/logger/web directly. Everything tied to
+ * the main service's runtime is injected via `deps`: `getCommittedCursor`,
+ * `clearPersistedIpcDeliveriesForChats`, `rewindNextPullCursorToCommitted`,
+ * `queue` and `processAgentConversation`.
  */
 import { ASSISTANT_NAME, CONVERSATION_AGENT_ARCHIVE_DAYS } from './config.js';
 import {
@@ -19,6 +21,11 @@ import { logger } from './logger.js';
 import type { MessageCursor } from './types.js';
 import { broadcastAgentStatus, broadcastNewMessage } from './web.js';
 
+/**
+ * Minimal enqueue surface recovery needs. Callers must pass the queue object
+ * itself (not a detached method) because `enqueueTask` relies on its `this`
+ * binding.
+ */
 export interface ConversationRecoveryQueue {
   enqueueTask(
     chatJid: string,
@@ -27,6 +34,11 @@ export interface ConversationRecoveryQueue {
   ): boolean;
 }
 
+/**
+ * Service-owned collaborators injected into each recovery pass. Lifetimes stay
+ * with the caller: cursor stores and the queue outlive the pass, while
+ * `processAgentConversation` runs later under the queue's own scheduling.
+ */
 export interface ConversationAgentRecoveryDeps {
   getCommittedCursor(jid: string): MessageCursor | undefined;
   clearPersistedIpcDeliveriesForChats(chatJids: Set<string>): number;
