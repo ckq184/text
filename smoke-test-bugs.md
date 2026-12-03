@@ -276,3 +276,238 @@
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | NEW-02 Web 点「立即发送」后飞书排队卡片不变   | 排队卡片发送后丢弃了消息 id，只有飞书按钮回调（自带卡片 id）能改卡片；Web 操作与正常出队都无法更新 | 发送时把卡片 id 记入内存，`broadcastFollowUpUpdate` 在消息离开队列时把卡片更新为「已发送/已删除」（`7055f1c`）；按用户选择不落库，重启前发出的卡片重启后不再更新 | ✅ 飞书实机确认 |
 | NEW-03 被立即发送打断的回复卡片显示「已完成」 | steer 中断时用 `complete()` 收尾流式卡片                                                           | 改为 `abort('已被新消息打断，回复见下一张卡片')`，显示「已中断」（`6a24453`）                                                                                    | ✅ 飞书实机确认 |
+
+---
+
+## 补测：原"未测/待定"项（2026-12-01 09:18–09:30，main `65867c5`）
+
+> 原冒烟清单（对应 `b9690a2`）遗留的两项。本次在修复合入后的基线上补测，服务以
+> `CKQCLAW_WEB_URL=http://localhost:5174 npm run dev:all` 启动。
+
+| 项                                 | 结论          | 证据                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QQ / 微信渠道收发（THESIS-22、31） | ✅ 通过       | 后端日志：QQ 09:22:21 `QQ WebSocket connected` → `bot session ready` → 09:28:36 `QQ streaming started`（流式卡片工作）；微信 09:24:25 `WeChat iLink poller starting` → 09:24:44 `poll connection established`。`channel_mounts` / `agent_channel_mounts` 均有 qq、wechat 挂载记录。用户确认"微信，QQ都可以了" |
+| trace 链接（THESIS-23）            | ⚠️ 未明确验证 | 环境已具备（`buildWebTraceUrl`，`src/index.ts:436-446`，链接形态 `/chat/<folder>?turn=<id>&trace=1`），用户未单独反馈点击结果                                                                                                                                                                                 |
+
+- **符合设计的差异**：微信 `supports_streaming_updates: false`、`supports_file_send: false`
+  （`web/src/constants/im-capabilities.ts:43-53`），无流式卡片、不能发文件属预期，非 bug。
+- **QQ/微信私聊配对（THESIS-31）**：用户未单独说明是否走过配对流程，未计入通过项。
+
+### 补测中发现：NEW-04 容器不可用时静默退避重试，失败收尾无用户可见提示
+
+> **勘误**：本条首版曾定性为「失败被包装成成功、卡片正文来源不明」，该定性**错误**，
+> 已按 DB 时间线更正。截图里那张「已完成」卡片是**真实成功**的回合，不是假成功。
+
+- **时间**：2026-12-01 09:35，main `65867c5`，trace 链接补测时发现
+- **前置**：「测试」飞书群绑定的是容器模式工作区；当日 Docker Desktop 未启动
+  （`Cannot connect to the Docker daemon at unix:///Users/xy/.docker/run/docker.sock`）
+- **DB 还原的真实时间线**：
+  | 时刻 | 事件 |
+  | --- | --- |
+  | 09:35:08 | 用户发「用一句话介绍你自己」（第 1 条）→ 容器 agent 启动即失败（code 1，743ms） |
+  | 09:35:09 → 09:36:26 | 静默退避重试 5 次（5s/10s/20s/40s），**全部失败**，第 1 条消息始终无回复 |
+  | 09:36:33 | Docker 后端进程启动（用户手动打开 Docker Desktop） |
+  | 09:36:52 | 用户再发同样内容（第 2 条，截图里确为两条）→ 容器 agent 正常运行 |
+  | 09:37:14 | 回复落库 `finalization=completed`，即截图里那张「已完成」卡片，**真实成功** |
+- **仍然成立的问题**：
+  1. **Docker daemon 不可达走静默退避重试**（"retry silently with backoff"），用户在飞书端
+     约 80 秒内看不到任何提示，卡片停留在「暂无」状态；
+  2. 第 1 条消息重试到第 5 次后**再无后续日志**——既无成功、也无失败收尾/告知记录，
+     该条消息最终去向不明（DB 中 `finalization=null`）；
+  3. 与「容器镜像不存在」的既有设计（`container-image-failure.ts`：识别为确定性失败、
+     **立即告知**用户、跳过重试）不一致——同属环境不可用，daemon 不可达却按瞬时错误重试。
+- **关联**：trace 链接「查看完整运行轨迹」未出现，与 Docker 无关——09:37 那条是正常完成的回合，
+  卡片底部仍无链接，**属独立问题，另行排查**（见下方 trace 记录）。
+- **定性**：失败/长时间等待不可感知 + 失败消息去向不明。与 BUG-05 同属「失败不可感知」家族，
+  严重度建议 Major。
+- **待查**：重试耗尽后的收尾路径（为何没有失败卡片）；daemon 不可达是否应归入确定性失败立即告知。
+- **状态**：未修复，待立项（用户指示测试期间不动代码）
+
+### trace 链接「未出现」排查结论（12-01 09:37，非缺陷，重测方法见下）
+
+- **现象**：「测试」群 09:37 回复卡片「已完成」，底部无「查看完整运行轨迹」。
+- **根因（只读核实）**：该回合 `hasSession: false`（日志 `Streaming session creation result`）——
+  未创建流式卡片会话。原因是它处于**重试轮**：第 1 条消息（09:35:08）因 Docker 未启动连续失败 5 次，
+  用户 09:36:52 发的第 2 条被合并进同一批（日志 `messageCount: 2`）后在退避重试中执行
+  （`retryAttempt > 0`）。`createStreamingCardOnTurnStart`（`src/streaming-card-lifecycle.ts`）
+  对重试轮**按设计不建卡**（注释原文："重试轮静默执行，不新建流式卡片……重试成功时最终回复仍经
+  静态 sendMessage 送达"），最终回复走 `Message sent` 静态路径。
+- **trace 链接与用量 footer 只存在于流式卡片路径**：`patchUsageNote`（`feishu-streaming-card.ts:2295`）
+  仅由流式会话调用；静态消息不带 footer。
+- **结论**：属设计行为，不是缺陷。环境变量 `CKQCLAW_WEB_URL` 已确认在后端进程环境中
+  （`ps eww` 核实）。**需在无失败重试的干净状态下重测**：Docker 运行中，发一条新消息。
+- **衍生观察（不定性）**：重试轮的静态回复不附带 trace 链接与用量，与正常回合的卡片外观不一致；
+  若 THESIS-23 要求所有回复均可追溯，此处是缺口——待用户判断。
+
+### NEW-04 勘误补充
+
+- 首版所称「第 1 条消息重试到第 5 次后再无日志、去向不明」已查明：第 2 条消息到达后被
+  **合并进同一批**，在下一轮重试中一并处理并成功回复（09:37:14）。第 1 条并非丢失。
+  仍成立的只有：Docker 不可达期间约 80 秒静默无提示；daemon 不可达按瞬时错误重试而非立即告知。
+
+---
+
+## NEW-05 容器模式飞书卡片无流式输出、无工具面板、无 trace 链接（宿主机模式正常）
+
+> **更正前文**：上面「trace 链接未出现排查结论」把原因归于「重试轮不建卡」，**该结论错误**。
+> 09:56 的干净回合（零失败零重试）同样复现，且日志 `hasSession: true`——流式会话**建成了**。
+
+- **发现时间**：2026-12-01 09:56–10:02，main `65867c5`，用户对比测试发现
+- **现象对比**（同一飞书机器人、同一 Agent、同一模型）：
+
+  | 场景                    | 路由日志                                | 运行时                     | 卡片表现                                                                              |
+  | ----------------------- | --------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------- |
+  | 私聊 + 宿主机模式工作区 | `routed to conversation agent`          | `Spawning host agent`      | ✅ 流式输出；有「工具调用」「思考过程」折叠面板；底部有「查看完整运行轨迹」           |
+  | 群聊 + 容器模式工作区   | `routed to workspace main conversation` | `Spawning container agent` | ❌ 无生成中过程，直接出现光板「已完成」卡片；无工具面板、无用量 footer、无 trace 链接 |
+
+- **已确认事实**：
+  1. 容器**确实产出了流式事件**：容器日志 `container-2026-12-01T01-56-46-160Z.log` 含 7 条 `text_delta` + 1 条 `usage`（NDJSON `status:"stream"`），格式与宿主一致；
+  2. 宿主侧**建了流式会话**（`hasSession: true`），但最终回复走 `Agent output` → `Message sent` 静态路径；
+  3. `src/index.ts:3769-3783` 注释记载的设计：卡片**连续更新失败进入 error 态后冻结**，最终 result 改走静态 `sendMessage` 兜底——与现象完全吻合；
+  4. 卡片更新失败仅记 **DEBUG**（`patchUsageNote failed (non-fatal)` 等），当前日志级别下**零痕迹**。
+- **两个变量的混杂**：两次对比同时变了「私聊↔群聊」和「宿主机↔容器」，尚未分离。
+  日志显示两条路径的差异始于路由（`agentRouting.agentId` 有无，`src/feishu.ts:1586-1610`），
+  **需补一组对照**才能确定是容器运行时、还是会话类型（工作区主对话 vs 对话型 Agent）导致。
+- **影响**：容器模式下的飞书群聊失去流式体验、工具调用可见性与运行轨迹入口（THESIS-23 trace 链接在
+  该场景不可达）；且失败完全静默，用户与日志均无从感知。
+- **下一步**：以 DEBUG 级别重启服务复现一次，读取卡片更新失败的真实原因；补「群聊 + 宿主机」「私聊 + 容器」两组对照。
+- **状态**：未修复，根因待确认（用户指示测试期间不动代码）
+
+### NEW-05 对照实验结论（12-01 10:21–10:30，用户补测两组）
+
+| 场景                       | 路由日志                                | 运行时                     | 卡片                                |
+| -------------------------- | --------------------------------------- | -------------------------- | ----------------------------------- |
+| 群聊 + 宿主机（「测试1」） | `routed to workspace main conversation` | `Spawning host agent`      | ❌ 静态「已完成」，无面板/trace     |
+| 私聊 + 容器                | `routed to conversation agent`          | `Spawning container agent` | ✅ 流式「生成中」+ 全部面板 + trace |
+| 群聊 + 容器（前测）        | `routed to workspace main conversation` | container                  | ❌ 静态                             |
+| 私聊 + 宿主机（前测）      | `routed to conversation agent`          | host                       | ✅ 流式                             |
+
+- **变量已分离：根因维度是「会话类型」，不是容器/宿主机，也不是群聊/私聊。**
+  路由到「工作区主对话」（`agentRouting` 无 `agentId`，`src/feishu.ts:1599-1610`）→ 静态卡片；
+  路由到「对话型 Agent」（有 `agentId`，`feishu.ts:1586-1598`）→ 流式卡片。
+  **容器模式的流式链路本身正常**（此前标题中「容器模式」的归因错误，见下方更正）。
+- **容器日志对照**：成功与失败回合的容器输出事件种类**完全相同**
+  （均为 `text_delta` + `raw_sdk_event:stream_event/message_stop` + `usage`，无 tool_use/thinking/status）。
+  即运行时产出无差异，差异在宿主侧对事件的处理路径。
+- **线索（未证实）**：主对话路径经 `TurnOutputCoordinator.reduceStreamEvent`
+  （`src/turn-output-coordinator.ts:105-159`）——`text_delta` 只累积到 `activeMessage.text`，
+  **不更新 `visibleAnswerText`**；直到 `message_stop` 才整体转为 `answerCandidate`。
+  而主对话喂卡受 `answerProjection?.visibleAnswerChanged` 守卫（`src/index.ts:3803-3807`）。
+  若最终 `result` 与 `message_stop` 几乎同时到达、卡片先被轮转/收尾，则文本永远不经卡片，直接走
+  静态 `sendMessage`。**此为假设，需 DEBUG 日志证实。**
+- **日志盲区**：卡片更新失败、`patchUsageNote failed` 等均只记 DEBUG，当前级别零痕迹。
+
+### 更正
+
+- NEW-05 标题原写「容器模式飞书卡片无流式输出」——**归因错误**。容器模式流式正常，
+  问题维度是会话类型。正确表述：**「工作区主对话」的飞书卡片无流式输出/面板/trace；「对话型 Agent」正常**。
+- 本轮排查中曾在对话里口头推断「工具面板是卡片模板自带、非事件喂出」——**无证据，撤回**。
+
+### 待办
+
+1. 以 DEBUG 级别重启，复现「工作区主对话」回合，读取卡片更新失败的真实原因；
+2. 确认 THESIS-23 trace 链接的验收范围是否包含「工作区主对话」（若包含，则该项**未通过**）。
+
+### NEW-05 DEBUG 复现（12-01 10:38，`LOG_LEVEL=debug`）
+
+> 复现日志：`/tmp/ckqclaw-smoke.log`（DEBUG 级别）；此前 INFO 级别日志备份于 `/tmp/ckqclaw-smoke-info-level.log`。
+
+**时序实证（同一服务、相隔 10 秒的两条消息）**：
+
+| 时刻              | 回合           | 事件                                                                                          |
+| ----------------- | -------------- | --------------------------------------------------------------------------------------------- |
+| 10:38:22.070      | 私聊（agent）  | `Streaming card session created for conversation agent`                                       |
+| 10:38:31.861      | 群聊（主对话） | `Streaming card session created for Feishu` ← **会话对象已建**                                |
+| 10:38:45.211      | 私聊           | `Streaming mode card created`（cardId 764673）← 卡片真正发出                                  |
+| 10:38:45.703      | 私聊           | `Pi turn result published: status=success`                                                    |
+| 10:38:46.343      | 私聊           | `Streaming card created via streaming mode`                                                   |
+| 10:38:48.758–.779 | 群聊           | `message_end` → `turn_end` → `agent_end` → `agent_settled` → `Reply usage duration persisted` |
+| 10:38:48.774      | 群聊           | `Message sent`（**静态兜底**）                                                                |
+
+- **已证实**：群聊（主对话）回合**自始至终没有 `Streaming mode card created`**——流式卡片对象虽已创建，
+  但**从未真正发出**，直到 agent 结束都停留在未发出状态；最终文本经静态 `sendMessage` 送达。
+- **已证实**：两回合 runner 的 pi-lifecycle 完全一致（`message_end → turn_end → agent_end → agent_settled →
+result published`），运行时无差异。
+- **已证实**：私聊回合的卡片是在 agent **接近完成时**（45.211，早于 result published 仅 0.5 秒）才发出，
+  与「卡片惰性创建、首次写入才发出」的实现一致（`StreamingCardController.append()` 在 `idle` 态调 `beginCreation()`）。
+
+**代码层定位（只读，机制已明确但触发条件待证）**：
+
+- `src/index.ts:4385`：主对话路径卡片完成的前提是
+  `occupiesPrimarySlot && outputStreamingSession?.isActive()`；`isActive()` 仅在 `streaming`/`creating` 态为真
+  （`feishu-streaming-card.ts`），**`idle` 态为假**。
+- 因此：若主对话回合全程**没有一次 `append()`** 把卡片从 `idle` 推到 `creating`，则结果到达时
+  `isActive() === false` → 不走卡片完成 → 文本落入静态 `sendMessage`。与 DEBUG 时序完全吻合。
+- `append()` 的调用受 `answerProjection?.visibleAnswerChanged && session.isActive()` 守卫
+  （`index.ts:3803-3807`）；对话型 Agent 路径的对应守卫（`index.ts:7489-7497`）**字面相同**。
+- **尚未证实**：同为 `assistant` 交互模式、同构的守卫，为何主对话路径没有触发 `append()`。
+  卡片 `append/flush/complete` 操作本身**不打任何日志**，DEBUG 级别亦无痕迹，静态分析无法再推进。
+- **更正前文假设**：此前记录「`text_delta` 不更新 `visibleAnswerText`、需等 `message_stop`」——**错误**。
+  `visibleAnswerText` 是 getter（`turn-output-coordinator.ts:184-189`），`text_delta` 累积后即变化，
+  `visibleAnswerChanged` 应为真。该假设撤回。
+
+**修复建议方向（未实施）**：① 排查主对话路径 `onStreamEvent` 回调是否收到 `text_delta`
+（可在 `index.ts:3732` 分支入口与 `append()` 调用处加临时 DEBUG 日志定位）；② 无论根因为何，
+结果到达时若卡片仍为 `idle`，应主动 `beginCreation + complete` 而非静默退化为静态消息——
+这是当前行为丢失流式体验、工具面板与 trace 链接的直接原因。
+
+- **状态**：未修复；根因机制已明确，触发条件待加日志定位。服务当前以 DEBUG 级别运行。
+
+### NEW-05 根因确认（12-01 10:57，3 个临时探针 `[NEW05-PROBE]`，已移除）
+
+**复现回合的完整时间线**（「测试1」群，宿主机模式，路由到工作区主对话）：
+
+| 时刻                      | 事件                                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 10:57:48.06 → .58         | **运行 1**：48 个流式事件在 0.5 秒内到达主对话路径（`thinking_delta`×21、`text_delta`×25、`raw_sdk_event`×2）   |
+| 10:58:33.84               | `Host Agent completed (streaming mode)` → `Container closed during an unfinished input turn; scheduling replay` |
+| 10:58:38.85               | 重试                                                                                                            |
+| 10:58:55.60 → 10:58:57.24 | **运行 2（重试轮）**：117 个事件，`hasSession=false`（重试轮按设计不建卡）                                      |
+| 10:58:57.2                | 探针③：`hasOutputStreamingSession: false` → `streamingCardHandledIM: false` → `Message sent` 静态               |
+
+**探针①②的交叉统计（运行 1 的 48 个事件）**：
+
+```
+ 48  hasSession=true   state=idle   （thinking_delta×21、text_delta×25、raw_sdk_event×2）
+  0  探针② [feed guard] 输出         ← 一条都没有
+```
+
+- **已证实**：每个事件到达时卡片会话都存在（`hasSession=true`），状态恒为 `idle`，
+  但探针②（位于 `if (streamingSession)` 内）**从未执行**——说明在探针①与②之间，
+  `streamingSession` 被置为 `undefined`。
+- **根因代码**（`src/index.ts:3791-3813`，原文）：
+
+  ```ts
+  if (streamingSession && !streamingSession.isActive() && !sessionErrored && !runEnded) {
+    unregisterStreamingSession(streamingSessionJid);
+    streamingAccumulatedText = '';
+    ...
+    streamingSession = undefined;          // ← 此处
+    activeDurableCardLifecycle = undefined;
+  }
+  ```
+
+  `StreamingCardController.isActive()` 仅在 `streaming`/`creating` 态为真，**`idle` 态为假**。
+  新建卡片会话的初始态就是 `idle`（卡片惰性创建，首次 `append()` 才 `beginCreation()`）。
+  因此**第一个流式事件到达时**：`hasSession=true`、`isActive()===false` → 进入该分支 →
+  会话被销毁 → 后续所有事件 `if (streamingSession)` 为假 → 永不 `append()` → 卡片永不发出。
+  该分支的本意是清理「已结束」的会话（注释："error 态保持冻结…"），却把「尚未开始」的 `idle` 态一并清掉了。
+
+- **为何对话型 Agent 路径正常**：`src/index.ts` agent 路径（约 7489 行）无此「`!isActive()` 即销毁」的前置分支，
+  会话保留，`text_delta` 到达即 `append()` → `beginCreation()` → 卡片正常发出。
+
+- **为何此前 INFO 日志无从判断**：该分支无日志；卡片操作亦无日志。
+
+- **与重试的关系（次要发现）**：运行 1 在 0.5 秒内收完全部事件后，直到 10:58:33 才以
+  "closed during an unfinished input turn" 收尾并触发 replay。即首次运行未正常定稿、
+  回合被重放；重试轮按设计不建卡（`suppressOnRetry`）。即便修复 `idle` 清理问题，
+  **只要回合进入重试，最终仍是静态卡片**。运行 1 为何未定稿需另行排查（关联 NEW-04 / BUG-05 家族）。
+
+**修复建议方向（未实施）**：
+
+1. 3791 行分支增加 `streamingSession.currentState !== 'idle'`（或等价：仅清理已发出过的卡片）守卫；
+2. 长期：`isActive()` 语义与「惰性创建」设计冲突，考虑让 `idle` 也视为 active，或为该分支引入显式的
+   `isDiscardable()`；
+3. 该分支补一条 DEBUG 日志，避免再次出现「静默销毁、零痕迹」。
+
+- **状态**：根因已确认，未修复。探针已从 `src/index.ts` 移除（`git checkout`）。
