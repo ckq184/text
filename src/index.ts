@@ -138,6 +138,7 @@ import {
   setRegisteredGroup,
   setRouterState,
   setRouterStateBatch,
+  setMessageFollowUp,
   setSessionChannelOwnerOnce,
   setSession,
   deleteSession,
@@ -205,7 +206,11 @@ import {
   getUncertainChannelOutboxForTurn,
 } from './channel-reliability-store.js';
 import { ChannelTurnRuntime } from './channel-turn-runtime.js';
-import { resolveStickyChannelOwner } from './channel-session-owner.js';
+import {
+  resolveReplyRoute,
+  splitByConversation,
+  splitWhileRunning,
+} from './channel-session-owner.js';
 import { getChannelType, type StreamingSession } from './im-channel.js';
 import { ConversationIndicatorLedger } from './conversation-indicator-ledger.js';
 import {
@@ -948,6 +953,31 @@ function coldStartNextFollowUp(chatJid: string): void {
   enqueueReleasedFollowUp(item);
 }
 
+/**
+ * Keep the messages of one chat for the coming turn and queue the others as
+ * follow-ups; they start one by one when that turn is done.
+ */
+function deferOtherConversations(
+  chatJid: string,
+  messages: NewMessage[],
+): NewMessage[] {
+  const { batch, deferred } = splitByConversation(chatJid, messages);
+  queueFollowUps(chatJid, deferred);
+  return batch;
+}
+
+function queueFollowUps(chatJid: string, messages: NewMessage[]): void {
+  if (messages.length === 0) return;
+  learnDirectMessageOwners(messages);
+  for (const message of messages) {
+    setMessageFollowUp(chatJid, message.id, {
+      mode: 'queue',
+      status: 'queued',
+    });
+  }
+  broadcastFollowUpUpdate(chatJid);
+}
+
 async function dispatchNextQueuedFollowUp(chatJid: string): Promise<void> {
   const reservedRunId = queue.reserveNextQuery(chatJid);
   if (!reservedRunId) {
@@ -1227,7 +1257,7 @@ setImCallbacksHost({
 
 /**
  * Resolve the IM JID that send_image / send_file / other media MCP tools
- * should target. Three cases:
+ * should target: the target of the input being answered. Without one:
  * - Conversation agent: use the agent-bound route map (IM channel the
  *   conversation agent was started on).
  * - Home container: prefer the route map because ctx.chatJid is frozen to
@@ -1241,13 +1271,21 @@ function resolveImRoute(opts: {
   isHome: boolean;
   chatJid: string;
   sourceGroup: string;
+  inputTurnId: unknown;
 }): string | null {
-  return resolveIpcImRoute({
-    ...opts,
-    getActiveRoute: (runtimeJid) => activeImReplyRoutes.get(runtimeJid) ?? null,
-    getAgentChatJid: (agentId) => getAgent(agentId)?.chat_jid ?? null,
-    isImJid: (jid) => getChannelType(jid) !== null,
-  });
+  return (
+    activeChannelOutboxScopes.routeForInput(
+      channelTurnScope(opts.sourceGroup, opts.ipcAgentId),
+      opts.inputTurnId,
+    ) ??
+    resolveIpcImRoute({
+      ...opts,
+      getActiveRoute: (runtimeJid) =>
+        activeImReplyRoutes.get(runtimeJid) ?? null,
+      getAgentChatJid: (agentId) => getAgent(agentId)?.chat_jid ?? null,
+      isImJid: (jid) => getChannelType(jid) !== null,
+    })
+  );
 }
 
 function detachThreadMapWorkspace(
@@ -2445,29 +2483,18 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   // source_jid so workspace-bound conversations can reply back to the sender
   // without mirroring every Web reply into IM.
   //
-  // When messages from multiple sources (web + IM) are batched together, only
-  // route replies to IM if ALL messages came from the same IM source. If any
-  // message originated from web, the web user expects replies on web only — do
-  // not broadcast to IM (#99).
+  // A batch holds one chat only: other chats' messages wait as follow-ups and
+  // get their own turn, so each answer goes back to where it was asked.
+  missedMessages = deferOtherConversations(chatJid, missedMessages);
   const directImReply = getChannelType(chatJid) !== null;
-  let incomingImOwner: string | null = null;
-  if (!directImReply) {
-    // chatJid is a web channel — check if ALL messages share the same IM source
-    const firstSourceJid = missedMessages[0]?.source_jid || chatJid;
-    const allSameImSource =
-      getChannelType(firstSourceJid) !== null &&
-      missedMessages.every((m) => (m.source_jid || chatJid) === firstSourceJid);
-    if (allSameImSource) {
-      incomingImOwner = firstSourceJid;
-    }
-  } else {
-    // chatJid is an IM channel — reply directly
-    incomingImOwner = chatJid;
-  }
+  const incomingSourceJid = directImReply
+    ? chatJid
+    : (missedMessages[missedMessages.length - 1].source_jid ?? null);
   const persistedMainOwner = getSessionChannelOwner(effectiveGroup.folder);
-  let replySourceImJid = resolveStickyChannelOwner(
+  let replySourceImJid = resolveReplyRoute(
     persistedMainOwner ?? null,
-    incomingImOwner,
+    null,
+    incomingSourceJid,
   );
   if (!persistedMainOwner && replySourceImJid) {
     replySourceImJid = setSessionChannelOwnerOnce(
@@ -3068,7 +3095,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         return false;
       }
 
-      const newImJid = resolveStickyChannelOwner(
+      const newImJid = resolveReplyRoute(
+        getSessionChannelOwner(effectiveGroup.folder) ?? null,
         replySourceImJid,
         newSourceJid,
       );
@@ -3212,12 +3240,15 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         );
         await typingReady;
       }
-      // Web is a public control surface, not a transport ownership change. A
-      // session first opened from Feishu/QQ/etc. keeps that exact account and
-      // thread route when its next input is submitted from Web.
+      // Web is a public control surface, not a reply target: its input goes to
+      // the session owner. Channel input goes back to its own chat.
       let newImJid =
         admittedInput?.imJid ??
-        resolveStickyChannelOwner(replySourceImJid, newSourceJid);
+        resolveReplyRoute(
+          getSessionChannelOwner(effectiveGroup.folder) ?? null,
+          replySourceImJid,
+          newSourceJid,
+        );
       if (!replySourceImJid && newImJid) {
         newImJid = setSessionChannelOwnerOnce(
           effectiveGroup.folder,
@@ -3324,8 +3355,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       activeImReplyRoutes.set(effectiveGroup.folder, replySourceImJid);
 
       // Rebuild streaming session if the target channel changed.
-      // A route changes only when another concrete IM route takes ownership.
-      // Web follow-ups keep the existing transport/account/thread identity.
       const newStreamingJid =
         replySourceImJid ??
         (directImReply ? `web:${effectiveGroup.folder}` : chatJid);
@@ -4542,7 +4571,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
                 if (
                   g.target_main_jid !== webJid ||
                   imJid === chatJid ||
-                  imJid === replySourceImJid
+                  (outputReplySourceJid &&
+                    imJid === channelConversationJid(outputReplySourceJid))
                 )
                   continue;
                 if (g.reply_policy !== 'mirror') continue;
@@ -6298,6 +6328,7 @@ async function processAgentConversation(
   // The batch runtime id is needed before the rest of the conversation setup.
   // Keep this declaration above startBatch so startup recovery cannot hit the
   // temporal dead zone while rebuilding an agent turn.
+  missedMessages = deferOtherConversations(virtualChatJid, missedMessages);
   const lastProcessed = missedMessages[missedMessages.length - 1];
   activeAgentBuilderTurns.startBatch(
     agentBuilderScope,
@@ -6379,28 +6410,19 @@ async function processAgentConversation(
     knownMessageIds: activeSessionReferencedMessageIds,
   });
   const imagesForAgent = images.length > 0 ? images : undefined;
-  // For agent conversations, route reply to IM based on the most recent
-  // message's source.  Unlike the main conversation (#99), agent conversations
-  // are explicitly bound to IM groups, so the user expects replies to go back
-  // to the IM channel they last messaged from — even if older messages in
-  // the batch originated from the web (e.g. after a /clear).
-  const lastSourceJid = missedMessages[missedMessages.length - 1]?.source_jid;
-  const incomingAgentOwner =
-    lastSourceJid && getChannelType(lastSourceJid) !== null
-      ? lastSourceJid
-      : null;
   const agentRow = getAgent(agentId);
   const persistedAgentOwner =
     getSessionChannelOwner(effectiveGroup.folder, agentId) ??
     agentRow?.last_im_jid ??
     null;
-  let replySourceImJid = resolveStickyChannelOwner(
+  let replySourceImJid = resolveReplyRoute(
     persistedAgentOwner,
-    incomingAgentOwner,
+    null,
+    lastProcessed.source_jid ?? null,
   );
 
-  // Persist once so restarts and later Web/other-IM input keep the first
-  // concrete channel/account/thread identity for this logical Session.
+  // Persist once: Web input keeps going to the first channel chat of this
+  // logical Session, also after a restart.
   if (!persistedAgentOwner && replySourceImJid) {
     replySourceImJid = setSessionChannelOwnerOnce(
       effectiveGroup.folder,
@@ -6760,7 +6782,9 @@ async function processAgentConversation(
     agentAdmissionKey,
     (newSourceJid, inputTurnId, inputCursor, coveredInputs) => {
       if (admittedWarmAgentInputs.has(inputTurnId)) return false;
-      const targetSourceJid = resolveStickyChannelOwner(
+      const targetSourceJid = resolveReplyRoute(
+        getSessionChannelOwner(effectiveGroup.folder, agentId) ??
+          persistedAgentOwner,
         replySourceImJid,
         newSourceJid,
       );
@@ -6863,7 +6887,12 @@ async function processAgentConversation(
     const agentInputAdmitted = !!admittedInput;
     let targetSourceJid =
       admittedInput?.imJid ??
-      resolveStickyChannelOwner(replySourceImJid, newSourceJid ?? null);
+      resolveReplyRoute(
+        getSessionChannelOwner(effectiveGroup.folder, agentId) ??
+          persistedAgentOwner,
+        replySourceImJid,
+        newSourceJid ?? null,
+      );
     if (!replySourceImJid && targetSourceJid) {
       targetSourceJid = setSessionChannelOwnerOnce(
         effectiveGroup.folder,
@@ -7758,7 +7787,11 @@ async function processAgentConversation(
         // Optional mirror mode for linked IM channels
         let agentMirrorDeliveryAcknowledged = true;
         for (const [imJid, g] of Object.entries(getRegisteredGroups())) {
-          if (g.target_agent_id !== agentId || imJid === replySourceImJid)
+          if (
+            g.target_agent_id !== agentId ||
+            (outputAgentReplySourceJid &&
+              imJid === channelConversationJid(outputAgentReplySourceJid))
+          )
             continue;
           if (g.reply_policy !== 'mirror') continue;
           if (!getChannelType(imJid)) continue;
@@ -8531,12 +8564,13 @@ async function startMessageLoop(): Promise<void> {
           }
         }
       }
-      mergeNotifiedChats(messagesByGroup, jids, (chatJid) =>
+      const newIds = mergeNotifiedChats(messagesByGroup, jids, (chatJid) =>
         getMessagesSince(
           chatJid,
           getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
         ),
       );
+      for (const message of messages) newIds.add(message.id);
 
       if (messagesByGroup.size > 0) {
         for (const [chatJid, groupMessages] of messagesByGroup) {
@@ -8565,8 +8599,14 @@ async function startMessageLoop(): Promise<void> {
             chatJid,
             getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
           );
-          let messagesToSend =
-            allPending.length > 0 ? allPending : groupMessages;
+          const pending = allPending.length > 0 ? allPending : groupMessages;
+          const { batch: messagesToSend, deferred } = queue.getActiveQueryId(
+            chatJid,
+          )
+            ? splitWhileRunning(pending, newIds)
+            : splitByConversation(chatJid, pending);
+          queueFollowUps(chatJid, deferred);
+          if (messagesToSend.length === 0) continue;
           // The receipt covers the exact DB batch handed to the runner, so a
           // healthy agent result may safely commit the full batch, but never
           // an unrelated cursor inserted inside its range.

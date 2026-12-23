@@ -49,18 +49,21 @@ export function notifyNewImMessage(chatJid: string, messageId: string): void {
  * behind that cursor. A chat is added only when a notified message is itself
  * still pending, so a steered, queued or already consumed one adds nothing.
  * A pending late message brings the whole uncommitted batch with it, as any
- * new message does (ISSUE-41).
+ * new message does (ISSUE-41). Returns the ids that were notified.
  */
 export function mergeNotifiedChats<T extends { id: string }>(
   batches: Map<string, T[]>,
   registeredJids: string[],
   getPending: (chatJid: string) => T[],
-): void {
+): Set<string> {
+  const notifiedIds = new Set<string>();
   const registered = new Set(registeredJids);
   for (const [chatJid, ids] of notified) {
+    for (const id of ids) notifiedIds.add(id);
     if (batches.has(chatJid) || !registered.has(chatJid)) continue;
     const pending = getPending(chatJid);
     if (pending.some((m) => ids.has(m.id))) batches.set(chatJid, pending);
   }
   notified.clear();
+  return notifiedIds;
 }

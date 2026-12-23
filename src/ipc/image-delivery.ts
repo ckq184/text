@@ -150,6 +150,7 @@ export async function processIpcSendImage(
         ? null
         : resolveImRoute({
             ipcAgentId,
+            inputTurnId: data.inputTurnId,
             isHome,
             chatJid: data.chatJid,
             sourceGroup,

@@ -91,6 +91,14 @@ export class ActiveChannelOutboxScopeRegistry {
     return null;
   }
 
+  /** The reply target admitted for one input; mirrors are bound after it. */
+  routeForInput(key: string, inputTurnId: unknown): string | null {
+    for (const scope of this.scopes.get(key)?.values() ?? []) {
+      if (scope.inputTurnId === inputTurnId) return scope.sourceJid;
+    }
+    return null;
+  }
+
   unbind(key: string, expected: ActiveChannelOutboxScope | undefined): boolean {
     if (!expected) return false;
     const bucket = this.scopes.get(key);

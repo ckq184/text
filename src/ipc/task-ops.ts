@@ -37,6 +37,9 @@ import {
 import { writeIpcResultFile } from './safe-ipc-fs.js';
 import { canIpcActorExecuteTask } from '../task-acl.js';
 import { getWebDeps } from '../web-context.js';
+import { channelConversationJid } from '../channel-address.js';
+import { channelTurnScope } from '../channel-turn-registry.js';
+import { activeChannelOutboxScopes } from '../host-state.js';
 
 // ISSUE-12 波 4 单元 4.6：任务生命周期十 case（schedule/pause/resume/
 // cancel/update/run_task_now/stop_task_run/restore/list_task_runs/list_tasks）
@@ -278,8 +281,8 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
           break;
         }
 
-        // Resolve the target group from JID
-        const targetJid = data.targetJid as string;
+        // Groups are registered without the thread the request came from.
+        const targetJid = channelConversationJid(data.targetJid as string);
         const targetGroupEntry = getRegisteredGroups()[targetJid];
 
         if (!targetGroupEntry) {
@@ -391,12 +394,16 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
 
         // Capture the concrete route this task was scheduled from, so a task
         // created inside a Feishu topic delivers back into that topic. The
-        // session owner JID carries the thread/root and account fragments;
-        // `targetJid` is only conversation-level. Cross-workspace scheduling has
+        // current input's reply target, or else the session owner JID, carries
+        // the thread/root and account fragments; `targetJid` is only conversation-level. Cross-workspace scheduling has
         // no such context, so it binds to the target conversation itself.
         const scheduleDeliveryRouteJid =
           targetFolder === sourceGroup
-            ? (getSessionChannelOwner(sourceGroup, ipcAgentId ?? null) ??
+            ? (activeChannelOutboxScopes.routeForInput(
+                channelTurnScope(sourceGroup, ipcAgentId),
+                data.inputTurnId,
+              ) ??
+              getSessionChannelOwner(sourceGroup, ipcAgentId ?? null) ??
               targetJid)
             : targetJid;
 

@@ -14,7 +14,9 @@ describe('ISSUE-31: a late message reaches its chat without the global cursor', 
   test('adds notified chats with pending messages, once', () => {
     notifyNewImMessage('web:late', 'a');
     const batches = new Map<string, Msg[]>();
-    mergeNotifiedChats(batches, ['web:late'], () => [{ id: 'a' }]);
+    expect(
+      mergeNotifiedChats(batches, ['web:late'], () => [{ id: 'a' }]),
+    ).toEqual(new Set(['a']));
     expect([...batches]).toEqual([['web:late', [{ id: 'a' }]]]);
 
     const again = new Map<string, Msg[]>();

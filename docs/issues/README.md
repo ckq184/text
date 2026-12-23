@@ -85,6 +85,7 @@
 | [ISSUE-45](ISSUE-45-stop-does-not-reach-runner.md)                       | 点停止后命令继续跑，会话长时间卡住                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-46](ISSUE-46-queued-follow-up-lost.md)                            | 排队的消息可能永远没有回复                                           | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-47](ISSUE-47-smoke-test-ui-fixes.md)                              | 冒烟测试发现的界面与提示问题                                         | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-48](ISSUE-48-reply-where-asked.md)                                | 在哪里问就在哪里答                                                   | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

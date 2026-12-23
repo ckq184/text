@@ -62,6 +62,7 @@ export interface IpcSendFileInput {
     isHome: boolean;
     chatJid: string;
     sourceGroup: string;
+    inputTurnId: unknown;
   }) => string | null;
   channelOutboxRefForInput: (
     scopeKey: string,
@@ -198,6 +199,7 @@ export async function processIpcSendFile(
           // Also notify via IM channel for conversation agents bound to IM
           const imRoute = resolveImRoute({
             ipcAgentId,
+            inputTurnId: data.inputTurnId,
             isHome,
             chatJid: data.chatJid,
             sourceGroup,
@@ -246,6 +248,7 @@ export async function processIpcSendFile(
         fileRoutingDecision.mode === 'none'
           ? resolveImRoute({
               ipcAgentId,
+              inputTurnId: data.inputTurnId,
               isHome,
               chatJid: data.chatJid,
               sourceGroup,

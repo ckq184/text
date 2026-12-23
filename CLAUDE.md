@@ -179,9 +179,10 @@ Host 模式没有 `maxConcurrentHostProcesses` 配置，也不得实现为全局
 
 - 工作区绑定只接受群聊。
 - Runtime Session 绑定只接受私聊。
-- Web 是控制面和公共入口，不改变已经由原生 IM 首次占有的 Session 渠道身份。
-- 一个逻辑 Session 的首个原生消息渠道通过 `setSessionChannelOwnerOnce()` 持久化；
-  后续从 Web 继续对话仍沿用该原生渠道上下文和交付目标。
+- 在哪里问就在哪里答：来自 IM 的消息，回答、工具消息、文件和图片都回到它所在的聊天、账号和话题。
+- 一个逻辑 Session 的首个原生消息渠道通过 `setSessionChannelOwnerOnce()` 持久化，只决定
+  Web 提问的交付目标；不跟随“最近一个提问的聊天”，否则 Web 内容会发进群里。
+- 一轮回答只处理一个聊天的消息；其他聊天的消息排队，各自成轮。
 - 文件和图片投递必须使用当前 Turn 的 `ChannelTurnContext`，不能从“最近一条群消息”
   猜测目标。
 

@@ -42,6 +42,30 @@ describe('active channel outbox scope', () => {
     ).toBeNull();
   });
 
+  it('ISSUE-48: tools target the chat of the input, not a mirror or another input', () => {
+    const registry = new ActiveChannelOutboxScopeRegistry();
+    const bind = (inputTurnId: string, sourceJid: string) =>
+      registry.bind('workspace', {
+        ...base,
+        sourceJid,
+        turnRunId: inputTurnId,
+        inputTurnId,
+        owner: 'owner',
+      });
+    bind('input-dm', 'feishu:dm#account:bot-a');
+    const group = bind('input-group', base.sourceJid);
+    bind('input-group', 'feishu:mirror#account:bot-a');
+
+    expect(registry.routeForInput('workspace', 'input-group')).toBe(
+      base.sourceJid,
+    );
+    expect(registry.routeForInput('workspace', 'input-dm')).toBe(
+      'feishu:dm#account:bot-a',
+    );
+    expect(registry.routeForInput('workspace', undefined)).toBeNull();
+    expect(registry.routeForInput('other', group.inputTurnId)).toBeNull();
+  });
+
   it('does compare-and-delete cleanup so an old finally cannot clear a new turn', () => {
     const registry = new ActiveChannelOutboxScopeRegistry();
     const old = registry.bind('workspace', {

@@ -1309,6 +1309,7 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
           execution_type: execType,
           targetJid,
           createdBy: ctx.groupFolder,
+          inputTurnId: ctx.currentInputTurnId || undefined,
           timestamp: new Date().toISOString(),
         };
         if (execType === 'script') {

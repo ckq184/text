@@ -64,6 +64,7 @@ export interface IpcDeliveryDeps {
     isHome: boolean;
     chatJid: string;
     sourceGroup: string;
+    inputTurnId: unknown;
   }) => string | null;
   extractFeishuCardText: (text: string) => string | null;
   extractLocalImImagePaths: (text: string, groupFolder?: string) => string[];

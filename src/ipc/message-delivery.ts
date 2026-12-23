@@ -216,6 +216,7 @@ export async function processIpcSendMessage(
     if (!isTaskIpcMessage) {
       const ipcImRoute = resolveImRoute({
         ipcAgentId,
+        inputTurnId: data.inputTurnId,
         isHome,
         chatJid: data.chatJid,
         sourceGroup,
