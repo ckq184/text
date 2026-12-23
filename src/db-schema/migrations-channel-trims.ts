@@ -1,20 +1,9 @@
 import type { DbMigrationContext } from './context.js';
 import { logger } from '../logger.js';
 
-// ISSUE-12 波 3 单元 3.8：渠道退役与裁剪段自 src/db.ts 原文搬运（原
-// db.ts 2220-2555：v66→v67 memory_chunks 表族 DROP、v71→v72
-// pending_approvals DROP、v72→v73 无代码注释段、v74→v75 Telegram/
-// Discord/WhatsApp 渠道退役 trim（children-first 删除序、notify_channels
-// 与 definition_snapshot 存量修剪）、v75→v76 billing/redeem/quota 表族
-// 与死列 DROP、v76→v77 usage_daily_summary 与 billing 镜像死列 DROP——
-// 搬运时 v77 恰为 CURRENT_SCHEMA_VERSION；其后 ISSUE-25 追加 v77→v78
-// scheduled_tasks 旧租约两列 DROP，THESIS-14 追加 v78→v79 五张死表 DROP。
-// 全部 ? '0'/!vXCheck 门新库执行，
-// 破坏性 trim 的回滚路径是 enforcePreMigrationBackup 备份门）。
-// 计划表 2261-2555 外的 2220-2259（v66→v67/v71→v72/v72→v73 注释）为
-// 行界缺口段按 trim 主题并入本单元，提交信息留痕。搬运体逐字节一致，
-// 唯一改写是函数体首行同名解构 const { db, getRouterStateInternal,
-// tableExists } = ctx（调用点零改动）；logger 模块直引无环。
+// 已退役功能的表与列裁剪（memory_chunks、pending_approvals、Telegram/Discord/
+// WhatsApp 渠道、billing/usage、任务旧租约列等）。删除按子表先于父表的顺序；
+// 破坏性裁剪的回滚靠 enforcePreMigrationBackup 的备份。
 
 export function trimRetiredSchemas(ctx: DbMigrationContext): void {
   const { db, getRouterStateInternal, tableExists } = ctx;

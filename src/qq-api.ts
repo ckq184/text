@@ -1,30 +1,10 @@
 /**
- * QQ Bot REST API 层（原 src/qq.ts createQQConnection 工厂内“REST API”段
- * qq.ts:505-588 与模块级 QQApiError 类 qq.ts:75-83，ISSUE-12 单元 2.12 原文
- * 搬运）。
+ * QQ Bot REST API 层。
  *
- * 职责：
  *   - apiRequest：QQBot token 注入 + JSON 收发 + 响应体 2MB 上限 + 30s 超时
  *     + 错误归一（QQApiError，bizCode 提取）；
- *   - getGatewayUrl：/gateway/bot 拉取 + validateQQGatewayUrl 门校验。
- *
- * 依赖注入（闭包依赖显式参数化，feishu 系列同款机械替换）：
- *   - tokens.getAccessToken：2.11 createQQTokenManager 返回面的结构子集；
- *   - validateQQGatewayUrl：getGatewayUrl 的唯一依赖，是 src/qq.ts 的既有
- *     导出（外层门面约束“既有导出不动”），留在原文件；本模块不回环 import
- *     原文件（feishu 十模块零 child→parent 回环先例），故经同名参数注入，
- *     搬运体内 `validateQQGatewayUrl(data.url)` 逐字节不变。
- *
- * QQApiError 归属（grep 全部 throw/catch 消费点核实）：throw ×2 全在
- * apiRequest（本模块）；instanceof ×2 在 qq.ts 的 qqUploadPartFinish /
- * qqPartFinishPersistentRetry（2.13 素材，下一单元随段搬至 qq-media）。
- * 类随唯一 throw 侧安家本模块并导出，qq.ts 留守 catch 经 import 引用同一
- * 类身份（2.11 的 QQ_MAX_JSON_RESPONSE_BYTES 同款回接，instanceof 单一
- * 定义不变）。
- *
- * 常量随块迁移：QQ_API_BASE / QQ_API_REQUEST_TIMEOUT_MS 仅 apiRequest
- * 消费；QQ_MAX_JSON_RESPONSE_BYTES 与 qq-token 的 refreshToken 共享
- * （2.11 已随 token 段安家 qq-token.ts 并导出），本模块 import。
+ *   - getGatewayUrl：/gateway/bot 拉取 + validateQQGatewayUrl 门校验
+ *     （该函数由 src/qq.ts 导出，经参数注入，避免反向 import）。
  */
 import https from 'node:https';
 import { QQ_MAX_JSON_RESPONSE_BYTES } from './qq-token.js';

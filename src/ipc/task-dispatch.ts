@@ -26,19 +26,9 @@ import type { IpcSendFileInput } from './file-delivery.js';
 import type { IpcSkillRegistryInput } from './skill-registry-ops.js';
 import type { IpcFeishuCapabilityInput } from './feishu-capability-ops.js';
 
-// ISSUE-12 波 4 单元 4.5（收官）：processTaskIpc 壳（签名 72 行协议类型 +
-// ACL 谓词装配 + actor 适配闭包 + 分发 switch 骨架）自 src/index.ts 原文
-// 搬运（原 index.ts 9082-9324，243 行）。分发 switch 为最保守形态：保留
-// switch 原文与全部 case 标签（fall-through 组），每 case 体已是 4.6-4.11
-// 各模块的单次调用（计划倾向的保守版）。搬运体逐字节一致，唯一文本改写
-// = 两处 registeredGroups 读改 getRegisteredGroups() 活读（taskAclDeps.
-// lookupGroup 一处 + 适配闭包实参一处，4.2 同款留痕）。三组 case 族依赖
-// 对象（ipcFileDeliveryDeps/ipcSkillRegistryDeps/ipcFeishuCapabilityDeps，
-// index.ts 模块级既有构造）经 input 整体注入，类型以各模块 Input 接口
-// Omit 外围局部量精确收窄；ipcTaskOpsDeps 仍体内构造（引用 input 注入的
-// 头局部 ACL 谓词）。index.ts 保留 processTaskIpc 同名签名壳委托，watcher
-// 注入面与调用点不变。ACL 谓词/db 等自源模块直引
-// （对 index.ts 零反向依赖已核）。
+// 任务类 IPC 的入口：装配 ACL 谓词与 actor，再按 data.type 分发到各模块。
+// index.ts 的依赖经 input 注入，避免成环。
+// registeredGroups 会被整体替换，必须经 getRegisteredGroups() 现读。
 
 export type IpcTaskRequest = {
   type: string;
@@ -193,10 +183,6 @@ export async function processTaskIpcImpl(
     chat_jid: string;
   }): boolean => canIpcActorManageTask(sourceGroup, task, taskAclDeps);
 
-  // ISSUE-12 波 4 单元 4.8：两个 actor 构建器已迁 src/ipc/memory-owner-ops.ts
-  // （原文搬运，闭包局部量转显式参数）。此处保留 requireAgentBuilderActor
-  // 同名零参适配闭包供 builder-ops 注入（其 input 接口为 () => AgentBuilderActor
-  // 不变）；requireOwnerProfileActor 壳层已无消费点，模块内自带镜像适配。
   const requireAgentBuilderActor = (): AgentBuilderActor =>
     requireAgentBuilderActorImpl({
       data,
@@ -207,9 +193,7 @@ export async function processTaskIpcImpl(
       getRegisteredGroups,
     });
 
-  // ISSUE-12 波 4 单元 4.6：任务生命周期十 case 的依赖注入对象。置于
-  // switch 前就地构造——ipcActorCanAccessGroupJid/ipcActorCanManageTask 是
-  // 本函数头局部 ACL 谓词，无法上移模块级。
+  // 在函数内构造：两个 ACL 谓词是本函数的局部闭包。
   const ipcTaskOpsDeps = {
     writeTaskResult,
     getRegisteredGroups,

@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 
-import type Database from 'better-sqlite3';
-
-import { requireDatabase } from './store-helpers.js';
+import { requireDatabase, type SqliteDatabase } from './store-helpers.js';
 
 /**
  * Durable channel delivery primitives.
@@ -32,23 +30,6 @@ import { requireDatabase } from './store-helpers.js';
  * 末尾的 scanChannelReliabilityNonterminal / cleanupChannelReliability
  * 提供全量非终态扫描与过期清理入口。
  */
-
-interface SqliteRunResult {
-  changes: number;
-  lastInsertRowid?: number | bigint;
-}
-
-interface SqliteStatement {
-  run(...params: unknown[]): SqliteRunResult;
-  get(...params: unknown[]): unknown;
-  all(...params: unknown[]): unknown[];
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void;
-  prepare(sql: string): SqliteStatement;
-  transaction: InstanceType<typeof Database>['transaction'];
-}
 
 let database: SqliteDatabase | null = null;
 

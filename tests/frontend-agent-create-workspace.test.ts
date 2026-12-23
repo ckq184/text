@@ -36,11 +36,16 @@ describe('Agent creation workspace', () => {
 
     expect(begin).toContain('setDraftMode(true)');
     expect(begin).toContain('setSelectedId(null)');
-    expect(begin).toContain("identity_prompt: ''");
-    expect(begin).toContain("soul_prompt: ''");
-    expect(begin).toContain("agents_prompt: ''");
-    expect(begin).toContain("tools_prompt: ''");
-    expect(begin).toContain('applyRuntimePolicyToForm(DEFAULT_RUNTIME_POLICY)');
+    expect(begin).toContain('resetForm()');
+    const form = read('web/src/hooks/useAgentProfileForm.ts');
+    const resetStart = form.indexOf('const resetForm = () => {');
+    expect(resetStart).toBeGreaterThan(-1);
+    const reset = form.slice(resetStart, form.indexOf('\n  };', resetStart));
+    expect(reset).toContain("identity_prompt: ''");
+    expect(reset).toContain("soul_prompt: ''");
+    expect(reset).toContain("agents_prompt: ''");
+    expect(reset).toContain("tools_prompt: ''");
+    expect(reset).toContain('applyRuntimePolicyToForm(DEFAULT_RUNTIME_POLICY)');
     expect(begin).not.toContain('generateProfileDraft');
   });
 

@@ -1,23 +1,10 @@
 /**
- * QQ Bot OAuth access token 管理（原 src/qq.ts createQQConnection 工厂内
- * “Token Management”段 qq.ts:505-599 与 Token state qq.ts:389-391，ISSUE-12
- * 单元 2.11 原文搬运）。
+ * QQ Bot OAuth access token 管理。
  *
- * 职责：
  *   - getAccessToken：缓存命中直返 + singleflight 复用在途刷新；
  *   - refreshToken：原生 https 直发 QQ_TOKEN_URL，响应体 2MB 上限、15s
- *     超时，expires_in 默认 7200s、提前 5min 失效缓冲。
- *
- * 闭包状态盘点（可变 let → 工厂内部状态，feishu 系列同款机械替换）：
- *   - tokenInfo：缓存 token。原 qq.ts 有两处外写（WS close 'refresh-token'
- *     分支与 disconnect() 的 `tokenInfo = null` 复位），状态内化后经
- *     resetToken() 等价承接——只清缓存、不动在途 tokenRefreshPromise。
- *   - tokenRefreshPromise：singleflight 在途 Promise，仅本工厂内部消费。
- *
- * 常量随块迁移：QQ_TOKEN_URL / TOKEN_REFRESH_BUFFER_MS /
- * QQ_TOKEN_REQUEST_TIMEOUT_MS 仅 token 簇使用；QQ_MAX_JSON_RESPONSE_BYTES
- * 同时被留在 src/qq.ts 的 apiRequest 消费，故由本模块导出、qq.ts import
- * （先例：feishu-media 的 FEISHU_RESOURCE_REQUEST_TIMEOUT_MS）。
+ *     超时，expires_in 默认 7200s、提前 5min 失效缓冲；
+ *   - resetToken：只清缓存，不动在途刷新。
  */
 import https from 'node:https';
 import { logger } from './logger.js';

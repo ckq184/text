@@ -1,56 +1,31 @@
 /**
  * 任务运行通知领域访问器：通知载荷/收据类型、收据写入、最终化与队列认领。
- *
- * 从 `src/db/tasks.ts` 原样搬出（SLIM-06a / SLIM-06b）。连接由 `src/db.ts` 经
- * `bindDatabase()` 绑定，本模块经 `getDatabase()` 取用；`src/db.ts` 是唯一
- * 对外入口，生产代码不得直接导入本模块。依赖方向只有 tasks.ts → 本模块。
+ * 连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。依赖方向只有
+ * tasks.ts → 本模块。
  */
 import { getDatabase } from './connection.js';
 import {
+  TaskRun,
   TaskRunNotificationStatus,
   TaskRunNotificationSummary,
   TaskRunStatus,
   TaskRunTrigger,
 } from '../types.js';
 
-export interface TaskRunRow {
-  id: string;
-  task_id: string;
+/** task_runs 表的一行；JSON 列还是字符串，并多出投递租约列。 */
+export interface TaskRunRow extends Omit<
+  TaskRun,
+  'definition_snapshot' | 'notification_summary'
+> {
   occurrence_key: string;
-  trigger_type: TaskRunTrigger;
-  idempotency_key: string | null;
-  scheduled_for: string;
-  definition_revision: number;
   definition_snapshot: string;
-  status: TaskRunStatus;
-  attempt: number;
-  available_at: string;
-  lease_owner: string | null;
-  lease_token: number;
-  lease_expires_at: string | null;
-  started_at: string | null;
-  completed_at: string | null;
-  created_at: string;
-  updated_at: string;
-  duration_ms: number;
-  result: string | null;
-  error: string | null;
-  notification_status: TaskRunNotificationStatus;
-  notification_error: string | null;
   notification_summary: string | null;
   notification_payload: string | null;
-  notification_attempt: number;
-  notification_available_at: string | null;
   notification_lease_owner: string | null;
   notification_lease_token: number;
   notification_lease_expires_at: string | null;
   notification_lease_payload: string | null;
   notification_generation: number;
-  continuation_count: number;
-  continuation_reason: string | null;
-  continuation_next_step: string | null;
-  continuation_state: string | null;
-  continuation_child_run_id: string | null;
 }
 
 export function finalizeDeliveredGroupTaskRunInTransaction(

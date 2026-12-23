@@ -907,7 +907,7 @@ export class GroupQueue extends GroupQueueSupport {
       return false;
     }
 
-    if (this.isMutationPaused(groupJid)) {
+    const queueTask = () => {
       state.pendingTasks.push({
         id: taskId,
         groupJid,
@@ -916,20 +916,17 @@ export class GroupQueue extends GroupQueueSupport {
         onDropped: options?.onDropped,
       });
       this.waitingGroups.add(groupJid);
+    };
+
+    if (this.isMutationPaused(groupJid)) {
+      queueTask();
       logger.debug({ groupJid, taskId }, 'Mutation pause active, task queued');
       return true;
     }
 
     const activeRunner = this.findActiveRunnerFor(groupJid);
     if (state.active || (activeRunner && activeRunner !== groupJid)) {
-      state.pendingTasks.push({
-        id: taskId,
-        groupJid,
-        fn,
-        allowInactive: options?.allowInactive,
-        onDropped: options?.onDropped,
-      });
-      this.waitingGroups.add(groupJid);
+      queueTask();
       logger.debug(
         { groupJid, taskId, activeRunner: activeRunner || groupJid },
         'Group runner active, task queued',
@@ -939,14 +936,7 @@ export class GroupQueue extends GroupQueueSupport {
 
     if (!this.hasCapacityFor(groupJid)) {
       const isHost = this.isHostMode(groupJid);
-      state.pendingTasks.push({
-        id: taskId,
-        groupJid,
-        fn,
-        allowInactive: options?.allowInactive,
-        onDropped: options?.onDropped,
-      });
-      this.waitingGroups.add(groupJid);
+      queueTask();
       logger.debug(
         {
           groupJid,

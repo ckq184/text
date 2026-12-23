@@ -1,26 +1,7 @@
 /**
- * QQ 入站消息处理（原 src/qq.ts createQQConnection 工厂内 C2C/群两
- * handler qq.ts:332-751，ISSUE-12 单元 2.15 原文搬运 + 镜像合一）。
- *
- * 镜像合一形态：processQQInboundMessage(kind, data, opts) 单函数承载两
- * 侧全部语句；23 处差异点以 kind 双态表达——单行文案差异用双字面量
- * 三元（两臂均为原文），结构差异（身份/onNewChat/lastIncomingMsgId/
- * agent 路由日志）用 kind 分支保留两侧原文与控制流，不合并选边。
- * 合一的机械替换仅四类：①差异点 kind 分支/双字面量三元；②sendQQMessage
- * 与 processQQAttachment 的 kind 实参与发送目标以 kind/peerOpenId
- * 参数化（原字面量保留在 kind 类型值中）；③分支间共享局部声明上提为
- * let（jid/content/senderName/chatName/peerOpenId；userOpenId/realName/
- * memberOpenId 为 kind 侧独有下游引用，初始化哨值不参与行为）；
- * ④opts 形参收窄为 QQInboundConnectOpts 结构子集。
- *
- * 状态注入（2.14 状态留守同款）：dedup / processingLock /
- * rejectTimestamps / lastIncomingMsgId 本体留守 src/qq.ts，
- * REJECT_COOLDOWN_MS 改由 ./im-inbound-pipeline 导出（disconnect 清理行
- * 与门面 getLastIncomingMsgId 读点逐字节不变）；lastIncomingMsgId 写入点
- * （原 qq.ts:421）随 c2c 分支迁入，经注入的同一 Map 实例回接。
- *
- * 入口：handleC2CMessage / handleGroupMessage 原名沿用（2.14 qq-ws 的
- * onC2CMessage / onGroupMessage 接线行零改动），内部转发 kind。
+ * QQ 入站消息处理。processQQInboundMessage 同时处理私聊（c2c）和群聊，
+ * 差异用 kind 分支表达。dedup / processingLock / rejectTimestamps 由 src/qq.ts
+ * 持有并在 disconnect 时清理；lastIncomingMsgId 与 qq-stream 共享同一 Map。
  */
 import { getRegisteredGroup, storeChatMetadata, updateChatName } from './db.js';
 import {
@@ -38,10 +19,8 @@ import {
 } from './im-inbound-pipeline.js';
 import { isStale } from './im-safety/index.js';
 
-// src/qq.ts 的 QQConnectOpts（未导出）的结构子集——仅收入站处理实际消费
-// 的字段（含透传给 processQQAttachment 所需的 resolveGroupFolder）；完整
-// QQConnectOpts 经结构化类型自然满足（2.14 qq-ws 以 any 形参注入本函数
-// 族，qq.ts 侧类型不降级）。
+// 入站处理实际用到的连接回调（含透传给 processQQAttachment 的
+// resolveGroupFolder）。
 interface QQInboundConnectOpts {
   ignoreMessagesBefore?: number;
   normalizeIncomingJid?: (jid: string) => string;
@@ -64,15 +43,14 @@ interface QQInboundConnectOpts {
   resolveGroupFolder?: (jid: string) => string | undefined;
 }
 
-/** 入站处理的外置状态与协作依赖（状态本体留守 src/qq.ts，2.14 同款）。 */
+/** 入站处理的外置状态与协作依赖。 */
 export interface QQInboundDeps {
   sendQQMessage: (
     chatType: 'c2c' | 'group',
     openid: string,
     content: string,
   ) => Promise<void>;
-  /** 2.13 media sender 的附件处理入口；opts 形参以结构子集
-   * （resolveGroupFolder）声明，QQInboundConnectOpts 结构化满足。 */
+  /** 附件处理入口。 */
   processQQAttachment: (
     attachment: { url?: string; filename?: string },
     msgId: string,
@@ -141,11 +119,7 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
           if (!isNaN(msgTime) && msgTime < opts.ignoreMessagesBefore) return;
         }
 
-        // ── 差异点（kind 双态保留）：chat id 来源、发送者身份、jid 前缀
-        // 与 mention 剥离。两分支语句表达式逐字节；合一的机械替换仅
-        // const 声明上提为 let（下游共享 jid/content/senderName/chatName/
-        // peerOpenId；userOpenId/realName/memberOpenId 为单侧独有下游
-        // 引用，哨值初始化不参与行为）。peerOpenId 为发送目标胶水变量。
+        // ── chat id 来源、发送者身份、jid 前缀与 mention 剥离按 kind 区分 ──
         let peerOpenId: string;
         let userOpenId = ''; // c2c 独有下游引用
         let realName = ''; // c2c 独有下游引用
@@ -398,7 +372,6 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
     }
   }
 
-  /** 2.14 qq-ws 的 onC2CMessage 入口（原名沿用，qq.ts 接线行零改动）。 */
   async function handleC2CMessage(
     data: any,
     opts: QQInboundConnectOpts,
@@ -406,7 +379,6 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
     await processQQInboundMessage('c2c', data, opts);
   }
 
-  /** 2.14 qq-ws 的 onGroupMessage 入口（原名沿用，qq.ts 接线行零改动）。 */
   async function handleGroupMessage(
     data: any,
     opts: QQInboundConnectOpts,

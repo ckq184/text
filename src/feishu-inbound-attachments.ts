@@ -1,23 +1,15 @@
 /**
- * 飞书入站附件下载与正文内联引用替换（原 createFeishuConnection 工厂内
- * processClaimedIncomingMessage 主管道附件段，ISSUE-12 单元 2.9 原文搬运）。
+ * 飞书入站附件下载与正文内联引用替换。
  *
- * 段位前提：本函数只由主管道在消息通过受众门 / mention 门 / 路由准入与
- * 内容 enrich 之后于原位置调用——未授权发送者 / 未 @bot 的群消息在那之前
- * 已 return，绝不会触发图片/文件下载落盘或对飞书 API 的拉取（防止未授权
- * 资源消耗 / SSRF 式拉取）。该顺序契约由
- * tests/channel-route-side-effect-order.test.ts 锚定管道侧委托调用形。
+ * 段位前提：只能在消息通过受众门 / mention 门 / 路由准入与内容 enrich 之后
+ * 调用——未授权发送者 / 未 @bot 的群消息在那之前已 return，绝不会触发
+ * 图片/文件下载落盘或对飞书 API 的拉取（防止未授权资源消耗 / SSRF 式拉取）。
+ * 该顺序由 tests/channel-route-side-effect-order.test.ts 锁定。
  *
- * 搬运体逐字节保留，唯一机械替换为闭包引用 () => client → 显式 getClient
- * （3 处下载调用）。段内无 claim 终态调用与管道提前出口：唯一 return 是
- * replaceReferenceMarker 箭头函数守卫（原 claim 生命周期表 nested 行，随本
- * 单元同提交改锚 tests/feishu-inbox-claim-lifecycle.test.ts）；下载/落盘
- * 失败一律 logger.warn 后继续，其余异常上抛由主管道 intake catch 兜底重试。
- *
- * 三下游变量经结果对象回接主管道原下游名：text（图片/文件标记与内联替换后
- * 的正文）、attachmentsJson（Vision 附件 JSON）、referencedMessages（引用
- * 消息副本，标记替换后由主管道 channelContext 消费）。
+ * 下载/落盘失败一律 logger.warn 后继续，其余异常上抛由主管道 intake catch
+ * 兜底重试。返回替换后的正文、Vision 附件 JSON 与引用消息副本。
  */
+import type { EnrichedFeishuInboundContent } from './feishu-rich-content.js';
 import type * as lark from '@larksuiteoapi/node-sdk';
 import { logger } from './logger.js';
 import {
@@ -35,41 +27,18 @@ import {
 } from './image-mime.js';
 import type { ChannelReferencedMessage } from './types.js';
 
-/**
- * extractMessageContent 产出的文件信息形状。src/feishu.ts 的 FeishuFileInfo
- * 接口未导出（本单元不得扩宽 feishu.ts 导出面），此处按搬运体实际消费的
- * 字段结构重述；成员逐字一致，调用侧整对象传入结构兼容。
- */
+/** extractMessageContent 产出的文件信息。 */
 export interface FeishuInboundFileInfo {
   fileKey: string;
   filename: string;
 }
 
-/**
- * feishu-rich-content 的 EnrichedFeishuInboundContent 未导出（该文件本单元
- * 不得触碰），按搬运体实际消费的三个可选字段做结构收窄；成员形状与该接口
- * 逐字一致，调用侧整对象传入结构兼容。
- */
-export interface FeishuInboundEnrichedRefs {
-  currentImageRefs?: Array<{
-    messageId: string;
-    imageKey: string;
-  }>;
-  referencedImageRefs?: Array<{
-    messageId: string;
-    referenceMessageId: string;
-    imageKey: string;
-    marker: string;
-  }>;
-  references?: Array<{
-    id: string;
-    sender?: string;
-    text: string;
-    attachmentHints?: string[];
-  }>;
-}
+/** 附件处理实际用到的三个可选字段。 */
+export type FeishuInboundEnrichedRefs = Pick<
+  EnrichedFeishuInboundContent,
+  'currentImageRefs' | 'referencedImageRefs' | 'references'
+>;
 
-/** 附件段搬运体的消息侧入参。 */
 export interface FeishuInboundAttachmentRefs {
   /** 当前消息 id（飞书 messageResource API 的资源属主）。 */
   messageId: string;
@@ -86,7 +55,6 @@ export interface FeishuInboundAttachmentRefs {
   enriched: FeishuInboundEnrichedRefs;
 }
 
-/** 附件段搬运体的连接回调与可变正文入参。 */
 export interface FeishuInboundAttachmentOpts {
   /** ConnectOptions.resolveGroupFolder 回调（工作区落盘目录；缺省只走占位符通道）。 */
   resolveGroupFolder?: (chatJid: string) => string | undefined;
@@ -105,10 +73,8 @@ export interface FeishuInboundAttachmentResult {
 }
 
 /**
- * 白名单后附件段：当前消息图片双轨下载（Vision base64 + 工作区落盘）、
- * 引用图片下载与 replaceReferenceMarker 正文/引用替换、文件消息落盘与
- * buildInlinedFileContent 内联（弱模型兜底 ?? 仅路径标记）。原文搬运自
- * src/feishu.ts 的 processClaimedIncomingMessage 附件段。
+ * 当前消息图片双轨下载（Vision base64 + 工作区落盘）、引用图片下载与标记替换、
+ * 文件落盘与 buildInlinedFileContent 内联（弱模型兜底 ?? 仅路径标记）。
  */
 export async function downloadFeishuInboundAttachments(
   getClient: () => lark.Client | null,

@@ -6,10 +6,7 @@ import {
 } from './agent-runtime-policy';
 import type { AgentProfileRuntimePolicy } from '../types';
 
-// ISSUE-12 波 5 单元 5.3：AgentProfilesPage 的运行时策略纯函数与常量自
-// web/src/pages/AgentProfilesPage.tsx 原文搬运（原 99-128/130-162/173-197
-// 三段）。搬运体逐字节一致，仅 import 依新模块路径改写（类型与工具函数
-// 均已在各源模块导出）。页面经同名 import 回接，全部调用点零改动。
+// AgentProfilesPage 的运行时策略纯函数与常量。
 
 export const DEFAULT_RUNTIME_POLICY: AgentProfileRuntimePolicy = {
   reasoning: { effort: 'inherit' },

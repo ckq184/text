@@ -6,16 +6,8 @@ import {
   reconcileLegacyOwnerProfileMemory,
 } from '../owner-profile-store.js';
 
-// ISSUE-12 波 3 单元 3.2：认证表族与 Owner Profile 生命周期自 src/db.ts
-// 原文搬运（原 db.ts 794-883：users/user_sessions/user_pinned_groups
-// 建表，及 v65→v66 CKQClaw Owner Profile 的 create/bind 与
-// rawSchemaVersionBeforeInit < 66 门控 else 分支）。
-// 搬运体逐字节一致，唯一改写是同名解构 const { db,
-// rawSchemaVersionBeforeInit } = ctx（调用点零改动）。owner-profile 与
-// memory 两 store 的四函数为 db.ts 既有 import，本模块改自其源模块直引
-// （无环）。门控表达式原文保留（!== null && Number(...) < 66），全新库
-// 走 else 分支的既有语义不变；计划表 794-866 外的 868-883（v65→v66 块）
-// 为行界缺口段，按主题并入本单元，提交信息留痕。
+// 认证表族（users/user_sessions/user_pinned_groups）与 Owner Profile 的创建/绑定。
+// Owner Profile 只对 rawSchemaVersionBeforeInit < 66 的旧库补建；全新库走 else 分支。
 
 export function ensureAuthTables(ctx: DbMigrationContext): void {
   const { db, rawSchemaVersionBeforeInit } = ctx;

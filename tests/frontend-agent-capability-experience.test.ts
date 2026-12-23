@@ -208,9 +208,7 @@ describe('Agent prompt and capability frontend contract', () => {
   });
 
   test('allows every saved model configuration to be selected by an Agent', () => {
-    // ISSUE-12 波 5 单元 5.7：模型配置选择器已随身份区迁
-    // web/src/components/agents/AgentIdentitySection.tsx（原文搬运），
-    // 锚随体迁、双断言逐字不变。
+    // 两处选择器共用 ModelConfigOptions，未启用的配置也必须可选。
     const identity = read('web/src/components/agents/AgentIdentitySection.tsx');
     const main = read(
       'web/src/components/settings/MainAgentCapabilitiesSection.tsx',
@@ -218,8 +216,11 @@ describe('Agent prompt and capability frontend contract', () => {
 
     for (const source of [identity, main]) {
       expect(source).not.toContain('disabled={!model.enabled}');
-      expect(source).toContain("!model.enabled ? '（仅显式使用）' : ''");
+      expect(source).toContain('<ModelConfigOptions');
     }
+    const options = read('web/src/components/agents/ModelConfigOptions.tsx');
+    expect(options).not.toContain('disabled');
+    expect(options).toContain("!model.enabled ? '（仅显式使用）' : ''");
   });
 
   test('lets the main CKQClaw read and persist its reasoning effort', () => {

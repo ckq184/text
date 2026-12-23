@@ -434,12 +434,7 @@ export class StreamingCardController {
       status: 'running',
       startTime: Date.now(),
     });
-    this.stateVersion++;
-    if (this.state === 'streaming') {
-      this.backendMode === 'streaming'
-        ? this.scheduleAuxFlush()
-        : this.schedulePatch();
-    }
+    this.touch();
   }
 
   /**
@@ -452,12 +447,7 @@ export class StreamingCardController {
     if (!tc) return;
     if (meta.skillName !== undefined) tc.skillName = meta.skillName;
     if (meta.toolInput !== undefined) tc.toolInput = meta.toolInput;
-    this.stateVersion++;
-    if (this.state === 'streaming') {
-      this.backendMode === 'streaming'
-        ? this.scheduleAuxFlush()
-        : this.schedulePatch();
-    }
+    this.touch();
   }
 
   /**
@@ -470,13 +460,8 @@ export class StreamingCardController {
         tc.name === 'AskUserQuestion' && tc.status === 'running';
       tc.status = isError ? 'error' : 'complete';
       if (wasWaiting) this.emitLifecycle('running');
-      this.stateVersion++;
       this.purgeOldTools();
-      if (this.state === 'streaming') {
-        this.backendMode === 'streaming'
-          ? this.scheduleAuxFlush()
-          : this.schedulePatch();
-      }
+      this.touch();
     }
   }
 
@@ -520,12 +505,7 @@ export class StreamingCardController {
     // non-tool statuses such as「正在处理…」still show.
     if (this.isGroupSlim && status?.startsWith('正在使用 ')) return;
     this.systemStatus = status;
-    this.stateVersion++;
-    if (this.state === 'streaming') {
-      this.backendMode === 'streaming'
-        ? this.scheduleAuxFlush()
-        : this.schedulePatch();
-    }
+    this.touch();
   }
 
   updateTask(
@@ -542,12 +522,7 @@ export class StreamingCardController {
       updatedAt: Date.now(),
     };
     this.tasks.set(taskId, next);
-    this.stateVersion++;
-    if (this.state === 'streaming') {
-      this.backendMode === 'streaming'
-        ? this.scheduleAuxFlush()
-        : this.schedulePatch();
-    }
+    this.touch();
   }
 
   /**
@@ -570,12 +545,7 @@ export class StreamingCardController {
     const tc = this.toolCalls.get(toolId);
     if (tc) {
       tc.toolInputSummary = summary;
-      this.stateVersion++;
-      if (this.state === 'streaming') {
-        this.backendMode === 'streaming'
-          ? this.scheduleAuxFlush()
-          : this.schedulePatch();
-      }
+      this.touch();
     }
   }
 
@@ -1217,6 +1187,16 @@ export class StreamingCardController {
       timelineContent,
       footerNote,
     };
+  }
+
+  /** 状态已变：记一个新版本，流式中就安排刷新。 */
+  private touch(): void {
+    this.stateVersion++;
+    if (this.state === 'streaming') {
+      this.backendMode === 'streaming'
+        ? this.scheduleAuxFlush()
+        : this.schedulePatch();
+    }
   }
 
   private scheduleAuxFlush(): void {

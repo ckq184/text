@@ -1,8 +1,6 @@
 /**
  * 注册群领域访问器：注册群/白名单、渠道挂载、IM 上下文绑定与 Home 组。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。连接由 `src/db.ts` 绑定，本模块
- * 经 `getDatabase()` 取用；`src/db.ts` 是唯一对外入口。
+ * 连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。
  */
 import { getDatabase } from './connection.js';
 import {

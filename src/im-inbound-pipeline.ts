@@ -1,9 +1,6 @@
 /**
- * QQ / 微信入站管线共享段（SLIM-04，审计 #6）。
- *
- * 只收敛两处逐字平行的四段：配对回复、未授权冷却拒绝、斜杠命令解析、
- * 落库 + 广播。差异全部经参数/回调传入；两侧 process 函数、锁、路由、
- * 注册、附件与日志保持原样（见 docs/SLIM-04-plan.md 非目标）。
+ * QQ / 微信入站管线共享段：配对回复、未授权冷却拒绝、斜杠命令解析、
+ * 落库 + 广播。两侧差异全部经参数/回调传入。
  */
 import { createHash } from 'node:crypto';
 
@@ -12,7 +9,7 @@ import { notifyNewImMessage } from './message-notifier.js';
 import { broadcastNewMessage } from './web.js';
 import { logger } from './logger.js';
 
-/** 未授权拒绝回复的最小间隔（原 qq.ts / wechat.ts 各声明一份）。 */
+/** 未授权拒绝回复的最小间隔。 */
 export const REJECT_COOLDOWN_MS = 5 * 60 * 1000;
 
 /** A. 配对尝试：成功 / 失败 / 异常三条回复路径与错误日志。 */
@@ -76,7 +73,7 @@ export function stableMessageId(sourceJid: string, platformId: string): string {
     .slice(0, 32);
 }
 
-/** D. 入站消息落库 + Web 广播 + 通知；字段与顺序沿用两侧原文。 */
+/** D. 入站消息落库 + Web 广播 + 通知。 */
 export function storeAndBroadcastInboundMessage(input: {
   id: string;
   targetJid: string;

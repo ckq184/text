@@ -1,29 +1,25 @@
 /**
  * CKQClaw 宿主进程入口与总编排。单文件承载多职责，导览如下（按行序）：
  *
- * - stream 事件 → 飞书卡片转发（feedStreamEventToCard）
  * - IPC 投递游标与回执（setCursors / advanceCursors / commitIpcDeliveryReceipts）
  * - 卡死 runner 扫描（STUCK_RUNNER_* 常量与 startStuckRunnerScan）
  * - 回复路由准入与每回合回复上限（ReplyRouteUpdater / MAX_REPLIES_PER_TURN）
  * - 追问（follow-up）队列：入队 / 派发 / 提升 / 取消 / 编辑 / 重排 / steering 中断
  * - IM 路由解析与群绑定（resolveImRoute / resolveEffectiveGroup / unbindImGroup）
- * - 渠道输出口已迁至 src/im-delivery/**（durable 投递、重试发送、系统通知、
- *   任务图片/文件投递）；本文件保留 IPC 结算与接线
- * - IM 命令处理已迁至 src/im-commands/**（handleCommand：/bind /new /allow /recall 等）
- * - 状态持久化与群元数据同步（loadState / saveState / syncGroupMetadata；群注册见 src/group-registration.ts）
+ * - 状态持久化与群元数据同步（loadState / saveState / syncGroupMetadata）
  * - 群消息主流程（processGroupMessages）与任务 IPC（processTaskIpc）
  * - Agent 运行核心（runAgent）与会话处理（processAgentConversation）
  * - 消息主循环（startMessageLoop）与启动恢复（recoverPendingMessages 等）
- * - IM 连接回调、渠道重载与绑定健康检查已迁至 src/im-callbacks/**
- *   （buildOnNewChat / buildOnAgentMessage / 配对 / 授权 / 重载 / 健康检查）
+ *
+ * 其它职责的位置：卡片转发 src/stream-card-feeder.ts、渠道输出
+ * src/im-delivery/**、IM 命令 src/im-commands/**、IM 连接回调与健康检查
+ * src/im-callbacks/**、群注册 src/group-registration.ts。
  *
  * 启动顺序见文件末尾的 main()：数据迁移建库 → 状态恢复 → Web 服务器 →
  * 三渠道（飞书/QQ/微信）连接池 → 调度器 → 渠道可靠性恢复 → IPC 消费 →
  * 流式缓冲 → 消息主循环 → 卡死扫描。优雅关闭按 Phase 0–3 分阶段排空。
  *
- * 修改提示：新职责优先抽成独立模块——历史演进即不断从本文件抽出纯函数模块
- * （task-routing.ts / reply-delivery.ts / turn-output-coordinator.ts 等均标注
- * "Extracted from src/index.ts"），避免本文件继续膨胀。
+ * 修改提示：新职责优先抽成独立模块，避免本文件继续膨胀。
  */
 import './load-env.js'; // 必须最先执行：加载 .env 到 process.env，供后续模块（config/web 等）读取
 import { ChildProcess, execFile } from 'child_process';
@@ -59,10 +55,7 @@ import {
 import { TurnOutputCoordinator } from './turn-output-coordinator.js';
 import { recoverProactiveFinalCandidate } from './proactive-final-recovery.js';
 import { resolveBoundWorkspaceJid } from './workspace-attribution.js';
-import {
-  buildInterruptedReply,
-  stripRedundantCompletionPreamble,
-} from './reply-finalization.js';
+import { stripRedundantCompletionPreamble } from './reply-finalization.js';
 export { buildInterruptedReply } from './reply-finalization.js';
 import { resolveTurnOutcome } from './turn-outcome.js';
 import { finalizeChannelCardAfterDelivery } from './channel-card-finalization.js';
@@ -328,6 +321,7 @@ import {
   recoverStreamingBuffer,
   startStreamingBuffer,
   stopStreamingBuffer,
+  storeInterruptedReply,
 } from './im-delivery/streaming-buffer.js';
 import { setImDeliveryHost } from './im-delivery/host.js';
 import { createAutoImConversationAgent } from './im-callbacks/new-chat.js';
@@ -394,8 +388,6 @@ import {
   TaskRunStatus,
 } from './types.js';
 import { logger } from './logger.js';
-// ISSUE-03: feedStreamEventToCard moved to ./stream-card-feeder.js so the
-// card event contract is machine-testable (index.ts boots main() on import).
 import { feedStreamEventToCard } from './stream-card-feeder.js';
 export { feedStreamEventToCard } from './stream-card-feeder.js';
 import {
@@ -440,9 +432,8 @@ const execFileAsync = promisify(execFile);
 const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9_-]+$/;
 const OOM_EXIT_RE = /code 137/;
 
-// THESIS-28：四个模块级状态（registeredGroups / sessions /
-// lastAgentTimestamp / globalMessageCursor）已迁到 src/host-state.ts，
-// 本文件一律经读写器访问；不要在本文件重新声明同名 let。
+// registeredGroups / sessions / lastAgentTimestamp / globalMessageCursor 在
+// src/host-state.ts，一律经读写器访问；不要在本文件重新声明同名 let。
 // Recovery-safe cursor: only advances when an agent actually finishes processing.
 // recoverPendingMessages() uses this to detect IPC-injected but unprocessed messages.
 let lastCommittedCursor: Record<string, MessageCursor> = {};
@@ -656,11 +647,8 @@ function clearPersistedIpcDeliveriesForChats(chatJids: Set<string>): number {
   return removed;
 }
 let messageLoopRunning = false;
-// ISSUE-12 波 4 单元 4.2：ipcWatcherRunning 状态随 startIpcWatcher 体
-// 迁移 src/ipc/watcher.ts（唯一消费点；shuttingDown 留守见下）。
 let shuttingDown = false;
 
-//@@CLASS@@
 /** JIDs already persisted by the shutdown handler — prevents finally blocks from duplicating. */
 const shutdownSavedJids = new Set<string>();
 
@@ -756,12 +744,6 @@ function invokeActiveRouteUpdater(
 // running processGroupMessages.  IPC watcher reads this to forward send_message
 // outputs to the correct IM channel (the running session holds the truth).
 const activeImReplyRoutes = new Map<string, string | null>();
-
-// turn 级注册表五连（activeIpcReplyTurnTrackers / activeTurnOutputs /
-// activeAgentBuilderTurns / activeChannelTurns / activeChannelOutboxScopes）
-// 与 canDeliverTurnUtterance、MAX_REPLIES_PER_TURN 已随 ISSUE-12 单元 4.1
-// 外迁至 ./host-state.ts（防 ipc/* 正向 import 成环）；此处经同名 import
-// 引用，全部调用点不变。
 
 // Sub-Agent 路径的新消息注入 admission hook（key: virtualChatJid）。主路径复用
 // activeRouteUpdaters（用户消息注入时必经），Sub-Agent 注入点不走 route updater，
@@ -1211,7 +1193,7 @@ function recordSuccessfulIpcSend(
 // so the fresh session has context despite the session being cleared.
 const recoveryGroups = new Set<string>();
 
-/** THESIS-29：IM 命令模块的宿主动作注入面（实例构造早于命令调用）。 */
+/** IM 命令模块需要的宿主动作（实例构造早于命令调用）。 */
 const imCommandRuntime: ImCommandRuntime = {
   queue,
   isAdminHostOnlyPolicyActive,
@@ -1230,7 +1212,7 @@ const imCommandRuntime: ImCommandRuntime = {
   processAgentConversation,
 };
 
-/** THESIS-31：IM 连接回调、渠道重载与健康检查模块的宿主动作注入面。 */
+/** IM 连接回调、渠道重载与健康检查模块需要的宿主动作。 */
 setImCallbacksHost({
   isAdminHostOnlyPolicyActive,
   registerGroup,
@@ -2666,9 +2648,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   let lastReplyMsgId: string | undefined;
   const queryTaskIds = new Set<string>();
   const healthyCompletedInputTurns = new Set<string>();
-  // ISSUE-12 波 6 单元 6.1：typing/processing 四表+clear 闭包（M6）收敛进
-  // src/conversation-indicator-ledger.ts（原文搬运）；A 侧经 logicalJid=chatJid
-  // 与 directImReply 冷回退接入，日志文案/字段与收敛前一致。
   const processingIndicatorLedger = new ConversationIndicatorLedger({
     logicalJid: chatJid,
     logScopeLabel: '',
@@ -2778,9 +2757,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   if (channelTurnRuntime) {
     channelTurnRuntimes.set(lastProcessed.id, channelTurnRuntime);
   }
-  // ISSUE-12 波 6 单元 6.4：M8/M9 镜像收敛 src/channel-turn-governance.ts
-  // （原文搬运）。分歧②（拍板①）：complete 台账载荷键 A=sentReply 经
-  // completePayloadKey 参数化保留原名，不统一、不做 DB 兼容读取。
   const completeChannelRuntimesForOutput = async (
     result: ContainerOutput,
   ): Promise<boolean> =>
@@ -2928,7 +2904,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     registerMessageIdMapping(messageId, jid);
   let streamingSession = await createStreamingCardOnTurnStart({
     eligible: publishesFrameworkAnswer(interactionMode),
-    // ISSUE-12 波 6 单元 6.2：分歧①——A 重试轮静默不建卡（B 无此判断）。
+    // 重试轮静默，不建卡。
     suppressOnRetry: true,
     retryAttempt,
     createSessionJid: streamingSessionJid,
@@ -2939,6 +2915,16 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     string,
     { session: NonNullable<typeof streamingSession>; jid: string }
   >();
+  const trackStreamingSession = (inputTurnId: string | undefined): void => {
+    if (!streamingSession) return;
+    registerStreamingSession(streamingSessionJid, streamingSession);
+    if (inputTurnId) {
+      channelStreamingSessionsByInput.set(inputTurnId, {
+        session: streamingSession,
+        jid: streamingSessionJid,
+      });
+    }
+  };
   let streamingAccumulatedText = '';
   let streamingAccumulatedThinking = '';
   let streamInterrupted = false;
@@ -3282,15 +3268,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
             );
             streamingSession = undefined;
           }
-          if (streamingSession) {
-            registerStreamingSession(streamingSessionJid, streamingSession);
-            if (inputTurnId) {
-              channelStreamingSessionsByInput.set(inputTurnId, {
-                session: streamingSession,
-                jid: streamingSessionJid,
-              });
-            }
-          }
+          trackStreamingSession(inputTurnId);
         }
         if (
           publishesFrameworkAnswer(interactionMode) &&
@@ -3310,15 +3288,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               );
               return undefined;
             });
-          if (streamingSession) {
-            registerStreamingSession(streamingSessionJid, streamingSession);
-            if (inputTurnId) {
-              channelStreamingSessionsByInput.set(inputTurnId, {
-                session: streamingSession,
-                jid: streamingSessionJid,
-              });
-            }
-          }
+          trackStreamingSession(inputTurnId);
         }
         return; // no route change
       }
@@ -3357,15 +3327,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         }
         streamingAccumulatedText = '';
         streamingAccumulatedThinking = '';
-        if (streamingSession) {
-          registerStreamingSession(streamingSessionJid, streamingSession);
-          if (inputTurnId) {
-            channelStreamingSessionsByInput.set(inputTurnId, {
-              session: streamingSession,
-              jid: streamingSessionJid,
-            });
-          }
-        }
+        trackStreamingSession(inputTurnId);
       }
     },
   );
@@ -4740,8 +4702,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     const wasSteered = wasInterrupted && streamSteered;
 
     // ── Streaming card cleanup ──
-    // ISSUE-12 波 6 单元 6.2：五分支收尾收敛 streaming-card-lifecycle（原文
-    // 搬运；分歧④ silentSuccess 探针与 error/closed 探针经参数注入）。
     if (streamingSession) {
       await finalizeStreamingCardOnExit({
         session: streamingSession,
@@ -4869,8 +4829,6 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       shutdownSavedJids.has(chatJid) ||
       shutdownSavedJids.has(webJidForShutdownCheck);
 
-    // ISSUE-12 波 6 单元 6.3b：M37/M38 收敛 reply-projection-delivery
-    // （原文搬运；shutdown 去重守卫与持久化后端经参数注入）。
     await saveInterruptedTextOnExit({
       guard: wasInterrupted && !alreadySavedByShutdown,
       steered: wasSteered,
@@ -5481,12 +5439,12 @@ function ensureTerminalContainerStarted(chatJid: string): boolean {
   return true;
 }
 
-/** ISSUE-12 波 6 单元 6.0：runner 启动泛化。A 侧（processGroupMessages /
- * terminal warmup）不传 turnOptions，语义与收敛前一致；B 侧
- * （processAgentConversation）传 agentId 会话档：队列键转 virtualJid、宿主
- * 禁权抛错、错误输出不回放、异常上抛由调用方 catch 收口、
- * setSession(…, agentId, …) 会话落档、回调不再包 ack/会话记账层（B 侧
- * wrappedOnOutput 自带，键为 virtualJid；再包会重复 ack 且记账键错位）。
+/**
+ * 主对话（processGroupMessages / terminal warmup）不传 turnOptions。对话型 Agent
+ * （processAgentConversation）传 agentId：队列键转 virtualJid、宿主禁权抛错、
+ * 错误输出不回放、异常上抛由调用方 catch 收口、setSession(…, agentId, …) 会话
+ * 落档。回调也不再包 ack/会话记账层：它的 wrappedOnOutput 自带，再包会重复
+ * ack 且记账键错位。
  */
 interface RunAgentTurnOptions {
   /** 会话 agent 身份（B 侧）；存在即启用上列 B 侧语义。 */
@@ -5625,8 +5583,7 @@ async function runAgent(
         }
       : onOutput;
 
-  // ISSUE-12 波 6 单元 6.0：B 侧队列键（virtualJid）公式与
-  // processAgentConversation 原文逐字一致；A 侧沿用 chatJid。
+  // 对话型 Agent 的队列键必须与 processAgentConversation 的 virtualJid 一致。
   const queueKey = agentId ? `${chatJid}#agent:${agentId}` : chatJid;
   const agentBuilderEnabled = turnOptions?.agentKind
     ? turnOptions.agentKind === 'conversation' &&
@@ -5863,7 +5820,7 @@ async function sendMessageWithOutcome(
   }
 }
 
-// THESIS-30：IM 投递模块的宿主动作注入（模块加载期完成，main() 之前生效）。
+// 模块加载期完成，main() 之前生效。
 setImDeliveryHost({ removeImGroupRecord, sendMessageWithOutcome });
 
 async function sendMessage(
@@ -5893,25 +5850,7 @@ function saveInterruptedStreamingMessages(): void {
         shutdownSavedJids.add(jid);
         continue;
       }
-      const interruptedText = buildInterruptedReply(partialText);
-      const msgId = crypto.randomUUID();
-      const timestamp = new Date().toISOString();
-      ensureChatExists(jid);
-      storeMessageDirect(
-        msgId,
-        jid,
-        'ckqclaw-agent',
-        ASSISTANT_NAME,
-        interruptedText,
-        timestamp,
-        true,
-        {
-          meta: {
-            sourceKind: 'interrupt_partial',
-            finalizationReason: 'shutdown',
-          },
-        },
-      );
+      storeInterruptedReply(jid, partialText, 'shutdown');
       // Mark as saved so the per-group finally blocks don't duplicate
       shutdownSavedJids.add(jid);
     }
@@ -6028,9 +5967,6 @@ function broadcastToOwnerIMChannels(
 }
 
 function startIpcWatcher(): void {
-  // ISSUE-12 波 4 单元 4.2：函数体（扫描/身份解析/命名空间善后/事件驱动
-  // 与兜底轮询）迁移 src/ipc/watcher.ts runIpcWatcher；此处仅构造 deps
-  // 委托，启动调用点不变。函数声明提升使下方定义先于本调用无碍。
   runIpcWatcher({
     isShuttingDown: () => shuttingDown,
     getRegisteredGroups,
@@ -6174,9 +6110,7 @@ function writeTaskResult(
   }
 }
 
-// ISSUE-12 波 4 单元 4.7：send_file case 的 index.ts 本地依赖注入对象
-// （防 src/ipc/file-delivery.ts ↔ index.ts import 环；模块级构造，
-// 全部为上方函数声明/常量，提升与先序均无碍）。后续 case 族同款。
+// send_file 需要的本文件依赖，注入以避免 import 环；后续几组相同。
 const ipcFileDeliveryDeps = {
   writeTaskResult,
   taskRunAcceptsLateIpcOutput,
@@ -6192,8 +6126,7 @@ const ipcFileDeliveryDeps = {
   findFileInSubdirs,
 };
 
-// ISSUE-12 波 4 单元 4.11：技能注册三 case 的 index.ts 本地依赖注入对象
-// （getRegisteredGroups 为 host-state 的 getter——该状态有整体重赋值）。
+// getRegisteredGroups 必须传 getter：该状态会被整体重赋值。
 const ipcSkillRegistryDeps = {
   getRegisteredGroups,
   isAdminHostOnlyPolicyActive,
@@ -6201,7 +6134,6 @@ const ipcSkillRegistryDeps = {
   SAFE_REQUEST_ID_RE,
 };
 
-// ISSUE-12 波 4 单元 4.9：feishu_capability case 的 index.ts 本地依赖注入对象。
 const ipcFeishuCapabilityDeps = {
   SAFE_REQUEST_ID_RE,
   REPLY_LIMIT_REACHED_ERROR,
@@ -6217,9 +6149,6 @@ async function processTaskIpc(
   ipcAgentId: string | null = null, // Non-null when IPC comes from a conversation agent
   ipcTaskId: string | null = null, // Non-null for an isolated scheduled-task run namespace
 ): Promise<void> {
-  // ISSUE-12 波 4 单元 4.5（收官）：函数体（ACL 装配 + actor 适配 + 分发
-  // switch）已迁 src/ipc/task-dispatch.ts，此处同名签名壳委托；watcher 的
-  // processTaskIpc 注入面与全部调用点不变。
   await processTaskIpcImpl({
     data,
     sourceGroup,
@@ -6335,6 +6264,48 @@ async function processAgentConversation(
   // an empty conversation.
   const sessionId = getSession(effectiveGroup.folder, agentId) || undefined;
   let currentAgentSessionId = sessionId;
+
+  /** 把一条 Agent 回复写进会话并推给网页。 */
+  const persistAgentReply = (
+    content: string,
+    meta: {
+      turnId: string;
+      sessionId: string | undefined;
+      sourceKind: MessageSourceKind;
+      finalizationReason: MessageFinalizationReason;
+    },
+    msgId: string = crypto.randomUUID(),
+  ): void => {
+    const timestamp = new Date().toISOString();
+    ensureChatExists(virtualChatJid);
+    const persistedMsgId = storeMessageDirect(
+      msgId,
+      virtualChatJid,
+      'ckqclaw-agent',
+      ASSISTANT_NAME,
+      content,
+      timestamp,
+      true,
+      { meta },
+    );
+    broadcastNewMessage(
+      virtualChatJid,
+      {
+        id: persistedMsgId,
+        chat_jid: virtualChatJid,
+        sender: 'ckqclaw-agent',
+        sender_name: ASSISTANT_NAME,
+        content,
+        timestamp,
+        is_from_me: true,
+        turn_id: meta.turnId,
+        session_id: meta.sessionId,
+        source_kind: meta.sourceKind,
+        finalization_reason: meta.finalizationReason,
+      },
+      agentId,
+    );
+  };
   // Inject history when the SDK session is fresh, or when a proactive provider
   // switch (sticky binding unhealthy/disabled) will clear the existing session
   // inside the runner — otherwise the new provider's first turn loses context.
@@ -6427,10 +6398,6 @@ async function processAgentConversation(
     ? `${replySourceImJid}#agent:${agentId}`
     : undefined;
   const healthyAgentCompletedInputTurns = new Set<string>();
-  // ISSUE-12 波 6 单元 6.1：M6 四表+clear 闭包收敛进
-  // src/conversation-indicator-ledger.ts（原文搬运）；B 侧经
-  // logicalJid=virtualChatJid 与 replySourceImJid 冷回退接入，日志文案/字段
-  // （含 agentId）与收敛前一致。
   const agentProcessingIndicatorLedger = new ConversationIndicatorLedger({
     logicalJid: virtualChatJid,
     logScopeLabel: 'agent ',
@@ -6491,9 +6458,6 @@ async function processAgentConversation(
   if (agentChannelTurnRuntime) {
     agentChannelTurnRuntimes.set(lastProcessed.id, agentChannelTurnRuntime);
   }
-  // ISSUE-12 波 6 单元 6.4：M8/M9 镜像收敛 src/channel-turn-governance.ts
-  // （原文搬运）。分歧②（拍板①）：B 载荷键保留 replyDelivered 原名，
-  // 不统一、不做 DB 兼容读取。
   const completeAgentChannelRuntimesForOutput = async (
     result: ContainerOutput,
   ): Promise<boolean> =>
@@ -6620,7 +6584,6 @@ async function processAgentConversation(
   const rejectedAgentInputTurns = new Set<string>();
   let agentStreamingSession = await createStreamingCardOnTurnStart({
     eligible: publishesFrameworkAnswer(interactionMode) && !!replySourceImJid,
-    // ISSUE-12 波 6 单元 6.2：分歧①——B 无重试静默判断（原文如此）。
     suppressOnRetry: false,
     retryAttempt: agentRetryAttempt,
     createSessionJid: replySourceImJid!,
@@ -7245,45 +7208,13 @@ async function processAgentConversation(
             accumulatedText: agentStreamingAccText,
             session: agentStreamingSession,
             persist: async (interruptedText) => {
-              const msgId = crypto.randomUUID();
-              const timestamp = new Date().toISOString();
-              ensureChatExists(virtualChatJid);
-              const persistedMsgId = storeMessageDirect(
-                msgId,
-                virtualChatJid,
-                'ckqclaw-agent',
-                ASSISTANT_NAME,
-                interruptedText,
-                timestamp,
-                true,
-                {
-                  meta: {
-                    turnId: output.streamEvent!.turnId || lastProcessed.id,
-                    sessionId:
-                      output.streamEvent!.sessionId || currentAgentSessionId,
-                    sourceKind: 'interrupt_partial',
-                    finalizationReason: 'interrupted',
-                  },
-                },
-              );
-              broadcastNewMessage(
-                virtualChatJid,
-                {
-                  id: persistedMsgId,
-                  chat_jid: virtualChatJid,
-                  sender: 'ckqclaw-agent',
-                  sender_name: ASSISTANT_NAME,
-                  content: interruptedText,
-                  timestamp,
-                  is_from_me: true,
-                  turn_id: output.streamEvent!.turnId || lastProcessed.id,
-                  session_id:
-                    output.streamEvent!.sessionId || currentAgentSessionId,
-                  source_kind: 'interrupt_partial',
-                  finalization_reason: 'interrupted',
-                },
-                agentId,
-              );
+              persistAgentReply(interruptedText, {
+                turnId: output.streamEvent!.turnId || lastProcessed.id,
+                sessionId:
+                  output.streamEvent!.sessionId || currentAgentSessionId,
+                sourceKind: 'interrupt_partial',
+                finalizationReason: 'interrupted',
+              });
             },
             onPersisted: () => {
               agentInterruptFinalized = true;
@@ -7549,41 +7480,15 @@ async function processAgentConversation(
         const dbTurnId = outputAgentScope.inputId;
         lastAgentReplyMsgId = msgId;
         lastAgentReplyText = dbText;
-        const timestamp = new Date().toISOString();
-        ensureChatExists(virtualChatJid);
-        const persistedMsgId = storeMessageDirect(
-          msgId,
-          virtualChatJid,
-          'ckqclaw-agent',
-          ASSISTANT_NAME,
+        persistAgentReply(
           dbText,
-          timestamp,
-          true,
           {
-            meta: {
-              turnId: dbTurnId,
-              sessionId: output.sessionId || currentAgentSessionId,
-              sourceKind: output.sourceKind || 'sdk_final',
-              finalizationReason: output.finalizationReason || 'completed',
-            },
+            turnId: dbTurnId,
+            sessionId: output.sessionId || currentAgentSessionId,
+            sourceKind: output.sourceKind || 'sdk_final',
+            finalizationReason: output.finalizationReason || 'completed',
           },
-        );
-        broadcastNewMessage(
-          virtualChatJid,
-          {
-            id: persistedMsgId,
-            chat_jid: virtualChatJid,
-            sender: 'ckqclaw-agent',
-            sender_name: ASSISTANT_NAME,
-            content: dbText,
-            timestamp,
-            is_from_me: true,
-            turn_id: dbTurnId,
-            session_id: output.sessionId || currentAgentSessionId,
-            source_kind: output.sourceKind || 'sdk_final',
-            finalization_reason: output.finalizationReason || 'completed',
-          },
-          agentId,
+          msgId,
         );
         // Persistence/Web projection is independent from physical IM ACK.
         // A provider Feishu card deliberately has no final delivery ACK yet,
@@ -7909,12 +7814,6 @@ async function processAgentConversation(
         agentChannelOutboxScope,
       );
     }
-    // ISSUE-12 波 6 单元 6.0：原 126 行内联 runner 启动（executionMode 分派、
-    // feishu 账号绑定、onProcessCb、containerInput、快照写入、宿主禁权守卫、
-    // 模型回退与会话落档）收敛进 runAgent 泛化。B 侧语义经 turnOptions 逐项
-    // 保留：virtualJid 队列键、宿主禁权抛错、错误输出不回放、异常上抛本层
-    // catch、setSession(…, agentId, …) 会话档。owner-profile 资格公式含
-    // runtimeAgentId/Kind 与 lastProcessed.task_id，在调用前按原文预计算。
     const ckqclawOwnerProfileEnabled = isCkqclawOwnerProfileRuntimeEligible({
       group: effectiveGroup,
       profile: agentProfile,
@@ -8129,9 +8028,6 @@ async function processAgentConversation(
       activeTurnOutputs.unbind(agentAdmissionKey, inputTurnId, coordinator);
     }
     if (agentStreamingSession) {
-      // ISSUE-12 波 6 单元 6.2：五分支收尾收敛 streaming-card-lifecycle
-      // （原文搬运；分歧④ silentSuccess 以 cursor 未提交判定、silent 失败
-      // 直接 dispose 等微差经参数注入）。
       await finalizeStreamingCardOnExit({
         session: agentStreamingSession,
         sessionJid: streamingSessionJid,
@@ -8270,51 +8166,18 @@ async function processAgentConversation(
     }
 
     // ── 保存中断内容 ──
-    // ISSUE-12 波 6 单元 6.3b：M37/M38 收敛 reply-projection-delivery
-    // （原文搬运；B 无 shutdown 去重（storeDirect 直投幂等），静态 IM 兜底
-    // 经 afterPersisted 子步骤注入）。
+    // storeDirect 直投幂等，这里不需要 shutdown 去重。
     await saveInterruptedTextOnExit({
       guard: wasInterrupted,
       steered: wasSteered,
       accumulatedText: agentStreamingAccText,
       persist: async (interruptedText) => {
-        const msgId = crypto.randomUUID();
-        const timestamp = new Date().toISOString();
-        ensureChatExists(virtualChatJid);
-        const persistedMsgId = storeMessageDirect(
-          msgId,
-          virtualChatJid,
-          'ckqclaw-agent',
-          ASSISTANT_NAME,
-          interruptedText,
-          timestamp,
-          true,
-          {
-            meta: {
-              turnId: lastProcessed.id,
-              sessionId: currentAgentSessionId,
-              sourceKind: 'interrupt_partial',
-              finalizationReason: 'interrupted',
-            },
-          },
-        );
-        broadcastNewMessage(
-          virtualChatJid,
-          {
-            id: persistedMsgId,
-            chat_jid: virtualChatJid,
-            sender: 'ckqclaw-agent',
-            sender_name: ASSISTANT_NAME,
-            content: interruptedText,
-            timestamp,
-            is_from_me: true,
-            turn_id: lastProcessed.id,
-            session_id: currentAgentSessionId,
-            source_kind: 'interrupt_partial',
-            finalization_reason: 'interrupted',
-          },
-          agentId,
-        );
+        persistAgentReply(interruptedText, {
+          turnId: lastProcessed.id,
+          sessionId: currentAgentSessionId,
+          sourceKind: 'interrupt_partial',
+          finalizationReason: 'interrupted',
+        });
       },
       onPersisted: () => {
         agentInterruptFinalized = true;
@@ -8331,43 +8194,12 @@ async function processAgentConversation(
         !!agentStreamingAccText.trim(),
       accumulatedText: agentStreamingAccText,
       persist: async (partialReply) => {
-        const msgId = crypto.randomUUID();
-        const timestamp = new Date().toISOString();
-        ensureChatExists(virtualChatJid);
-        const persistedMsgId = storeMessageDirect(
-          msgId,
-          virtualChatJid,
-          'ckqclaw-agent',
-          ASSISTANT_NAME,
-          partialReply,
-          timestamp,
-          true,
-          {
-            meta: {
-              turnId: lastProcessed.id,
-              sessionId: currentAgentSessionId,
-              sourceKind: 'interrupt_partial',
-              finalizationReason: 'error',
-            },
-          },
-        );
-        broadcastNewMessage(
-          virtualChatJid,
-          {
-            id: persistedMsgId,
-            chat_jid: virtualChatJid,
-            sender: 'ckqclaw-agent',
-            sender_name: ASSISTANT_NAME,
-            content: partialReply,
-            timestamp,
-            is_from_me: true,
-            turn_id: lastProcessed.id,
-            session_id: currentAgentSessionId,
-            source_kind: 'interrupt_partial',
-            finalization_reason: 'error',
-          },
-          agentId,
-        );
+        persistAgentReply(partialReply, {
+          turnId: lastProcessed.id,
+          sessionId: currentAgentSessionId,
+          sourceKind: 'interrupt_partial',
+          finalizationReason: 'error',
+        });
       },
       afterPersisted: async (partialReply) => {
         // Fallback: send accumulated streaming text to IM when output.result is null

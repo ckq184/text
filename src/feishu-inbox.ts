@@ -13,18 +13,10 @@ import {
 import { logger } from './logger.js';
 import { FEISHU_CURSOR_SCOPE } from './feishu-backfill.js';
 
-// ISSUE-12 单元 2.7：durable Inbox 辅助群（F2 进度 / F3 心跳与恢复调度 /
-// F4 游标恢复 / F10 入口 handleIncomingMessage / F13 信封解析 / F14 恢复
-// 循环）自 src/feishu.ts 原文搬运。reliabilityAccountId 与 inboxOwner 的
-// 推导留在 feishu.ts 原位（持久键不得漂移），经 input 值注入；可变
-// connectOptions / inboxRecoveryTimer 经访问器注入；knownChatIds /
-// chatTypeById / inboxHeartbeatByClaim 为跨模块共享引用，本体仍归
-// feishu.ts 状态装配区所有（stop() 的清理行不变）。唯一的机械改写：
-// handleIncomingMessage 与 scheduleInboxRecovery 里对闭包
-// connectOptions/inboxRecoveryTimer 的直读改为访问器调用。
-// IncomingMessagePayload / FeishuMentionLike 随本单元从 feishu.ts 迁出并
-// 导出，feishu-backfill.ts / feishu-events.ts 的本地结构副本同步收编
-// （type-only import，无运行时环）。
+// 飞书 durable Inbox：信封解析、入口 handleIncomingMessage、处理进度、租约心跳、
+// 游标恢复与恢复循环。reliabilityAccountId 与 inboxOwner 由 feishu.ts 推导后
+// 传入（持久键，不得漂移）；knownChatIds / chatTypeById / inboxHeartbeatByClaim
+// 与 feishu.ts 共享同一引用，由 stop() 清理。
 
 export const FEISHU_INBOX_LEASE_MS = 5 * 60 * 1000;
 const FEISHU_INBOX_HEARTBEAT_MS = 60 * 1000;

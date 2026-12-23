@@ -3,14 +3,11 @@ import { imManager } from './im-manager.js';
 import { logger } from './logger.js';
 
 /**
- * ISSUE-12 波 6 单元 6.1：会话处理指标台账（M6 typing/processing 四表+clear
- * 闭包）自 src/index.ts 的 processGroupMessages / processAgentConversation
- * 两侧镜像收敛（原文搬运）。两侧差异全部经构造参数注入：
- * - logicalJid：track/untrack/typing 清理的逻辑键（A=chatJid，B=virtualChatJid）；
- * - logScopeLabel：日志文案范围标签（A=''，B='agent '，保留两侧原文案）；
- * - logContext：日志基础字段（A={chatJid}，B={chatJid, agentId}）；
- * - 冷启动 jid 回退：A=directImReply ? chatJid : null，B=replySourceImJid；
- * - 暖启动 jid 回退：A=newImJid，B=targetSourceJid（逐调用传入）。
+ * 会话处理指标（typing / processing）台账，主对话与对话型 Agent 共用。
+ * 两侧差异经构造参数注入：
+ * - logicalJid：track/untrack/typing 清理的逻辑键（chatJid 或 virtualChatJid）；
+ * - logScopeLabel / logContext：日志文案范围标签与基础字段；
+ * - jid 回退：冷启动在构造时给定，暖启动逐调用传入。
  */
 export interface ConversationIndicatorLedgerDeps {
   logicalJid: string;

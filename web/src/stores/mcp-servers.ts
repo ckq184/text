@@ -74,6 +74,20 @@ function withSecretKeyDefaults(server: McpServer): McpServer {
   };
 }
 
+/** 执行一次修改并重新加载列表；失败时记下错误再抛出。 */
+async function mutateServers(run: () => Promise<unknown>): Promise<void> {
+  try {
+    await run();
+    useMcpServersStore.setState({ error: null });
+    await useMcpServersStore.getState().loadServers();
+  } catch (err) {
+    useMcpServersStore.setState({
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
+}
+
 export const useMcpServersStore = create<McpServersState>((set, get) => ({
   servers: [],
   loading: false,
@@ -98,14 +112,7 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
   },
 
   addServer: async (server) => {
-    try {
-      await api.post('/api/mcp-servers', server);
-      set({ error: null });
-      await get().loadServers();
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
+    await mutateServers(() => api.post('/api/mcp-servers', server));
   },
 
   getServer: async (id) => {
@@ -114,39 +121,19 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
   },
 
   updateServer: async (id, updates) => {
-    try {
-      await api.patch(mcpServerEndpoint(id), updates);
-      set({ error: null });
-      await get().loadServers();
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
+    await mutateServers(() => api.patch(mcpServerEndpoint(id), updates));
   },
 
   toggleServer: async (id, enabled) => {
-    try {
-      await api.patch(mcpServerEndpoint(id), {
-        enabled,
-      });
-      set({ error: null });
-      await get().loadServers();
-    } catch (err) {
-      // A row-level toggle failure must not replace the already loaded list
-      // with the page-level loading error state. The card reports it inline.
-      throw err;
-    }
+    // A row-level toggle failure must not replace the already loaded list
+    // with the page-level loading error state. The card reports it inline.
+    await api.patch(mcpServerEndpoint(id), { enabled });
+    set({ error: null });
+    await get().loadServers();
   },
 
   deleteServer: async (id) => {
-    try {
-      await api.delete(mcpServerEndpoint(id));
-      set({ error: null });
-      await get().loadServers();
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : String(err) });
-      throw err;
-    }
+    await mutateServers(() => api.delete(mcpServerEndpoint(id)));
   },
 
   syncHostServers: async () => {

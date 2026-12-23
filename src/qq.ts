@@ -21,7 +21,11 @@ import { createQQApi } from './qq-api.js';
 import { createQQMediaSender } from './qq-media.js';
 import { createQQWsSession } from './qq-ws.js';
 import { createQQInboundProcessor } from './qq-inbound.js';
-import { createQQStreamState } from './qq-stream.js';
+import {
+  createQQStreamState,
+  type QQStreamMessageParams,
+} from './qq-stream.js';
+import type { IMChannel, IMChannelConnectOpts } from './im-channel.js';
 // ─── Constants ──────────────────────────────────────────────────
 
 const MSG_SPLIT_LIMIT = 5000;
@@ -33,62 +37,37 @@ export interface QQConnectionConfig {
   appSecret: string;
 }
 
-interface QQConnectOpts {
+/** onCommand 的 senderImId 是发送者的裸 QQ open_id（不含 `qq:` 前缀），
+ *  与飞书一致，用于主进程 owner-only 检查。 */
+interface QQConnectOpts extends Pick<
+  IMChannelConnectOpts,
+  | 'onNewChat'
+  | 'ignoreMessagesBefore'
+  | 'onPairAttempt'
+  | 'onCommand'
+  | 'resolveGroupFolder'
+  | 'resolveEffectiveChatJid'
+  | 'onAgentMessage'
+  | 'normalizeIncomingJid'
+> {
   onReady?: () => void;
-  onNewChat: (jid: string, name: string) => void;
   isChatAuthorized: (jid: string) => boolean;
-  ignoreMessagesBefore?: number;
-  onPairAttempt?: (
-    jid: string,
-    chatName: string,
-    code: string,
-  ) => Promise<boolean>;
-  /** 斜杠指令回调。senderImId 是发送者的裸 QQ open_id（不含 `qq:` 前缀），
-   *  与飞书 onCommand 传裸 ID 的格式一致，用于主进程 owner-only 检查。 */
-  onCommand?: (
-    chatJid: string,
-    command: string,
-    senderImId?: string,
-  ) => Promise<string | null>;
-  resolveGroupFolder?: (jid: string) => string | undefined;
-  resolveEffectiveChatJid?: (
-    chatJid: string,
-  ) => { effectiveJid: string; agentId: string | null } | null;
-  onAgentMessage?: (baseChatJid: string, agentId: string) => void;
-  normalizeIncomingJid?: (jid: string) => string;
 }
 
-export interface QQConnection {
+export interface QQConnection extends Pick<
+  Required<IMChannel>,
+  'disconnect' | 'sendImage' | 'sendFile' | 'isConnected'
+> {
   connect(opts: QQConnectOpts): Promise<void>;
-  disconnect(): Promise<void>;
   sendMessage(
     chatId: string,
     text: string,
     localImagePaths?: string[],
   ): Promise<void>;
-  sendImage(
-    chatId: string,
-    imageBuffer: Buffer,
-    mimeType: string,
-    caption?: string,
-    fileName?: string,
-  ): Promise<void>;
-  sendFile(chatId: string, filePath: string, fileName: string): Promise<void>;
-  isConnected(): boolean;
   /** Send a C2C stream message chunk. Returns { id } on first chunk. */
   sendStreamMessage(
     openid: string,
-    params: {
-      input_mode: string;
-      input_state: number;
-      content_type: string;
-      content_raw: string;
-      msg_seq: number;
-      index: number;
-      stream_msg_id?: string;
-      msg_id?: string;
-      event_id?: string;
-    },
+    params: QQStreamMessageParams,
   ): Promise<{ id?: string }>;
   /** Get next msg_seq for a chat (for stream session). */
   getNextMsgSeq(chatId: string): number;
@@ -105,14 +84,16 @@ export interface QQConnection {
  */
 function parseQQChatId(
   chatId: string,
-): { type: 'c2c' | 'group'; openid: string } | null {
+  purpose = '',
+): { type: 'c2c' | 'group'; openid: string } {
   if (chatId.startsWith('c2c:')) {
     return { type: 'c2c', openid: chatId.slice(4) };
   }
   if (chatId.startsWith('group:')) {
     return { type: 'group', openid: chatId.slice(6) };
   }
-  return null;
+  logger.error({ chatId }, `Invalid QQ chat ID format${purpose}`);
+  throw new Error(`Invalid QQ chat ID format${purpose}: ${chatId}`);
 }
 
 export function validateQQGatewayUrl(value: string): string {
@@ -162,25 +143,8 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
   // Rate-limit rejection messages
   const rejectTimestamps = new Map<string, number>();
 
-  // ─── Token Management ──────────────────────────────────────
-  // getAccessToken / refreshToken 及其专属状态（tokenInfo /
-  // tokenRefreshPromise，原 389-391）已整体抽至 ./qq-token.ts（ISSUE-12
-  // 单元 2.11 原文搬运）。同名解构使 apiRequest / handleWsMessage / connect
-  // 三处调用点零改动；refreshToken 仅被 getAccessToken 内部消费，不进工厂
-  // 返回面；WS close 'refresh-token' 分支与 disconnect 的 token 复位经
-  // resetToken() 等价承接。
   const { getAccessToken, resetToken } = createQQTokenManager(config);
 
-  // ─── REST API ──────────────────────────────────────────────
-  // apiRequest / getGatewayUrl 已抽至 ./qq-api.ts（ISSUE-12 单元 2.12 原文
-  // 搬运）。tokens 仅 { getAccessToken } 结构子集（2.11 tokenManager 同名
-  // 解构绑定直传）；getGatewayUrl 的 validateQQGatewayUrl 依赖（qq.ts 既有
-  // 导出，不动）经同名参数注入，搬运体内调用逐字节保留。同名解构使
-  // sendQQMessage / upload 链 / sendStreamMessage / connectWs /
-  // scheduleReconnect 调用点零改动。QQApiError 随 apiRequest（唯一
-  // throw 侧）迁至 qq-api.ts 并导出，qqUploadPartFinish /
-  // qqPartFinishPersistentRetry 的 instanceof 判定经顶部 import 引用同一
-  // 类身份（2.13 随段搬至 qq-media 后该 import 消失）。
   const { apiRequest, getGatewayUrl } = createQQApi(
     { getAccessToken },
     validateQQGatewayUrl,
@@ -193,63 +157,19 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
     openid: string,
     content: string,
   ): Promise<void> {
-    const chatKey = `${chatType}:${openid}`;
-    const msgSeq = getNextMsgSeq(chatKey);
-
-    const endpoint =
-      chatType === 'c2c'
-        ? `/v2/users/${openid}/messages`
-        : `/v2/groups/${openid}/messages`;
-
-    await apiRequest('POST', endpoint, {
+    await postQQMessage(chatType, openid, {
       markdown: { content },
       msg_type: 2, // markdown
-      msg_seq: msgSeq,
     });
   }
 
-  // ─── Stream Session ───────────────────────────────────────
-  // 流式会话状态与端点（原 getNextMsgSeq + lastIncomingMsgId 状态簇 +
-  // 门面 sendStreamMessage 方法体）已抽至 ./qq-stream.ts（ISSUE-12 单元
-  // 2.16 原文搬运，QQ 六连收官）。msgSeqCounters 留守本文件状态区并经
-  // 同名参数注入（disconnect 清理行逐字节不变，2.14/2.15 状态留守同款）；
-  // lastIncomingMsgId 随迁工厂内部（disconnect 本不清、被动回复引用跨
-  // 连接存续），门面 getLastIncomingMsgId 读点与 2.15 inbound 写点经
-  // 返回面同名 Map 零改动（同一实例透传）。同名解构使 sendQQMessage /
-  // 2.13 media 接线 / 门面 getNextMsgSeq 转发调用点零改动；门面
-  // sendStreamMessage 方法壳签名不动，方法体一行委托。
-  const { getNextMsgSeq, sendStreamMessage, lastIncomingMsgId } =
+  const { getNextMsgSeq, postQQMessage, sendStreamMessage, lastIncomingMsgId } =
     createQQStreamState({ apiRequest }, msgSeqCounters);
 
-  // ─── Media Sending ───────────────────────────────────────
-  // 原三段（Image Sending / Chunked File Upload / File Download，
-  // 528-1023）与状态区 uploadCache 簇（405-473）已整体抽至 ./qq-media.ts
-  // （ISSUE-12 单元 2.13 原文搬运）。api 仅 { apiRequest } 结构子集
-  // （2.12 同名解构绑定字面量直传）；getNextMsgSeq 为 2.16 门面转发状态
-  // （msgSeqCounters 本体留本文件），同名参数注入，搬运体内 msg_seq 计数
-  // 调用逐字节保留；processQQAttachment 的 opts 收窄为 QQMediaConnectOpts
-  // 结构子集（仅 resolveGroupFolder 实际消费）。QQApiError 改自
-  // './qq-api.js' import，qq.ts 顶部该名随段删除（2.12 遗留提示落实）；
-  // qqPartFinishPersistentRetry 的 setTimeout 生命周期归 media sender 所有，
-  // 不绑 WS stop 链（现状即如此，保持）。同名解构使 facade sendMessage /
-  // sendImage / sendFile 与 handleC2CMessage / handleGroupMessage 调用点
-  // 零改动。
   const { sendQQImageMessage, sendQQFileMessage, processQQAttachment } =
-    createQQMediaSender({ apiRequest }, getNextMsgSeq);
+    createQQMediaSender({ apiRequest }, postQQMessage);
 
-  // ─── Event Handlers ───────────────────────────────────────
-  // C2C/群入站两 handler（原 332-751，逐块镜像）已合一抽至 ./qq-inbound.ts
-  // （ISSUE-12 单元 2.15 原文搬运 + 镜像合一）：processQQInboundMessage
-  // 以 kind 参数承载全部差异点（双态保留，不合并选边），工厂返回
-  // handleC2CMessage / handleGroupMessage 原名入口，2.14 qq-ws 的
-  // onC2CMessage / onGroupMessage 接线行零改动。dedup / processingLock /
-  // rejectTimestamps 状态本体留守本文件状态区，REJECT_COOLDOWN_MS 改由
-  // ./im-inbound-pipeline 导出并同名注入（disconnect 清理行逐字节不变，
-  // 2.14 状态留守同款）；lastIncomingMsgId 于 2.16 随流式状态簇迁至
-  // ./qq-stream.ts，本接线经其返回面同名 Map 注入（同一实例，写入点随
-  // c2c 分支在 qq-inbound）。本块须置于 WS 接线之前：
-  // 入口为 const 解构（非函数声明提升），onC2CMessage 值引用要求先于此
-  // 完成求值。
+  // 须在 WS 接线之前：入口是 const 解构，下方会直接取它的值。
   const { handleC2CMessage, handleGroupMessage } = createQQInboundProcessor({
     sendQQMessage,
     processQQAttachment,
@@ -260,19 +180,6 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
     lastIncomingMsgId,
   });
 
-  // ─── WebSocket Connection ─────────────────────────────────
-  // WS 重连互递归簇（clearTimers / stopWatchdog / startWatchdog / sendWs /
-  // startHeartbeat / connectWs / handleWsMessage / scheduleReconnect，原
-  // 287-606）已整簇抽至 ./qq-ws.ts（ISSUE-12 单元 2.14 原文搬运，整簇
-  // 内聚禁止只抽一半；close/error 防双计数注释随段走）。WS 簇 14 个 let
-  // 留守本文件状态区（feishu-ws-lifecycle 同款）——connect() /
-  // disconnect() 门面的复位与清理行因此逐字节不变，qq-ws 经 get/set
-  // 访问器对读写（stopping 门面独写故只读）。依赖注入：getAccessToken /
-  // resetToken（2.11）、getGatewayUrl（2.12）、isConnected 门面前向引用
-  //（闭包延迟求值，运行时序不变）、onC2CMessage / onGroupMessage
-  // （OP_DISPATCH 分发，2.15 handler 本体留本文件，函数声明提升可用）。
-  // 同名解构使 connect() 的 startWatchdog / connectWs 与 disconnect() 的
-  // stopWatchdog / clearTimers 调用点零改动。
   const { startWatchdog, stopWatchdog, clearTimers, connectWs } =
     createQQWsSession({
       getWs: () => ws,
@@ -409,10 +316,6 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
       localImagePaths?: string[],
     ): Promise<void> {
       const parsed = parseQQChatId(chatId);
-      if (!parsed) {
-        logger.error({ chatId }, 'Invalid QQ chat ID format');
-        throw new Error(`Invalid QQ chat ID format: ${chatId}`);
-      }
 
       try {
         const chunks = splitTextChunks(text, MSG_SPLIT_LIMIT);
@@ -450,11 +353,7 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
       caption?: string,
       _fileName?: string,
     ): Promise<void> {
-      const parsed = parseQQChatId(chatId);
-      if (!parsed) {
-        logger.error({ chatId }, 'Invalid QQ chat ID format for image');
-        throw new Error(`Invalid QQ chat ID format for image: ${chatId}`);
-      }
+      const parsed = parseQQChatId(chatId, ' for image');
 
       try {
         await sendQQImageMessage(
@@ -475,11 +374,7 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
       filePath: string,
       fileName: string,
     ): Promise<void> {
-      const parsed = parseQQChatId(chatId);
-      if (!parsed) {
-        logger.error({ chatId }, 'Invalid QQ chat ID format for file');
-        throw new Error(`Invalid QQ chat ID format for file: ${chatId}`);
-      }
+      const parsed = parseQQChatId(chatId, ' for file');
 
       try {
         await sendQQFileMessage(parsed.type, parsed.openid, filePath, fileName);
@@ -494,26 +389,8 @@ export function createQQConnection(config: QQConnectionConfig): QQConnection {
       return ws !== null && ws.readyState === WebSocket.OPEN;
     },
 
-    async sendStreamMessage(
-      openid: string,
-      params: {
-        input_mode: string;
-        input_state: number;
-        content_type: string;
-        content_raw: string;
-        msg_seq: number;
-        index: number;
-        stream_msg_id?: string;
-        msg_id?: string;
-        event_id?: string;
-      },
-    ): Promise<{ id?: string }> {
-      return sendStreamMessage(openid, params);
-    },
-
-    getNextMsgSeq(chatId: string): number {
-      return getNextMsgSeq(chatId);
-    },
+    sendStreamMessage,
+    getNextMsgSeq,
 
     getLastIncomingMsgId(openid: string): string | undefined {
       return lastIncomingMsgId.get(openid);

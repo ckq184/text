@@ -1,9 +1,6 @@
 /**
  * 聊天与消息领域访问器：聊天元数据、消息读写、追问队列、消息删除/查询。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。本模块不打开连接：连接由
- * `src/db.ts` 在 `initDatabase()` 中经 `bindDatabase()` 注入，本模块经
- * `getDatabase()` 取用。`src/db.ts` 是唯一对外入口，生产代码不得直接
+ * 连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口，生产代码不得直接
  * 导入本模块。
  */
 
@@ -21,8 +18,8 @@ import { toUtf8String } from '../db/shared.js';
 import { getDatabase } from './connection.js';
 
 /**
- * 本领域用到的预编译语句缓存（THESIS-33 从 db.ts 原样搬出；SQL 未改）。
- * `closeDatabase()` 调 `resetChatStatementCaches()`，避免重开库后复用旧语句。
+ * 预编译语句缓存。`closeDatabase()` 调 `resetChatStatementCaches()`，
+ * 避免重开库后复用旧语句。
  */
 let _stmts: {
   storeMessageSelect: any;

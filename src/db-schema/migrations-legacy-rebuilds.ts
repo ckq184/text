@@ -1,20 +1,12 @@
 import type { DbMigrationContext } from './context.js';
 
-// ISSUE-12 波 3 单元 3.6：legacy 重建两段自 src/db.ts 原文搬运。
-// rebuildRegisteredGroupsFolder（原 db.ts 1178-1342）：registered_groups
-// folder UNIQUE 索引重建（含 ORDERING CONTRACT 与 VALUE CARRYING 两段
-// 契约注释随段走——重建 DROP 表必须先于 target_agent_id…sender_allowlist
-// 全部 additive ensureColumn，SELECT 只依赖上方已保证的列）+ 重建后
-// ensureColumn 群 + v57→v58 audience policy 迁移（audiencePolicySchema-
-// Version < 58 门，?? '0' 新库执行）。
-// migrateLegacySchemaRebuilds（原 db.ts 1361-1592）：promoting→queued
-// 修复 UPDATE、agents 五列、rg 双索引、v19→v20 + assertSchema 六表钉、
-// created_by 三组回填、v13 is_home、v16→v17 sessions 复合主键重建
-// （curVer && < 17 门，新库跳过）、v22 target_main_jid 修复（curVer &&
-// < 22 门）。搬运体逐字节一致，唯一改写是各函数体首行同名解构
-// const { … } = ctx（调用点零改动）。五种门控原文保留；两函数之间
-// 原文夹着 v58→v59 投递列段（归单元 3.7），编排壳按原行序调用保持
-// 段序不变。
+// 旧表重建。
+// rebuildRegisteredGroupsFolder：去掉 registered_groups.folder 的 UNIQUE 约束。
+// 重建会 DROP 表，必须先于其后所有 additive ensureColumn，SELECT 只能依赖
+// 前面已保证存在的列。
+// migrateLegacySchemaRebuilds：状态修复、sessions 复合主键重建（版本 < 17）、
+// target_main_jid 修复（版本 < 22）等。
+// 两个函数之间还要执行 ensureMessageDeliveryColumns，顺序由 db.ts 决定。
 
 export function rebuildRegisteredGroupsFolder(ctx: DbMigrationContext): void {
   const { db, ensureColumn, getRouterStateInternal } = ctx;

@@ -17,10 +17,7 @@ interface UserMenuPopoverProps {
   triggerClassName?: string;
 }
 
-/**
- * THESIS-27 W3：桌面侧栏与移动端聊天页原先各有一份逐字相同的用户头像
- * Popover（约 36 行），差异只有弹出方向、aria-label 与触发按钮间距。
- */
+/** 桌面侧栏与移动端聊天页共用的用户头像菜单。 */
 export function UserMenuPopover({
   side,
   ariaLabel,

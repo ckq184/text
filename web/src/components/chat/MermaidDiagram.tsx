@@ -123,6 +123,25 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const copyButton = (label: string) => (
+    <button
+      onClick={handleCopy}
+      className="p-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs flex items-center gap-1"
+    >
+      {copied ? (
+        <>
+          <Check size={14} />
+          已复制
+        </>
+      ) : (
+        <>
+          <Copy size={14} />
+          {label}
+        </>
+      )}
+    </button>
+  );
+
   if (loading) {
     return (
       <div className="my-4 rounded-lg bg-muted border border-border p-8 flex items-center justify-center">
@@ -140,22 +159,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
     return (
       <div className="relative group my-4 overflow-hidden">
         <div className="absolute right-2 top-2 opacity-70 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
-          <button
-            onClick={handleCopy}
-            className="p-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs flex items-center gap-1"
-          >
-            {copied ? (
-              <>
-                <Check size={14} />
-                已复制
-              </>
-            ) : (
-              <>
-                <Copy size={14} />
-                复制
-              </>
-            )}
-          </button>
+          {copyButton('复制')}
         </div>
         <div className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-t-lg px-3 py-1">
           Mermaid 语法错误，已降级为代码展示
@@ -178,22 +182,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
           >
             <Maximize2 size={14} />
           </button>
-          <button
-            onClick={handleCopy}
-            className="p-2 rounded-lg bg-muted hover:bg-muted/80 text-foreground text-xs flex items-center gap-1"
-          >
-            {copied ? (
-              <>
-                <Check size={14} />
-                已复制
-              </>
-            ) : (
-              <>
-                <Copy size={14} />
-                源码
-              </>
-            )}
-          </button>
+          {copyButton('源码')}
         </div>
         <div
           className="bg-card rounded-lg border border-border p-4 overflow-x-auto flex justify-center cursor-pointer [&>svg]:!max-w-full [&>svg]:!h-auto"

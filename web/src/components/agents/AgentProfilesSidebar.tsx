@@ -4,10 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 
-// ISSUE-12 波 5 单元 5.9：档案侧栏（标题/刷新/新建/草稿项/列表与错误重试）
-// 自 web/src/pages/AgentProfilesPage.tsx 原文搬运（原 669-765）。
-// JSX 逐字节一致；计划偏差留痕（同 5.5）：handleSelectProfile/
-// handleCreateNewAgent/handleRefreshProfiles 留守页面经同名 props 注入。
+// 档案侧栏：标题、刷新、新建、草稿项、列表与错误重试。
 
 type CustomProfileRow = ReturnType<
   typeof useAgentProfilesStore.getState

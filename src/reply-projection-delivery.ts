@@ -7,19 +7,14 @@ import {
 } from './reply-finalization.js';
 
 /**
- * ISSUE-12 波 6 单元 6.3：回复投影投递自 src/index.ts 的 processGroupMessages /
- * processAgentConversation 两侧镜像收敛（原文搬运）。
+ * 回复投影投递，主对话与对话型 Agent 共用：建文案 → 卡收口 → 落库 →
+ * 状态收口 → cursor 提交。
  *
- * 两侧差异全部经参数注入：
- * - 持久化后端（§8.2）：A 经 sendMessage 产出 outcome（sendToIM:false +
- *   messageMeta）；B 经 storeMessageDirect + broadcastNewMessage 直投。以
- *   persist 回调注入，模块只保留公共骨架（建文案→卡收口→落库→状态收口→
- *   cursor 提交）。
- * - 分歧③ commitCursorOnInterrupt：A 不在中断路径 commit（由外层裁决）；
- *   B 直接 commit。本模块的 M25 骨架两侧均含 commitCursor 调用（A 传外层
- *   裁决后的提交函数、B 传直接提交），分歧语义由调用方闭包保留。
- * - 其余微差（buildStoppedReply 是否带 thinking、旗标名、日志文案/字段）
- *   均为同级参数。
+ * 两侧差异经参数注入：
+ * - 持久化：主对话经 sendMessage 产出 outcome（sendToIM:false + messageMeta）；
+ *   对话型 Agent 经 storeMessageDirect + broadcastNewMessage 直投；
+ * - commitCursor：主对话在中断路径不直接提交，由外层裁决；对话型 Agent
+ *   直接提交。
  */
 
 /** Footer of a streaming card whose turn was cut short by 立即发送 (steer). */
@@ -28,7 +23,7 @@ export const STEERED_CARD_REASON = '已被新消息打断，回复见下一张�
 export interface InterruptedStreamPersistInput {
   steered: boolean;
   accumulatedText: string;
-  /** A 传 thinking（buildStoppedReply 双参）；B 不传（原文单参）。 */
+  /** 只有主对话传入。 */
   stoppedThinking?: string;
   session?: StreamingSession;
   /** 持久化后端注入：A sendMessage(sendToIM:false)；B storeDirect+broadcast。 */
@@ -85,7 +80,7 @@ export interface InterruptedTextExitSaveInput {
   guard: boolean;
   steered: boolean;
   accumulatedText: string;
-  /** A 传 thinking；B 原文单参。 */
+  /** 只有主对话传入。 */
   stoppedThinking?: string;
   persist: (interruptedText: string) => Promise<void>;
   /** A：sentReply = true；B：agentInterruptFinalized = true（均在无文本时也置位）。 */
@@ -127,10 +122,10 @@ export interface FallbackPartialSaveInput {
    * publishesFrameworkAnswer && !isCursorCommitted() && accText.trim()。 */
   guard: boolean;
   accumulatedText: string;
-  /** A 传 thinking（双参）；B 原文单参。 */
+  /** 只有主对话传入。 */
   interruptedThinking?: string;
   persist: (partialReply: string) => Promise<void>;
-  /** A：sentReply = true；B 无旗标（原文即无）。 */
+  /** 主对话在此置 sentReply；对话型 Agent 不需要。 */
   onPersisted?: () => void;
   /** B 侧静态 IM 兜底子步骤（sendImWithRetry + outbox token）；A 无。 */
   afterPersisted?: (partialReply: string) => Promise<void>;

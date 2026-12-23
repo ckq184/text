@@ -148,6 +148,22 @@ function normalizeOnceScheduleValue(value: string): string {
   return new Date(trimmed).toISOString();
 }
 
+/**
+ * 执行一次修改并重新加载列表。失败时记下错误再抛出，调用方（如
+ * TaskDetail.handleSave）才不会把失败当成“保存成功”。
+ */
+async function mutateTasks<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    const result = await run();
+    useTasksStore.setState({ error: null });
+    await useTasksStore.getState().loadTasks();
+    return result;
+  } catch (err) {
+    useTasksStore.setState({ error: extractErrorMessage(err) });
+    throw err;
+  }
+}
+
 export const useTasksStore = create<TasksState>((set, get) => ({
   tasks: [],
   logs: {},
@@ -239,24 +255,17 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 
   updateTask: async (id: string, fields: Record<string, unknown>) => {
-    try {
+    await mutateTasks(async () => {
       const task = get().tasks.find((candidate) => candidate.id === id);
       await api.patch(`/api/tasks/${id}`, {
         ...fields,
         expected_revision: task?.revision,
       });
-      set({ error: null });
-      await get().loadTasks();
-    } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      // Re-throw so callers (TaskDetail.handleSave) can distinguish failure from
-      // success — otherwise a failed save still shows "保存成功".
-      throw err;
-    }
+    });
   },
 
   deleteTask: async (id: string, revision?: number) => {
-    try {
+    await mutateTasks(async () => {
       const task = get().tasks.find((candidate) => candidate.id === id);
       const expectedRevision = revision ?? task?.revision;
       const query =
@@ -264,32 +273,22 @@ export const useTasksStore = create<TasksState>((set, get) => ({
           ? ''
           : `?expected_revision=${encodeURIComponent(expectedRevision)}`;
       await api.delete(`/api/tasks/${id}${query}`);
-      set({ error: null });
-      await get().loadTasks();
-    } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
-    }
+    });
   },
 
   restoreTask: async (id: string, revision?: number) => {
-    try {
+    await mutateTasks(async () => {
       const task = get().tasks.find((candidate) => candidate.id === id);
       await api.post(`/api/tasks/${id}/restore`, {
         expected_revision: revision ?? task?.revision,
       });
-      set({ error: null });
-      await get().loadTasks();
-    } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
-    }
+    });
   },
 
   purgeTasks: async (ids: string[]) => {
     const uniqueIds = Array.from(new Set(ids));
     if (uniqueIds.length === 0) return 0;
-    try {
+    return mutateTasks(async () => {
       const tasksById = new Map(get().tasks.map((task) => [task.id, task]));
       const requestedTasks = uniqueIds.map((id) => {
         const task = tasksById.get(id);
@@ -302,13 +301,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
         '/api/tasks/purge',
         { tasks: requestedTasks },
       );
-      set({ error: null });
-      await get().loadTasks();
       return data.deleted_count;
-    } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
-    }
+    });
   },
 
   loadLogs: async (taskId: string) => {
@@ -350,13 +344,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
 
   stopTaskRun: async (runId: string | number) => {
-    try {
+    await mutateTasks(async () => {
       await api.post(`/api/tasks/runs/${runId}/cancel`);
-      set({ error: null });
-      await get().loadTasks();
-    } catch (err) {
-      set({ error: extractErrorMessage(err) });
-      throw err;
-    }
+    });
   },
 }));

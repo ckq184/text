@@ -26,6 +26,15 @@ export function validateSkillId(id: string): boolean {
   return /^[\w\-]+$/.test(id);
 }
 
+/** 启用/停用就是在 SKILL.md 与 SKILL.md.disabled 之间改名。 */
+export function skillTogglePaths(skillDir: string, enabled: boolean) {
+  const active = path.join(skillDir, 'SKILL.md');
+  const disabled = path.join(skillDir, 'SKILL.md.disabled');
+  return enabled
+    ? { srcPath: disabled, dstPath: active }
+    : { srcPath: active, dstPath: disabled };
+}
+
 export function validateSkillPath(
   skillsRoot: string,
   skillDir: string,

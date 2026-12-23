@@ -14,14 +14,7 @@ import {
 } from '../host-state.js';
 import { imManager } from '../im-manager.js';
 
-// ISSUE-12 波 4 单元 4.9：feishu_capability case 体自 src/index.ts
-// processTaskIpc 的 switch 原文搬运（原 index.ts 10712-10858，147 行）。
-// 四个外围局部量经 input 显式传参、同名解构使搬运体逐字节不变；3 项
-// index.ts 本地依赖（SAFE_REQUEST_ID_RE / REPLY_LIMIT_REACHED_ERROR /
-// writeTaskResult）经 input 注入防环；isFeishuCapabilityMutation/
-// deliverFeishuCapabilityMutation/双类型/imManager/三注册表+熔断均自
-// 各源模块直引（对 index.ts 零反向依赖已核）。无控制流改写：case 内
-// 早退全走 throw→本 case catch，无中段 break；尾随 break 留壳层。
+// feishu_capability 的 IPC 处理。index.ts 的依赖经 input 注入，避免成环。
 
 export interface IpcFeishuCapabilityInput {
   /** processTaskIpc 解析出的 IPC 请求 JSON（结构类型同壳层，any 语义保留）。 */

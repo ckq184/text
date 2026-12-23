@@ -549,10 +549,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
   unreadReplies: {},
 
   loadGroups: async () => {
-    // ISSUE-11 B3：拉取路径收敛到 groups store（唯一 owner + 并发去重），
-    // 这里委托其 loader 并把结果镜像进自身 groups；currentGroup 语义
-    // 保持 chat store 独占。桌面端（侧边栏 + ChatPage）会各触发一次，
-    // 去重由 groups store 的 in-flight 承担。
+    // 拉取由 groups store 负责（含并发去重），这里只镜像结果；currentGroup
+    // 归 chat store 独占。
     set({ loading: true });
     await useGroupsStore.getState().loadGroups();
     const fetched = useGroupsStore.getState();
@@ -1183,7 +1181,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         groups: { ...s.groups, [data.jid]: group },
         error: null,
       }));
-      // ISSUE-11 B3：写流向 groups store 确定性广播（updateInteractionMode 先例）。
+      // 同步 groups store 的副本。
       useGroupsStore.setState((s) => ({
         groups: { ...s.groups, [data.jid]: group },
       }));
@@ -1220,7 +1218,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         groups: patchGroups(state.groups),
         error: null,
       }));
-      // ISSUE-11 B3：写流向 groups store 确定性广播（updateInteractionMode 先例）。
+      // 同步 groups store 的副本。
       useGroupsStore.setState((state) => ({
         groups: patchGroups(state.groups),
       }));
@@ -1282,7 +1280,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set((state) => ({
         groups: patchGroups(state.groups),
       }));
-      // ISSUE-11 B3：写流向 groups store 确定性广播（updateInteractionMode 先例）。
+      // 同步 groups store 的副本。
       useGroupsStore.setState((state) => ({
         groups: patchGroups(state.groups),
       }));
@@ -1346,8 +1344,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           error: null,
         };
       });
-      // ISSUE-11 B3：写流向 groups store 确定性广播（updateInteractionMode
-      // 先例）。useDeleteWorkspace 的删除流经此入口获得同一份广播。
+      // 同步 groups store 的副本。
       useGroupsStore.setState((state) => {
         const nextGroups = { ...state.groups };
         delete nextGroups[jid];

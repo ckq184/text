@@ -1,3 +1,5 @@
+import type { AppearanceConfig } from '../stores/auth';
+
 const DEFAULT_AGENT_NAME = 'CKQClaw';
 
 interface AgentDisplayIdentity {
@@ -17,6 +19,21 @@ interface AgentIdentityOptions {
   mainAvatarUrl?: string | null;
   mainAvatarEmoji?: string | null;
   mainAvatarColor?: string | null;
+}
+
+/** 主智能体的头像设置；只有选了表情头像才用表情和颜色。 */
+export function mainAvatarOptions(
+  appearance: AppearanceConfig | null,
+): Pick<
+  AgentIdentityOptions,
+  'mainAvatarUrl' | 'mainAvatarEmoji' | 'mainAvatarColor'
+> {
+  const useEmoji = appearance?.aiAvatarMode === 'emoji';
+  return {
+    mainAvatarUrl: appearance?.aiAvatarUrl,
+    mainAvatarEmoji: useEmoji ? appearance.aiAvatarEmoji : undefined,
+    mainAvatarColor: useEmoji ? appearance.aiAvatarColor : undefined,
+  };
 }
 
 /**

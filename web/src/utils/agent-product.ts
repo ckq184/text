@@ -88,6 +88,33 @@ export function isAgentSectionCollapsible(
   return !section.isDefault;
 }
 
+/** 桌面侧栏和手机列表共用的分组属性。 */
+export function agentSectionProps(
+  section: AgentWorkspaceSection,
+  runnerStates: Record<string, string>,
+  currentGroup: string | null,
+  openClear: (jid: string, name: string) => void,
+) {
+  const { directGroup, workspaces } = getAgentNavigationTargets(section);
+  return {
+    agentId: section.id,
+    name: section.name,
+    collapsible: isAgentSectionCollapsible(section),
+    workspaceCount: workspaces.length,
+    workspaceNames: workspaces.map((workspace) => workspace.name),
+    runningCount: section.items.filter(
+      (item) => runnerStates[item.jid] === 'running',
+    ).length,
+    isDirectActive: !!directGroup?.is_home && directGroup.jid === currentGroup,
+    containsActiveWorkspace: section.items.some(
+      (item) => item.jid === currentGroup,
+    ),
+    onRebuild: directGroup?.is_home
+      ? () => openClear(directGroup.jid, section.name)
+      : undefined,
+  };
+}
+
 export function buildWorkspaceAgentProfilePatch(agentProfileId: string) {
   return { agent_profile_id: agentProfileId };
 }

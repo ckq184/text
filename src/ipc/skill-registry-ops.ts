@@ -5,19 +5,9 @@ import type { RegisteredGroup } from '../types.js';
 import { deleteSkillForUser, installSkillForUser } from '../routes/skills.js';
 import { writeIpcResultFile } from './safe-ipc-fs.js';
 
-// ISSUE-12 波 4 单元 4.11：register_group / install_skill / uninstall_skill
-// 三 case 体自 src/index.ts processTaskIpc 的 switch 原文搬运（原 index.ts
-// 10849-10889 / 10893-10966 / 10970-11027，共 173 行）。外围局部量经 input
-// 显式传参、同名解构使搬运体逐字节不变；4 项 index.ts 本地依赖
-// （getRegisteredGroups getter——registeredGroups 有整体重赋值、
-// isAdminHostOnlyPolicyActive、registerGroup、SAFE_REQUEST_ID_RE）经 input 注入
-// 防环；installSkillForUser/deleteSkillForUser 自 routes/skills.js 直引。
-// 计划约束严格落实：install_skill/uninstall_skill 体内 `const tasksDir =
-// path.join(DATA_DIR, 'ipc', sourceGroup, 'tasks')` 自算遮蔽形参的历史
-// 行为原文保留（不传 tasksDir 形参——三 case 无一消费真参），不顺手修正。
-// 唯一控制流改写：七处 case 级 `break;` 机械转 `return;`（switch 为
-// processTaskIpc 末语句 break≡return 等价，体内无内嵌循环），尾随 break
-// 留壳层。
+// register_group / install_skill / uninstall_skill 的 IPC 处理。
+// install/uninstall 的回执目录按 sourceGroup 自行计算，不用外层的 tasksDir。
+// registeredGroups 会被整体替换，必须经 getter 现读。
 
 export interface IpcSkillRegistryInput {
   /** processTaskIpc 解析出的 IPC 请求 JSON（结构类型同壳层，any 语义保留）。 */

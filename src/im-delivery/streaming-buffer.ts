@@ -24,6 +24,25 @@ function decodeJidFromFilename(filename: string): string {
   return Buffer.from(name, 'base64url').toString();
 }
 
+/** Store a partial reply left behind by a shutdown or a crash. */
+export function storeInterruptedReply(
+  jid: string,
+  partialText: string,
+  finalizationReason: 'shutdown' | 'crash_recovery',
+): void {
+  ensureChatExists(jid);
+  storeMessageDirect(
+    crypto.randomUUID(),
+    jid,
+    'ckqclaw-agent',
+    ASSISTANT_NAME,
+    buildInterruptedReply(partialText),
+    new Date().toISOString(),
+    true,
+    { meta: { sourceKind: 'interrupt_partial', finalizationReason } },
+  );
+}
+
 /** Write all active streaming texts to disk (atomic write per file). */
 function flushStreamingBuffer(): void {
   try {
@@ -84,25 +103,7 @@ export function recoverStreamingBuffer(): void {
           'utf-8',
         );
         if (text.trim()) {
-          const interruptedText = buildInterruptedReply(text);
-          const msgId = crypto.randomUUID();
-          const timestamp = new Date().toISOString();
-          ensureChatExists(jid);
-          storeMessageDirect(
-            msgId,
-            jid,
-            'ckqclaw-agent',
-            ASSISTANT_NAME,
-            interruptedText,
-            timestamp,
-            true,
-            {
-              meta: {
-                sourceKind: 'interrupt_partial',
-                finalizationReason: 'crash_recovery',
-              },
-            },
-          );
+          storeInterruptedReply(jid, text, 'crash_recovery');
           logger.info(
             { jid, textLen: text.length },
             'Recovered interrupted streaming message',

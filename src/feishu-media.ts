@@ -7,10 +7,7 @@ import {
 import { logger } from './logger.js';
 import { detectImageMimeType } from './image-detector.js';
 
-// 飞书媒体下载辅助（原 src/feishu.ts 头部纯函数 + createFeishuConnection 工厂内闭包，
-// ISSUE-12 单元 2.2 原文搬运）。外层 client 为可变 let，一律经 getClient 访问器注入；
-// readFeishuResourceBuffer 保持自 src/feishu.ts re-export，
-// tests/feishu-resource-timeout.test.ts 的既有导入路径不变。
+// 飞书媒体下载辅助。
 
 // 资源请求（messageResource.get）与流式读取各自的硬超时预算
 export const FEISHU_RESOURCE_REQUEST_TIMEOUT_MS = 15_000;
@@ -82,10 +79,7 @@ export async function readFeishuResourceBuffer(
   );
 }
 
-/**
- * 下载飞书图片（type='image'）为 base64 附件（原工厂内闭包，原文搬运；
- * client 经 getClient 访问器注入）。
- */
+/** 下载飞书图片（type='image'）为 base64 附件。 */
 export async function downloadFeishuImage(
   getClient: () => lark.Client | null,
   messageId: string,

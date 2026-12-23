@@ -35,6 +35,7 @@ import {
   parseFrontmatter,
   validateSkillId,
   validateSkillPath,
+  skillTogglePaths,
   readSkillDefinition,
   scanSkillDirectory,
 } from '../skill-utils.js';
@@ -871,14 +872,7 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
       return c.json({ error: 'Invalid skill path' }, 400);
     }
 
-    const srcPath = path.join(
-      skillDir,
-      enabled ? 'SKILL.md.disabled' : 'SKILL.md',
-    );
-    const dstPath = path.join(
-      skillDir,
-      enabled ? 'SKILL.md' : 'SKILL.md.disabled',
-    );
+    const { srcPath, dstPath } = skillTogglePaths(skillDir, enabled);
 
     if (!fs.existsSync(srcPath)) {
       return c.json(

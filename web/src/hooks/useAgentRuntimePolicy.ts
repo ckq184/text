@@ -16,13 +16,8 @@ import { normalizeRuntimePolicy } from '../utils/agent-runtime-policy-form';
 import { useSkillsStore } from '../stores/skills';
 import { useMcpServersStore } from '../stores/mcp-servers';
 
-// ISSUE-12 波 5 单元 5.3：AgentProfilesPage 的运行时策略状态簇（effort/
-// contextSource/storedAutoCompact×2 含 ISSUE-04 透传注释/skills/host skills/
-// mcp 三族状态与四个 ref）、applyRuntimePolicyToForm、能力错误与
-// currentRuntimePolicy memos、技能/宿主技能/MCP 选项 memos 原文搬运
-// （原页面 152/161-186/306-383/483-532 四段）。hook 内自读 skills/
-// mcpServers 两 store（与页面读取同值）；搬运体逐字节一致；ISSUE-04
-// 存量透传 state 刻意存续，不得当死代码清理。
+// AgentProfilesPage 的运行时策略状态、选项与错误。ISSUE-04 的存量透传 state
+// 刻意保留，不得当死代码清理。
 
 /** 可选的用户 Skill / 宿主机 Skill / MCP；已选但不可用的 id 保留并标记。 */
 export function useCapabilityOptions(

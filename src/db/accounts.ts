@@ -1,9 +1,4 @@
-/**
- * 用户与用户会话领域访问器：账号 CRUD、用户会话。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。连接由 `src/db.ts` 绑定，本模块
- * 经 `getDatabase()` 取用；`src/db.ts` 是唯一对外入口。
- */
+/** 用户与用户会话领域访问器。连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。 */
 import { getDatabase } from './connection.js';
 import { getOrCreateDefaultAgentProfile } from './agent-profiles.js';
 import {
@@ -14,10 +9,7 @@ import {
   UserSessionWithUser,
 } from '../types.js';
 
-/**
- * 用户会话语句缓存（THESIS-33 从 db.ts 原样搬出；SQL 未改）。
- * `closeDatabase()` 调 `resetUserStatementCaches()`。
- */
+/** 用户会话语句缓存；`closeDatabase()` 调 `resetUserStatementCaches()`。 */
 let _stmts: {
   getSessionWithUser: any;
   deleteSession: any;

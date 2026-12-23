@@ -22,22 +22,9 @@ import { processIpcSendMessage } from './message-delivery.js';
 import { processIpcSendImage } from './image-delivery.js';
 import { isRealIpcDir } from './safe-ipc-fs.js';
 
-// ISSUE-12 波 4 单元 4.2：IpcWatcherManager 类、其模块级单例 ipcWatcherManager
-// 与 startIpcWatcher 函数体自 src/index.ts 原文搬运（原 index.ts 820/823-969/
-// 9011-9512）。分支已由单元 4.3/4.4 抽出为兄弟模块，本模块只保留目录扫描/
-// 身份解析/命名空间善后与事件驱动 + 5s 兜底轮询。可直引依赖自各源模块
-// import（对 index.ts 零反向依赖已核）；25 项 index.ts 本地依赖经 deps 同名
-// 解构注入防环（4.3 同款）。五处留痕改写：①类注入 isShuttingDown 构造参数
-// （类内 1 处读改 this.isShuttingDown()）②体内 shuttingDown 读 ×2 改
-// isShuttingDown() ③registeredGroups 有整体重赋值故注入 getter，体内唯一
-// 读点 Object.values(getRegisteredGroups()) ④实例化传入 isShuttingDown
-// ⑤index.ts 四处 ipcWatcherManager?.watchGroup/unwatchGroup 外部调用点改
-// 本模块导出的 watchIpcGroup/unwatchIpcGroup。ipcWatcherRunning 状态唯一
-// 消费点在本体，随体迁移；processTaskIpc/writeTaskResult/writeIpcMessageResult/
-// cleanupStaleIpcMessageResults 留守 index.ts（已是 4.3/4.4 注入面）经
-// deps 注入，计划表 10130-10348 区段三回执助手不随迁的取舍已留痕。
-// fsp 以 `import * as fsp from 'fs/promises'` 承接原 `const fsp =
-// fs.promises`（同一绑定组）。
+// IPC 目录监听：目录扫描、身份解析、命名空间善后，事件驱动加 5s 兜底轮询。
+// index.ts 的依赖经 deps 注入，避免成环。registeredGroups 会被整体替换，
+// 必须经 getter 现读。
 
 // ── IPC Watcher Manager (event-driven fs.watch + fallback polling) ──
 
@@ -193,21 +180,20 @@ class IpcWatcherManager {
 
 let ipcWatcherManager: IpcWatcherManager | null = null;
 
-// ISSUE-12 波 4 单元 4.2：随体迁移的启动去重状态（原 index.ts:820，
-// 唯一消费点在 runIpcWatcher）。
+// 启动去重。
 let ipcWatcherRunning = false;
 
-/** 群聊容器启停的外部入口（原 index.ts ipcWatcherManager?.watchGroup 调用点）。 */
+/** 监听一个群聊的 IPC 目录。 */
 export function watchIpcGroup(folder: string): void {
   ipcWatcherManager?.watchGroup(folder);
 }
 
-/** 停看群聊 IPC 目录（原 index.ts ipcWatcherManager?.unwatchGroup 调用点）。 */
+/** 停止监听一个群聊的 IPC 目录。 */
 export function unwatchIpcGroup(folder: string): void {
   ipcWatcherManager?.unwatchGroup(folder);
 }
 
-/** 关停钩子（原 index.ts 关停处理器 ipcWatcherManager?.closeAll() 调用点改经此转发）。 */
+/** 关停时关闭全部监听。 */
 export function closeIpcWatchers(): void {
   ipcWatcherManager?.closeAll();
 }

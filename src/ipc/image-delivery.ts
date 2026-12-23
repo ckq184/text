@@ -22,23 +22,9 @@ import { activeTurnOutputs, canDeliverTurnUtterance } from '../host-state.js';
 import { canDeleteAcknowledgedIpcSource } from '../isolated-task-ipc.js';
 import { type IpcSendImageDeps, type IpcSendItem } from './delivery-deps.js';
 
-// ISSUE-12 波 4 单元 4.4：messages 侧 send_image 分支自 src/index.ts
-// startIpcWatcher 的 processGroupIpc 扫描循环原文搬运（原 index.ts
-// 9691-10039 的 else-if 体，349 行）。外围循环局部量经 input 显式传参、
-// 同名解构使搬运体逐字节不变；12 个 index.ts 本地函数经 input 注入防
-// import 环（单元 4.3 同款）；可直接 import 的依赖（canDeleteAcknowledged-
-// IpcSource/broadcastToWebClients/broadcastNewMessage/ensureChatExists/
-// storeMessageDirect/recordTaskRunNotificationReceipt/buildFailedTaskImage-
-// Notification/ASSISTANT_NAME/resolveTaskRoutingDecision/getTaskById/
-// getChannelType/getAgent/resolveHostIpcLogicalChatJid/channelTurnScope/
-// canDeliverTurnUtterance/activeTurnOutputs）自各源模块直引（对 index.ts
-// 零反向依赖已核）。唯一控制流改写：两处 `await fsp.unlink(filePath);
-// continue;` 机械转换为 `return { skippedFile: true };`（调用点等价
-// continue）；分支内 try/catch 的 `throw err` 穿越调用边界落回循环外层
-// catch，语义不变；outcome 三连（taskImageTargetJids/taskImageDelivery-
-// Settled/isTaskIpcImage）搬运体内声明不变，messageResultWritten 体内
-// 新声明并经返回值回传调用点。fsp 以 `import * as fsp from
-// 'fs/promises'` 承接原 `const fsp = fs.promises`（同一绑定组）。
+// send_image 的 IPC 处理。index.ts 的依赖经 input 注入，避免成环。
+// 返回 { skippedFile: true } 表示文件已处理完，调用方跳过共享收尾；
+// 抛出的错误由调用方的扫描循环处理。
 
 export interface IpcSendImageInput extends IpcSendItem, IpcSendImageDeps {}
 

@@ -1,10 +1,8 @@
 /**
  * 定时任务领域访问器：任务定义 / 任务运行 / 运行通知 / 运行日志。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-32）。本模块不打开连接：`initDatabase()`
- * 在任务相关 schema 迁移完成后调用 `bindTasksDatabase()` 注入连接与
- * messages 域依赖，`closeDatabase()` 用 `null` 解绑。`src/db.ts` 是唯一对外
- * 入口，生产代码不得直接导入本模块。
+ * `initDatabase()` 在任务相关 schema 迁移完成后调用 `bindTasksDatabase()`
+ * 注入连接与 messages 域依赖，`closeDatabase()` 用 `null` 解绑。
+ * `src/db.ts` 是唯一对外入口。
  */
 import crypto from 'crypto';
 
@@ -47,6 +45,20 @@ let helpers: TaskStoreDependencies;
 export interface TaskStoreDependencies {
   ensureChatExists(chatJid: string): void;
   storeMessageDirect: typeof import('../db.js').storeMessageDirect;
+}
+
+/** 记下任务最近一次运行的结果；一次性任务跑完即置为 completed。 */
+function recordTaskLastRun(taskId: string, now: string, result: string): void {
+  db.prepare(
+    `UPDATE scheduled_tasks
+     SET last_run = ?, last_result = ?,
+         status = CASE
+           WHEN schedule_type = 'once' AND next_run IS NULL THEN 'completed'
+           ELSE status
+         END,
+         updated_at = ?
+     WHERE id = ?`,
+  ).run(now, result, now, taskId);
 }
 
 /**
@@ -1362,16 +1374,7 @@ export function completeTaskRun(
       ? `Error: ${input.error}`
       : input.result?.slice(0, 200) ||
         (input.status === 'delivered' ? 'Delivered' : 'Completed');
-    db.prepare(
-      `UPDATE scheduled_tasks
-       SET last_run = ?, last_result = ?,
-           status = CASE
-             WHEN schedule_type = 'once' AND next_run IS NULL THEN 'completed'
-             ELSE status
-           END,
-           updated_at = ?
-       WHERE id = ?`,
-    ).run(now, summary, now, current.task_id);
+    recordTaskLastRun(current.task_id, now, summary);
     return true;
   })();
 }
@@ -1502,16 +1505,7 @@ export function completeIsolatedTaskRunWithWorkspaceResultIntent(input: {
     const summary = input.error
       ? `Error: ${input.error}`
       : input.result?.slice(0, 200) || 'Completed';
-    db.prepare(
-      `UPDATE scheduled_tasks
-       SET last_run = ?, last_result = ?,
-           status = CASE
-             WHEN schedule_type = 'once' AND next_run IS NULL THEN 'completed'
-             ELSE status
-           END,
-           updated_at = ?
-       WHERE id = ?`,
-    ).run(nowIso, summary, nowIso, input.taskId);
+    recordTaskLastRun(input.taskId, nowIso, summary);
     return true;
   })();
 }
@@ -1611,16 +1605,7 @@ export function storeScheduledGroupPromptAndCompleteRun(
         `Group task run ${input.runId} lost its execution fence during prompt delivery`,
       );
     }
-    db.prepare(
-      `UPDATE scheduled_tasks
-       SET last_run = ?, last_result = ?,
-           status = CASE
-             WHEN schedule_type = 'once' AND next_run IS NULL THEN 'completed'
-             ELSE status
-           END,
-           updated_at = ?
-       WHERE id = ?`,
-    ).run(now, input.queuedResult.slice(0, 200), now, input.taskId);
+    recordTaskLastRun(input.taskId, now, input.queuedResult.slice(0, 200));
     return messageId;
   })();
 }

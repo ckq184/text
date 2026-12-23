@@ -3,24 +3,13 @@ import type { ChannelTurnContext } from '../types.js';
 import { logger } from '../logger.js';
 import { splitLegacyEmbeddedReferenceContent } from '../message-prompt.js';
 
-// ISSUE-12 波 3 单元 3.7：数据调和三段自 src/db.ts 原文搬运。
-// ensureMessageDeliveryColumns（原 db.ts 1343-1360）：v58→v59 messages
-// 投递六列与 token_usage/channel_context/turn_id/task_id/session_id/
-// source_kind/finalization_reason 列、idx_messages_follow_up_queue
-// 索引，无门控幂等。
-// reconcileChannelAccountsAndUsernames（原 db.ts 1846-2056）：v48→v50
-// channel_account_id/auth_mode/auth_status/transport_status 列与
-// channel_accounts 状态回填 UPDATE（计划表 1343-1360+1931-2056 外的
-// 1846-1929 为行界缺口段按主题并入本函数）、v44→v45 workspace_
-// sessions→workspace_runtime_sessions 重建（tableExists 结构探测）、
-// v38→v39 用户名小写迁移（v 判空门+冲突拒改）、v60→v62 interaction
-// mode 与 reply mode 重建（?? '0' 门）、DROP group_members 与三个
-// canonical 投影回填调用。
-// cleanEmbeddedReferenceContent（原 db.ts 2137-2218）：v63→v64 早期
-// 飞书引用链自 messages.content 剥离（< 64 门），split 自 message-prompt
-// 模块直引，parseChannelTurnContext 经 ctx 注入。搬运体逐字节一致，
-// 唯一改写是各函数体首行同名解构 const { … } = ctx（调用点零改动）；
-// 五种门控原文保留；logger 模块直引无环。
+// 数据调和。
+// ensureMessageDeliveryColumns：messages 投递相关列与追问队列索引，可重复执行。
+// reconcileChannelAccountsAndUsernames：渠道账号状态回填、workspace_sessions
+// 重建、用户名小写迁移（有冲突则拒绝修改）、interaction/reply mode 重建、
+// canonical 投影回填。
+// cleanEmbeddedReferenceContent：把早期嵌在 messages.content 里的飞书引用链
+// 剥离出来（版本 < 64 才执行）。
 
 export function ensureMessageDeliveryColumns(ctx: DbMigrationContext): void {
   const { db, ensureColumn } = ctx;

@@ -17,12 +17,9 @@ import { AGENT_EFFORT_OPTIONS } from '@/utils/agent-runtime-policy-form';
 import type { AgentContextSource, AgentEffortLevel } from '@/types';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 import { useAuthStore } from '@/stores/auth';
+import { ModelConfigOptions } from './ModelConfigOptions';
 
-// ISSUE-12 波 5 单元 5.7：身份区（名称/一句话身份、模型配置与推理档位、
-// 头像四件套与宿主机配置开关）自 web/src/pages/AgentProfilesPage.tsx
-// 原文搬运（原 782-1017）。JSX 逐字节一致；计划偏差留痕（同 5.5/5.9/
-// 5.10）：handleAvatarUpload/handleInheritMainAvatar 留守页面经同名
-// props 注入。
+// 身份区：名称、模型配置与推理档位、头像与宿主机配置开关。
 
 type Store = ReturnType<typeof useAgentProfilesStore.getState>;
 type ModelConfigRow = Store['modelConfigs'];
@@ -116,21 +113,10 @@ export function AgentIdentitySection(props: AgentIdentitySectionProps) {
             <SelectTrigger aria-label="智能体模型配置">
               <SelectValue placeholder="选择模型配置" />
             </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">
-                跟随系统默认
-                {defaultModelConfigId
-                  ? `（${modelConfigs.find((item) => item.id === defaultModelConfigId)?.name ?? '当前默认'}）`
-                  : '（尚未配置）'}
-              </SelectItem>
-              {modelConfigs.map((model) => (
-                <SelectItem key={model.id} value={model.id}>
-                  {model.name}
-                  {model.anthropic_model ? ` · ${model.anthropic_model}` : ''}
-                  {!model.enabled ? '（仅显式使用）' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
+            <ModelConfigOptions
+              modelConfigs={modelConfigs}
+              defaultModelConfigId={defaultModelConfigId}
+            />
           </Select>
           <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
             该智能体所属的所有工作区、会话和定时任务都会使用这里解析出的完整模型网关环境。未启用的配置不会参与系统自动选择，但仍可由智能体显式使用。

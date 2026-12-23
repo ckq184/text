@@ -28,22 +28,8 @@ import {
 import type { TaskNotificationDeliveryAttempt } from '../task-notification.js';
 import { type IpcDeliveryDeps, type IpcSendItem } from './delivery-deps.js';
 
-// ISSUE-12 波 4 单元 4.3：messages 侧 send_message 分支自 src/index.ts
-// startIpcWatcher 的 processGroupIpc 扫描循环原文搬运（原 index.ts 9162-9685
-// 的 if 体，523 行）。外围循环局部量经 input 显式传参、同名解构使搬运体
-// 逐字节不变；18 个 index.ts 本地函数与 activeImReplyRoutes/
-// REPLY_LIMIT_REACHED_ERROR 经 input 注入防 import 环（2.7 同名注入先例）；
-// 可直接 import 的依赖（routeHostIpcOutput/resolveHostIpcLogicalChatJid/
-// resolveFrozenIpcInteractionMode/usesNativeMessagePresentation/
-// preserveUnacknowledgedProactiveFinal/acknowledgeIpcReplyTurn/
-// resolveTaskRoutingDecision/getUncertainChannelOutboxForTurn/getAgent/
-// getTaskById/getSessionChannelOwner/getChannelType/detectImageMimeType/
-// 三注册表）自各源模块直引（对 index.ts 零反向依赖已核）。唯一控制流改写：
-// 两处 `await fsp.unlink(filePath); continue;` 机械转换为 `return
-// { skippedFile: true };`（调用点等价 continue，跳过共享尾胶水）；outcome
-// 局部量五连在搬运体内声明不变，messageResultWritten 在体内新声明并经
-// 返回值回传调用点（原本是循环体外围 let）。fsp 以 `import * as fsp
-// from 'fs/promises'` 承接原 `const fsp = fs.promises`（同一绑定组）。
+// send_message 的 IPC 处理。index.ts 的依赖经 input 注入，避免成环。
+// 返回 { skippedFile: true } 表示文件已处理完，调用方跳过共享收尾。
 
 export interface IpcSendMessageInput extends IpcSendItem, IpcDeliveryDeps {}
 

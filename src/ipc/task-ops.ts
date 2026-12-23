@@ -41,20 +41,8 @@ import { channelConversationJid } from '../channel-address.js';
 import { channelTurnScope } from '../channel-turn-registry.js';
 import { activeChannelOutboxScopes } from '../host-state.js';
 
-// ISSUE-12 波 4 单元 4.6：任务生命周期十 case（schedule/pause/resume/
-// cancel/update/run_task_now/stop_task_run/restore/list_task_runs/list_tasks）
-// 自 src/index.ts processTaskIpc 的 switch 原文搬运（原 index.ts 9811-10717
-// 含 case 标签共 907 行）。**零控制流改写**：十 case 标签随体迁入，本函数
-// 自建 switch (data.type)，全部 break 为内层 switch 级原义保留（switch 为
-// 函数末语句）；壳层留十个 fall-through 标签 + 单次调用，外层 switch 标签
-// 面不变（ipc-type-bidirectional-contract 的 case 扫描与 result-file-
-// prefixes 的动态调用关联均不破）。6 外围局部量 + 6 项 index.ts 本地依赖
-// （writeTaskResult/getter/ipcActorCanAccessGroupJid/ipcActorCanManageTask
-// 双 ACL 头局部谓词/isAdminHostOnlyPolicyActive/SAFE_REQUEST_ID_RE）经 input 同名
-// 解构注入防环；db/task-scheduler/task-definition-fingerprint/
-// script-task-policy/task-run-history/schemas/web-context 等 20 项自源模块
-// 直引（对 index.ts 零反向依赖已核）。唯一文本改写：六处 registeredGroups
-// 读改 getRegisteredGroups() 活读（index.ts 有整体重赋值，4.2 同款留痕）。
+// 任务生命周期的十个 IPC 操作。index.ts 的依赖经 input 注入，避免成环。
+// registeredGroups 会被整体替换，必须经 getRegisteredGroups() 现读。
 
 export interface IpcTaskOpsInput {
   /** processTaskIpc 解析出的 IPC 请求 JSON（结构类型同壳层，any 语义保留）。 */
@@ -98,9 +86,9 @@ interface RevisionFailurePayload {
 }
 
 /**
- * THESIS-27 R2：pause/resume/cancel/update/restore 共用的修订冲突与不存在
- * 回执。文案逐字保留：restore 的冲突提示历史上没有 "Call list_tasks and
- * retry."，由 conflictHint 关闭；active_run 仅 cancel 会产生。
+ * pause/resume/cancel/update/restore 共用的修订冲突与不存在回执。restore 的冲突
+ * 提示没有 "Call list_tasks and retry."，由 conflictHint 关闭；active_run 仅
+ * cancel 会产生。
  */
 function revisionFailurePayload(
   mutation: RevisionMutationLike,

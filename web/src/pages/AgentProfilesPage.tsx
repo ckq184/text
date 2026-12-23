@@ -40,6 +40,7 @@ import { useSkillsStore } from '../stores/skills';
 import { useMcpServersStore } from '../stores/mcp-servers';
 import { getCustomAgentProfiles } from '../utils/agent-product';
 import { extractErrorMessage } from '../utils/error';
+import { acceptAvatarFile } from '../utils/avatar-file';
 import { buildAgentPromptPatch } from '../utils/agent-prompts';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
 import { useAgentRuntimePolicy } from '../hooks/useAgentRuntimePolicy';
@@ -47,14 +48,8 @@ import { useHostSkillAutosave } from '../hooks/useHostSkillAutosave';
 import { useAgentProfileForm } from '../hooks/useAgentProfileForm';
 import {
   asApiError,
-  DEFAULT_RUNTIME_POLICY,
   sameRuntimePolicy,
 } from '../utils/agent-runtime-policy-form';
-
-// ISSUE-12 波 5 单元 5.3：DEFAULT_RUNTIME_POLICY / AGENT_EFFORT_OPTIONS /
-// AGENT_EFFORT_VALUES / normalizeRuntimePolicy / sameRuntimePolicy /
-// sameSkillSourcePolicy / asApiError 已迁 ../utils/agent-runtime-policy-form.ts
-// （原文搬运），经同名 import 回接零调用点改动。
 
 export function AgentProfilesPage() {
   const location = useLocation();
@@ -67,9 +62,7 @@ export function AgentProfilesPage() {
     loading,
     profilesError,
     loadProfiles,
-    refreshProfile,
     loadProfileGovernance,
-    retryRuntimeCleanup,
     loadPromptVersions,
     restorePromptVersion,
     governanceByProfile,
@@ -113,9 +106,7 @@ export function AgentProfilesPage() {
   const mcpError = useMcpServersStore((state) => state.error);
   const loadMcpServers = useMcpServersStore((state) => state.loadServers);
 
-  // ISSUE-12 波 5 单元 5.3：运行时策略状态簇/applyRuntimePolicyToForm/
-  // 错误与选项 memos 已迁 ../hooks/useAgentRuntimePolicy.ts（原文搬运，
-  // hook 内自读 skills/mcpServers 两 store），同名解构零调用点改动。
+  const policy = useAgentRuntimePolicy();
   const {
     effort,
     setEffort,
@@ -126,19 +117,11 @@ export function AgentProfilesPage() {
     skillIds,
     setSkillIds,
     hostSkillsMode,
-    setHostSkillsMode,
     hostSkillIds,
-    setHostSkillIds,
     hostSkillsSaving,
-    setHostSkillsSaving,
     runtimeCleanupRepairing,
-    setRuntimeCleanupRepairing,
     hostSkillsSaveStatus,
-    setHostSkillsSaveStatus,
-    hostSkillsSavingRef,
     selectedIdRef,
-    confirmedHostSkillPolicyRef,
-    attemptedHostSkillPolicyRef,
     mcpMode,
     setMcpMode,
     mcpIds,
@@ -151,13 +134,9 @@ export function AgentProfilesPage() {
     skillOptions,
     hostSkillOptions,
     mcpOptions,
-  } = useAgentRuntimePolicy();
+  } = policy;
 
-  // ISSUE-12 波 5 单元 5.1：导航守卫（shouldBlockNavigation/useBlocker/
-  // useBeforeUnload/阻断确认效应/?create=1 路由效应）已迁
-  // ../hooks/useUnsavedNavigationGuard.ts（原文搬运，getter 惰性取值）。
-  // 调用点必须在下方 selection 效应（消费 setAllowedSearchParams）之前；
-  // getHasUnsavedChanges 惰性取值打破其晚于本行的声明顺序。
+  // 必须在下方 selection 效应（消费 setAllowedSearchParams）之前调用。
   const requestBlankDraft = useCallback(() => setBlankDraftRequested(true), []);
   const { setAllowedSearchParams } = useUnsavedNavigationGuard({
     getHasUnsavedChanges: () => hasUnsavedChanges,
@@ -225,11 +204,6 @@ export function AgentProfilesPage() {
     return () => cancelAnimationFrame(frame);
   }, [location.hash, selected]);
 
-  // ISSUE-12 波 5 单元 5.4：表单状态簇（name/四段提示词/promptMode/
-  // modelConfigId/头像四态）、currentPrompts、回填效应与
-  // dirty/draftDirty 已迁 ../hooks/useAgentProfileForm.ts（原文搬运；
-  // 回填效应依赖数组 [draftMode, selected?.id] 刻意不补全，逐字保留），
-  // 同名解构零调用点改动。
   const {
     name,
     setName,
@@ -249,6 +223,7 @@ export function AgentProfilesPage() {
     setAvatarStyleOpen,
     currentPrompts,
     setCurrentPrompts,
+    resetForm,
     dirty,
     draftDirty,
   } = useAgentProfileForm({
@@ -271,9 +246,6 @@ export function AgentProfilesPage() {
   const governance = selected ? governanceByProfile[selected.id] : undefined;
   const governanceBusy = selected ? !!governanceLoading[selected.id] : false;
   const governanceError = selected ? governanceErrors[selected.id] : undefined;
-  // ISSUE-12 波 5 单元 5.2：宿主机 Skills 自动保存簇（治理同步效应与
-  // persistHostSkillPolicy/双 retry/双 change 处理器）已迁
-  // ../hooks/useHostSkillAutosave.ts（原文搬运），同名解构零调用点改动。
   const {
     handleRetryProfileRuntimeCleanup,
     handleRetryHostSkillSave,
@@ -283,23 +255,7 @@ export function AgentProfilesPage() {
     selected,
     draftMode,
     governance,
-    updateProfile,
-    refreshProfile,
-    loadProfileGovernance,
-    retryRuntimeCleanup,
-    hostSkillsMode,
-    hostSkillIds,
-    hostSkillsSaveStatus,
-    runtimeCleanupRepairing,
-    hostSkillsSavingRef,
-    selectedIdRef,
-    confirmedHostSkillPolicyRef,
-    attemptedHostSkillPolicyRef,
-    setHostSkillsSaving,
-    setHostSkillsSaveStatus,
-    setHostSkillsMode,
-    setHostSkillIds,
-    setRuntimeCleanupRepairing,
+    policy,
   });
   const confirmDiscardUnsavedChanges = () =>
     !hasUnsavedChanges ||
@@ -327,20 +283,7 @@ export function AgentProfilesPage() {
     setDraftMode(true);
     setDraftStep(1);
     setSelectedId(null);
-    setName('');
-    setCurrentPrompts({
-      identity_prompt: '',
-      soul_prompt: '',
-      agents_prompt: '',
-      tools_prompt: '',
-    });
-    setPromptMode('append');
-    setModelConfigId('inherit');
-    setAvatarEmoji(null);
-    setAvatarColor(null);
-    setAvatarUrl(null);
-    setAvatarStyleOpen(false);
-    applyRuntimePolicyToForm(DEFAULT_RUNTIME_POLICY);
+    resetForm();
   };
 
   useEffect(() => {
@@ -437,18 +380,7 @@ export function AgentProfilesPage() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || !selected || draftMode) return;
-    if (file.size > 3 * 1024 * 1024) {
-      toast.error('图片文件不能超过 3MB');
-      return;
-    }
-    if (
-      !['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(
-        file.type,
-      )
-    ) {
-      toast.error('仅支持 jpg、png、gif、webp 格式');
-      return;
-    }
+    if (!acceptAvatarFile(file)) return;
     setUploadingAvatar(true);
     try {
       const profile = await uploadProfileAvatar(selected.id, file);

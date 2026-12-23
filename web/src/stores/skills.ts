@@ -86,6 +86,25 @@ interface SkillsState {
   fetchSearchDetail: (result: SearchResult) => Promise<void>;
 }
 
+/** 安装类操作：期间标记 installing，成功后重新加载，失败时记下错误再抛出。 */
+async function runInstall<T>(
+  fallback: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  const { setState, getState } = useSkillsStore;
+  setState({ installing: true, error: null });
+  try {
+    const result = await run();
+    await getState().loadSkills();
+    return result;
+  } catch (err: any) {
+    setState({ error: err?.message || fallback });
+    throw err;
+  } finally {
+    setState({ installing: false });
+  }
+}
+
 export const useSkillsStore = create<SkillsState>((set, get) => ({
   skills: [],
   loading: false,
@@ -156,26 +175,18 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
   },
 
   importSkillFromGit: async (options) => {
-    set({ installing: true, error: null });
-    try {
+    return runInstall('Git 导入失败', async () => {
       const result = await api.post<{ installed: string[] }>(
         '/api/skills/import/git',
         options,
         60_000,
       );
-      await get().loadSkills();
       return result.installed;
-    } catch (err: any) {
-      set({ error: err?.message || 'Git 导入失败' });
-      throw err;
-    } finally {
-      set({ installing: false });
-    }
+    });
   },
 
   importSkillArchive: async (file, replace = false) => {
-    set({ installing: true, error: null });
-    try {
+    return runInstall('ZIP 导入失败', async () => {
       const formData = new FormData();
       formData.append('archive', file);
       formData.append('replace', String(replace));
@@ -187,27 +198,14 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
           timeoutMs: computeUploadTimeoutMs(file.size),
         },
       );
-      await get().loadSkills();
       return result.installed;
-    } catch (err: any) {
-      set({ error: err?.message || 'ZIP 导入失败' });
-      throw err;
-    } finally {
-      set({ installing: false });
-    }
+    });
   },
 
   reinstallSkill: async (id: string) => {
-    set({ installing: true, error: null });
-    try {
+    await runInstall('重新安装失败，请稍后重试', async () => {
       await api.post(`/api/skills/${id}/reinstall`, {}, 60_000);
-      await get().loadSkills();
-    } catch (err: any) {
-      set({ error: err?.message || '重新安装失败，请稍后重试' });
-      throw err;
-    } finally {
-      set({ installing: false });
-    }
+    });
   },
 
   deleteAllUserSkills: async () => {

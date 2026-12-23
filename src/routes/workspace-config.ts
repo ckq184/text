@@ -22,6 +22,7 @@ import { getRegisteredGroup } from '../db.js';
 import {
   validateSkillId,
   validateSkillPath,
+  skillTogglePaths,
   scanSkillDirectory,
 } from '../skill-utils.js';
 
@@ -342,14 +343,7 @@ workspaceConfigRoutes.patch(
       return c.json({ error: 'Invalid skill path' }, 400);
     }
 
-    const srcPath = path.join(
-      skillDir,
-      enabled ? 'SKILL.md.disabled' : 'SKILL.md',
-    );
-    const dstPath = path.join(
-      skillDir,
-      enabled ? 'SKILL.md' : 'SKILL.md.disabled',
-    );
+    const { srcPath, dstPath } = skillTogglePaths(skillDir, enabled);
 
     if (!fs.existsSync(srcPath)) {
       return c.json(

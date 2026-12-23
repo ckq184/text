@@ -1,11 +1,8 @@
 /**
  * Startup-time conversation-agent recovery.
  *
- * Extracted from src/index.ts. Only owns the startup recovery pass and imports
- * config/db/delivery-cursor/host-state/logger/web directly. Everything tied to
- * the main service's runtime is injected via `deps`: `getCommittedCursor`,
- * `clearPersistedIpcDeliveriesForChats`, `rewindNextPullCursorToCommitted`,
- * `queue` and `processAgentConversation`.
+ * Everything tied to the main service's runtime is injected via `deps`;
+ * the rest is imported directly.
  */
 import { ASSISTANT_NAME, CONVERSATION_AGENT_ARCHIVE_DAYS } from './config.js';
 import {

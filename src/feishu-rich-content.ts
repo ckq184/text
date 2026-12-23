@@ -92,7 +92,7 @@ interface EnrichFeishuInboundContentInput {
   limits?: Partial<FeishuRichContentLimits>;
 }
 
-interface EnrichedFeishuInboundContent {
+export interface EnrichedFeishuInboundContent {
   /** Current user-visible message only; quoted ancestors are kept separately. */
   text: string;
   imageKeys?: string[];

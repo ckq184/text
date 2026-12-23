@@ -259,6 +259,39 @@ class TypingLeaseExpiry {
   }
 }
 
+type MediaSenders = Pick<Required<IMChannel>, 'sendImage' | 'sendFile'>;
+
+/** 三个渠道相同的发图、发文件：未连接时只记日志，不抛错。 */
+function mediaSenders(
+  label: string,
+  getInner: () => MediaSenders | null,
+): MediaSenders {
+  const connected = (chatId: string, kind: string) => {
+    const inner = getInner();
+    if (!inner) {
+      logger.warn(
+        { chatId },
+        `${label} channel not connected, skip sending ${kind}`,
+      );
+    }
+    return inner;
+  };
+  return {
+    async sendImage(chatId, imageBuffer, mimeType, caption, fileName) {
+      await connected(chatId, 'image')?.sendImage(
+        chatId,
+        imageBuffer,
+        mimeType,
+        caption,
+        fileName,
+      );
+    },
+    async sendFile(chatId, filePath, fileName) {
+      await connected(chatId, 'file')?.sendFile(chatId, filePath, fileName);
+    },
+  };
+}
+
 export function createFeishuChannel(config: FeishuConnectionConfig): IMChannel {
   let inner: FeishuConnection | null = null;
 
@@ -313,22 +346,7 @@ export function createFeishuChannel(config: FeishuConnectionConfig): IMChannel {
       await inner.sendMessage(chatId, text, localImagePaths, options);
     },
 
-    async sendImage(
-      chatId: string,
-      imageBuffer: Buffer,
-      mimeType: string,
-      caption?: string,
-      fileName?: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn(
-          { chatId },
-          'Feishu channel not connected, skip sending image',
-        );
-        return;
-      }
-      await inner.sendImage(chatId, imageBuffer, mimeType, caption, fileName);
-    },
+    ...mediaSenders('Feishu', () => inner),
 
     async setTyping(_chatId: string, _isTyping: boolean): Promise<void> {
       // Feishu's inbound exact-input OnIt reaction is the sole processing
@@ -351,21 +369,6 @@ export function createFeishuChannel(config: FeishuConnectionConfig): IMChannel {
     async syncGroups(): Promise<void> {
       if (!inner) return;
       await inner.syncGroups();
-    },
-
-    async sendFile(
-      chatId: string,
-      filePath: string,
-      fileName: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn(
-          { chatId },
-          'Feishu channel not connected, skip sending file',
-        );
-        return;
-      }
-      await inner.sendFile(chatId, filePath, fileName);
     },
 
     async getChatInfo(chatId: string) {
@@ -474,31 +477,7 @@ export function createQQChannel(config: QQConnectionConfig): IMChannel {
       await inner.sendMessage(chatId, text, localImagePaths);
     },
 
-    async sendImage(
-      chatId: string,
-      imageBuffer: Buffer,
-      mimeType: string,
-      caption?: string,
-      fileName?: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn({ chatId }, 'QQ channel not connected, skip sending image');
-        return;
-      }
-      await inner.sendImage(chatId, imageBuffer, mimeType, caption, fileName);
-    },
-
-    async sendFile(
-      chatId: string,
-      filePath: string,
-      fileName: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn({ chatId }, 'QQ channel not connected, skip sending file');
-        return;
-      }
-      await inner.sendFile(chatId, filePath, fileName);
-    },
+    ...mediaSenders('QQ', () => inner),
 
     async setTyping(_chatId: string, _isTyping: boolean): Promise<void> {
       // QQ Bot API v2 does not support typing indicators
@@ -627,37 +606,7 @@ export function createWeChatChannel(
       await inner.sendMessage(chatId, text);
     },
 
-    async sendImage(
-      chatId: string,
-      imageBuffer: Buffer,
-      mimeType: string,
-      caption?: string,
-      fileName?: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn(
-          { chatId },
-          'WeChat channel not connected, skip sending image',
-        );
-        return;
-      }
-      await inner.sendImage(chatId, imageBuffer, mimeType, caption, fileName);
-    },
-
-    async sendFile(
-      chatId: string,
-      filePath: string,
-      fileName: string,
-    ): Promise<void> {
-      if (!inner) {
-        logger.warn(
-          { chatId },
-          'WeChat channel not connected, skip sending file',
-        );
-        return;
-      }
-      await inner.sendFile(chatId, filePath, fileName);
-    },
+    ...mediaSenders('WeChat', () => inner),
 
     async setTyping(
       chatId: string,

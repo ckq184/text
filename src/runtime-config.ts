@@ -135,11 +135,6 @@ function isOneMillionContextModel(model: string): boolean {
   return /\[1m\]$/i.test(model.trim());
 }
 
-// stripOneMillionSuffix（任务AL：剥离模型名尾部的 [1m] 后缀，Pi 迁移后该
-// 后缀已无协议作用，第三方 Anthropic 兼容端点会因模型名带后缀直接 400）
-// 自 ISSUE-11 B10 起经 shared/model-suffix.ts 的 sync 机制与 runner 侧
-// 保持单一实现（本文件原先自带逐字副本）。
-
 /**
  * 任务AL：宿主侧认定的有效窗口（声明 > [1m] 启发式 > 200k），用于归一注入
  * CKQCLAW_CONTEXT_WINDOW。

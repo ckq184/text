@@ -1,45 +1,18 @@
 /**
- * WeChat iLink HTTP 客户端（原 src/wechat.ts createWeChatConnection 工厂内
- * “HTTP Helpers”+“API Methods”的 getupdates 段 wechat.ts:509-599，及仅该段
- * 消费的模块级素材——randomWechatUin 助手 wechat.ts:301-308、wechatUin 生成
- * 行 wechat.ts:471-472、LONGPOLL_EXTRA_TIMEOUT_MS / CHANNEL_VERSION 常数、
- * GetUpdatesResponse 接口 wechat.ts:268-275——ISSUE-12 单元 2.17 原文搬运）。
+ * WeChat iLink HTTP 客户端。
  *
- * 职责：
  *   - ensureDispatcher：bypassProxy 派发的 undici Dispatcher 惰性单例；
- *   - publishState：connectionState 写点 + onConnectionStateChange 透传
- *     （publishState 为 W1 自产，进本工厂返回面；其唯一写点 connectionState
- *     随之内化持有，wechat.ts 留守读点经返回面 getConnectionState() 活读）；
- *   - buildHeaders / baseInfo：iLink 请求头（botToken / X-WECHAT-UIN /
- *     weChatIlinkHeaders）与渠道标识；
+ *   - publishState：connectionState 的唯一写点 + onConnectionStateChange 透传，
+ *     读取用 getConnectionState()；
+ *   - buildHeaders / baseInfo：iLink 请求头与渠道标识；
  *   - apiPost：fetch + AbortController 超时 + WECHAT_REQUEST_TIMEOUT 归一
  *     （trackAsPollRequest 为长轮询抢占通道）；
  *   - getUpdates：长轮询请求（longpollTimeoutMs + LONGPOLL_EXTRA_TIMEOUT_MS
  *     客户端超时）。
  *
- * 闭包状态归属（2.14 qq-ws 同款判断）：dispatcher / activePollController /
- * longpollTimeoutMs / currentGetUpdatesBuf / activeOpts 均有搬运体之外的
- * 消费者（closeDispatcher 关闭句柄 / disconnect 复位清理行 / pollLoop 游标
- * 与超时回写 / connect 门面），本体留守 src/wechat.ts 状态区，本模块经
- * get/set 访问器对读写（读点活读语义保持）。
- *
- * 依赖注入（闭包依赖显式参数化，feishu/qq 系列同款机械替换）：
- *   - config：WeChatConnectionConfig 的结构子集（botToken / baseUrl? /
- *     bypassProxy?）；baseUrl / bypassProxy 派生表达式与 wechat.ts 原行
- *     逐字节一致，DEFAULT_BASE_URL 随本模块安家并导出、wechat.ts 回接
- *     import（2.12 QQ_MAX_JSON_RESPONSE_BYTES 回接同款）；
- *   - deps：createWeChatConnection 第二参原样透传，fetch / createDispatcher
- *     的默认值解析行随 apiPost / ensureDispatcher 迁入——
- *     wechat-connection-lifecycle 的注入链穿透到本层（random / now 由留守
- *     的 W6/W7 在 wechat.ts 解析消费，同一 deps 对象单点不变）；
- *   - parseWeChatApiResponse：src/wechat.ts 的既有导出（外层门面约束
- *     “既有导出不动”），留在原文件；本模块不回环 import 原文件（feishu/qq
- *     系列零 child→parent 回环先例），故经同名参数注入，搬运体内
- *     `parseWeChatApiResponse<T>(res, endpoint)` 逐字节不变（2.12
- *     validateQQGatewayUrl 同款）。
- *
- * 类型：连接状态与消息结构共用 ./wechat-types.ts；GetUpdatesResponse 仅
- * getUpdates 消费，为本模块定义。
+ * 其余可变状态留在 src/wechat.ts，由 connect() / disconnect() 复位和清理，
+ * 本模块经访问器读写当前值。parseWeChatApiResponse 由 src/wechat.ts 导出，
+ * 经参数注入，避免反向 import。
  */
 import crypto from 'crypto';
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
@@ -49,20 +22,14 @@ import type { WeChatConnectionState, WeixinMessage } from './wechat-types.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
-// 原 wechat.ts:42（baseUrl 派生共享：本模块 apiPost 与 wechat.ts 留守的
-// sendImage/sendFile 日志与上传链都消费，单一定义随 api 层安家）。
 export const DEFAULT_BASE_URL = 'https://ilinkai.weixin.qq.com';
 
-// 原 wechat.ts:47（仅 getUpdates 消费，随段迁移）。
 const LONGPOLL_EXTRA_TIMEOUT_MS = 5000;
 
-// 原 wechat.ts:56（仅 baseInfo 消费，随段迁移）。
 const CHANNEL_VERSION = '1.0.0';
 
 // ─── Types ──────────────────────────────────────────────────────
 
-// 原 wechat.ts:268-275 的 GetUpdatesResponse（仅 getUpdates 消费）随段迁移，
-// 字段逐字节一致。
 interface GetUpdatesResponse {
   ret?: number;
   errcode?: number;
@@ -109,14 +76,7 @@ interface WeChatApiConnectOpts {
   onConnectionStateChange?: (state: WeChatConnectionState) => void;
 }
 
-/**
- * 留守闭包状态与同名注入依赖的访问器集（本体留 src/wechat.ts 状态区，
- * 2.14 qq-ws 状态留守同款）。
- *
- * parseWeChatApiResponse：src/wechat.ts 的既有导出（外层门面约束），经
- * 同名参数注入（2.12 validateQQGatewayUrl 同款），apiPost 体内调用点
- * 逐字节不变。
- */
+/** 留在 src/wechat.ts 的状态与依赖。 */
 export interface WeChatApiClientState {
   parseWeChatApiResponse: <T>(
     response: Response,

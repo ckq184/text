@@ -1,9 +1,8 @@
 /**
  * Pure helpers used by the scheduled-task IM routing pipeline.
  *
- * Extracted from src/index.ts so unit tests can import them without booting
- * the main service (src/index.ts runs main() at module load). All external
- * lookups are injected via `deps`; this file has no side effects.
+ * Kept out of src/index.ts because index.ts runs main() at module load. All
+ * external lookups are injected via `deps`; this file has no side effects.
  */
 
 /**

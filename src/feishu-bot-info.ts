@@ -13,15 +13,11 @@ export interface FeishuBotPublicInfo {
 }
 
 /**
- * bot open_id 拉取与自愈（原 createFeishuConnection 工厂内闭包，ISSUE-12 单元 2.1 原文搬运）。
+ * bot open_id 的拉取与自愈：
+ *   - 启动期带指数退避的拉取（fetchBotOpenIdWithRetry）；
+ *   - mention 门控发现 botOpenId 缺失时的 lazy refetch（ensureBotOpenIdFresh）。
  *
- * 职责：
- *   - 启动期带指数退避的 bot open_id 拉取（fetchBotOpenIdWithRetry）；
- *   - mention 门控发现 botOpenId 缺失时的 lazy refetch 自愈（ensureBotOpenIdFresh）；
- *   - 持有 botOpenId / botPublicInfo / lastBotInfoFetchAt / botInfoRefetchInFlight 闭包状态。
- *
- * 边界：外层 `client` 是可变 let，经 getClient 访问器注入；本模块不感知重连生命周期，
- * connect() 复位状态走 reset()。
+ * 本模块不感知重连生命周期，connect() 复位状态走 reset()。
  */
 export function createFeishuBotInfoRefresher(
   getClient: () => lark.Client | null,

@@ -16,9 +16,9 @@ import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useClearWorkspace } from '../hooks/useClearWorkspace';
 import { useAgentWorkspaceSections } from '../hooks/useAgentWorkspaceSections';
 import {
+  agentSectionProps,
   getAgentNavigationTargets,
   getPrimaryAgentWorkspaceRows,
-  isAgentSectionCollapsible,
 } from '../utils/agent-product';
 import { useDeleteWorkspace } from '../hooks/useDeleteWorkspace';
 
@@ -133,31 +133,12 @@ export function ChatPage() {
     return (
       <AgentWorkspaceGroup
         key={section.id}
-        agentId={section.id}
-        name={section.name}
-        collapsible={isAgentSectionCollapsible(section)}
-        workspaceCount={workspaces.length}
-        workspaceNames={workspaces.map((workspace) => workspace.name)}
-        runningCount={
-          section.items.filter((item) => runnerStates[item.jid] === 'running')
-            .length
-        }
-        isDirectActive={
-          !!directGroup?.is_home && directGroup.jid === currentGroup
-        }
-        containsActiveWorkspace={section.items.some(
-          (item) => item.jid === currentGroup,
-        )}
+        {...agentSectionProps(section, runnerStates, currentGroup, openClear)}
         onSelect={() => {
           if (!directGroup) return;
           selectGroup(directGroup.jid);
           navigate(`/chat/${directGroup.folder}?sessions=1`);
         }}
-        onRebuild={
-          directGroup?.is_home
-            ? () => openClear(directGroup.jid, section.name)
-            : undefined
-        }
       >
         {workspaces.map((workspace) => (
           <ChatGroupItem

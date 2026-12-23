@@ -45,7 +45,7 @@ import {
   parseChannelAddress,
   scopeChannelJid,
 } from './channel-address.js';
-import type { IMChannelConnectOpts } from './im-channel.js';
+import type { IMChannel, IMChannelConnectOpts } from './im-channel.js';
 import {
   executeFeishuCapability,
   type FeishuCapabilityRequest,
@@ -73,9 +73,6 @@ import type {
   FeishuMessageMeta,
 } from './types.js';
 
-// 飞书媒体下载纯函数（readFeishuResourceBuffer / withFeishuHardTimeout 等）已抽至
-// ./feishu-media.ts（ISSUE-12 单元 2.2 原文搬运）；readFeishuResourceBuffer 保持自本文件
-// re-export，既有导入路径（tests/feishu-resource-timeout.test.ts）不变。
 export { readFeishuResourceBuffer } from './feishu-media.js';
 
 // ─── FeishuConnection Interface ────────────────────────────────
@@ -122,28 +119,18 @@ interface FeishuChatInfo {
   group_message_type?: string; // 'chat' | 'thread'
 }
 
-export interface FeishuConnection {
+export interface FeishuConnection extends Pick<
+  Required<IMChannel>,
+  | 'sendMessage'
+  | 'sendImage'
+  | 'sendFile'
+  | 'clearAckReaction'
+  | 'isConnected'
+  | 'syncGroups'
+  | 'getChatInfo'
+> {
   connect(opts: ConnectOptions): Promise<boolean>;
   stop(): Promise<void>;
-  sendMessage(
-    chatId: string,
-    text: string,
-    localImagePaths?: string[],
-    options?: { presentation?: 'default' | 'native' },
-  ): Promise<void>;
-  sendImage(
-    chatId: string,
-    imageBuffer: Buffer,
-    mimeType: string,
-    caption?: string,
-    fileName?: string,
-  ): Promise<void>;
-  sendFile(chatId: string, filePath: string, fileName: string): Promise<void>;
-  /** Clear the "OnIt" ack reaction owned by one exact inbound input. */
-  clearAckReaction(chatId: string, inputMessageId: string): Promise<void>;
-  isConnected(): boolean;
-  syncGroups(): Promise<void>;
-  getChatInfo(chatId: string): Promise<FeishuChatInfo | null>;
   executeCapability(
     context: ChannelTurnContext,
     request: FeishuCapabilityRequest,
@@ -181,10 +168,6 @@ class FeishuApiRejectedError extends Error {
     this.name = 'FeishuApiRejectedError';
   }
 }
-
-// FeishuSlashCommandCheckpoint 类型与 parseFeishuSlashCommandCheckpoint
-// 校验纯函数（斜杠段专属）已随段体抽至 ./feishu-command-dispatch.ts
-// （ISSUE-12 单元 2.10 原文搬运）。
 
 interface CachedFeishuChatInfo {
   name?: string;
@@ -936,13 +919,7 @@ export function createFeishuConnection(
   let healthTimer: NodeJS.Timeout | null = null;
   let inboxRecoveryTimer: NodeJS.Timeout | null = null;
 
-  // durable Inbox 辅助群（F2 进度 / F3 心跳与恢复调度 / F4 游标恢复 / F10
-  // handleIncomingMessage / F13 信封解析 / F14 恢复循环）已抽至
-  // ./feishu-inbox.ts（ISSUE-12 单元 2.7 原文搬运）。reliabilityAccountId 与
-  // inboxOwner 的推导保留在本函数原位（持久键，值注入）；knownChatIds /
-  // chatTypeById / inboxHeartbeatByClaim 为共享引用；inboxRecoveryTimer 与
-  // connectOptions 经访问器注入；claim 生命周期契约由
-  // tests/feishu-inbox-claim-lifecycle.test.ts 锁定。
+  // durable Inbox。reliabilityAccountId 与 inboxOwner 是持久键，只能在本函数推导。
   const {
     rememberChatProgress,
     completeClaimedInbound,
@@ -967,22 +944,9 @@ export function createFeishuConnection(
     processClaimedIncomingMessage,
   });
 
-  // WS 状态探查（getWsConnectionState，lark SDK 私有属性访问，探查失败
-  // 静默降级语义保留）与健康监控（startHealthMonitor / stopHealthMonitor）
-  // 已抽至 ./feishu-ws-lifecycle.ts（ISSUE-12 单元 2.6 原文搬运；探查函数
-  // 与重连逻辑同模块）；访问器注入与工厂接线见下方 createFeishuWsLifecycle。
-
-  // bot open_id 拉取、指数退避与 lazy refetch 自愈已抽至 ./feishu-bot-info.ts
-  // （ISSUE-12 单元 2.1 原文搬运）；外层 client 为可变 let，经访问器注入。
   const botInfoRefresher = createFeishuBotInfoRefresher(() => client);
   const { fetchBotOpenIdWithRetry, ensureBotOpenIdFresh } = botInfoRefresher;
 
-  // 入站三段准入决策（受众门 / mention 门 fail-closed / 路由准入 + 首条 P2P
-  // DM 自举 + 群聊 @bot 前缀归一）已抽至 ./feishu-inbound-admission.ts
-  // （ISSUE-12 单元 2.8 原文搬运）。botInfoRefresher.getOpenId 与
-  // ensureBotOpenIdFresh 经工厂 deps 注入；mention 门 warn 节流计数（原为
-  // 本工厂 let 闭包）随决策体迁入新模块，每连接一份、生命周期不变；claim
-  // 终态记账按 verdict 分支留在 processClaimedIncomingMessage。
   const {
     evaluateAudienceAdmission,
     evaluateMentionAdmission,
@@ -992,18 +956,6 @@ export function createFeishuConnection(
     ensureBotOpenIdFresh,
   });
 
-  // 图片/文件下载（downloadFeishuImage / downloadFeishuFileToDisk）与头部媒体纯函数
-  // （readFeishuResourceBuffer / withFeishuHardTimeout）已抽至 ./feishu-media.ts
-  // （ISSUE-12 单元 2.2 原文搬运）；client 经 () => client 访问器注入。
-
-  // 底层发送链（F8 辅助群 getSenderName/addReaction/removeReactionStrict/
-  // clearAckForInput/p2pLastMessageId、F9 replyToFeishuMessage/sendToFeishu 与
-  // connection 门面 sendMessage/sendImage/sendFile 本体）已抽至
-  // ./feishu-outbound.ts（ISSUE-12 单元 2.4 原文搬运）。可变 client 经
-  // getClient 访问器注入；senderNameCache/lastMessageIdByChat/chatTypeById/
-  // ackReactions 工厂闭包状态与模块级纯函数经 deps 同名注入，搬运体内引用
-  // 逐字节不变。sendTextToChat 的消费方为入站主管道
-  // （processClaimedIncomingMessage），本体按单元规则留在本文件。
   const {
     sendMessage,
     sendImage,
@@ -1187,11 +1139,7 @@ export function createFeishuConnection(
       const resolvedChatName =
         cachedChatInfo?.name || (chatType === 'p2p' ? '飞书私聊' : '飞书群聊');
 
-      // 受众门 / mention 门 / 路由准入三段决策体已抽至
-      // ./feishu-inbound-admission.ts（ISSUE-12 单元 2.8 原文搬运；拒绝侧的
-      // SILENT 反应、节流告警、lazy refetch 自愈、首条 P2P DM 自举与群聊
-      // @bot 前缀归一随决策体同模块）。claim 终态记账与 return 控制流按
-      // verdict 分支留守本函数，调用侧表达式与文案逐字节沿用原文。
+      // 受众门；claim 终态记账与 return 控制流按 verdict 留在本函数。
       const audienceAdmission = evaluateAudienceAdmission({
         isSenderAllowedInGroup,
         chatJid,
@@ -1206,12 +1154,8 @@ export function createFeishuConnection(
         return;
       }
 
-      // ── 斜杠指令 + /queue /steer follow-up 模式：段体（含四态 durable
-      // 命令检查点、六处 lost-lease 弃权分支与三分支 fail 族）已抽至
-      // ./feishu-command-dispatch.ts（ISSUE-12 单元 2.10 原文搬运）；段内
-      // 终态记账与心跳停搏随搬运体经参数注入触发，主管道此处仅按
-      // handled 返回值回接控制流，等强改锚见
-      // tests/feishu-inbox-claim-lifecycle.test.ts 单元 2.10 describe 块。
+      // ── 斜杠指令 + /queue /steer follow-up 模式 ──
+      // handled 为 true 时段内已完成终态记账与心跳停搏。
       const commandDispatch = await dispatchFeishuCommand({
         claim,
         payload,
@@ -1234,8 +1178,7 @@ export function createFeishuConnection(
       text = commandDispatch.text;
       const requestedFollowUpMode = commandDispatch.requestedFollowUpMode;
 
-      // mention 门（fail-closed）：决策 / lazy refetch 自愈 / 节流告警在
-      // ./feishu-inbound-admission.ts；终态模板按 verdict 沿用原文。
+      // mention 门（fail-closed）；终态模板按 verdict 选择。
       const mentionAdmission = evaluateMentionAdmission({
         normalizedChatType,
         mentions,
@@ -1255,9 +1198,7 @@ export function createFeishuConnection(
         return;
       }
 
-      // 路由准入 + 首条 P2P DM 自举：决策体（含群聊 @bot 前缀 strip 归一，
-      // 归一后文本经 strippedText 回传）在 ./feishu-inbound-admission.ts；
-      // 终态记账按 verdict 沿用原文。
+      // 路由准入 + 首条 P2P DM 自举；去掉 @bot 前缀后的文本经 strippedText 回传。
       const routeAdmission = evaluateRouteAdmission({
         chatType,
         normalizedChatType,
@@ -1335,11 +1276,6 @@ export function createFeishuConnection(
       // ── 附件下载（已通过白名单 + mention 门控后才执行）──
       // 安全：未授权发送者 / 未 @bot 的群消息已在上面 return，绝不会触发图片/
       // 文件下载落盘或对飞书 API 的拉取（防止未授权资源消耗 / SSRF 式拉取）。
-      // ISSUE-12 单元 2.9：图片双轨下载 / 引用标记替换 / 文件落盘内联的搬运体
-      // 在 ./feishu-inbound-attachments.ts（getClient 与 resolveGroupFolder 显式
-      // 注入，唯一机械替换 () => client → getClient 共 3 处）；本段只保留一次
-      // 委托调用，正文 / 附件 JSON / 引用消息沿解构回接原下游变量，段位与
-      // 调用顺序不变。
       const {
         text: inboundText,
         attachmentsJson,
@@ -1625,12 +1561,6 @@ export function createFeishuConnection(
     }
   }
 
-  // ISSUE-12 单元 2.3：backfillChatMessages / runBackfill 原文搬运至
-  // ./feishu-backfill.ts；client 经 getClient 访问器注入，knownChatIds /
-  // chatTypeById / reliabilityAccountId / toEpochMs / handleIncomingMessage
-  // 为工厂闭包绑定、同名注入，搬运体内引用逐字节不变。防重入标志
-  // backfillRunning 仍留在本文件（上方 let 声明），connect() 的复位行与
-  // 三处 runBackfill 调用点均不变。
   const { runBackfill } = createFeishuBackfill({
     getClient: () => client,
     reliabilityAccountId,
@@ -1644,16 +1574,6 @@ export function createFeishuConnection(
     },
   });
 
-  // ISSUE-12 单元 2.6：getWsConnectionState / startHealthMonitor /
-  // stopHealthMonitor / reconnectWebSocket / checkConnectionHealth 原文搬运
-  // 至 ./feishu-ws-lifecycle.ts。wsClient / eventDispatcher / connectOptions /
-  // reconnecting / reconnectRequestedAt / disconnectedChecks /
-  // lastWsStateConnected / healthTimer 均为本文件可变 let（上方状态装配区，
-  // connect()/stop() 的复位与清理行不变），经访问器注入；2.1
-  // botInfoRefresher（getOpenId 探测）与 ensureBotOpenIdFresh、durable Inbox
-  // 恢复 recoverQueuedInbox、2.3 runBackfill 经 deps 同名注入，搬运体内
-  // 调用点逐字节不变。getWsConnectionState 的唯一调用方
-  // checkConnectionHealth 已随迁，不进本文件绑定，经工厂返回面保留。
   const { startHealthMonitor, stopHealthMonitor } = createFeishuWsLifecycle({
     config,
     getWsClient: () => wsClient,

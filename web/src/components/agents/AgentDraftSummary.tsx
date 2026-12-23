@@ -5,10 +5,7 @@ import type { AgentContextSource, AgentEffortLevel } from '@/types';
 import type { RuntimePolicyMode } from '@/utils/agent-runtime-policy';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 
-// ISSUE-12 波 5 单元 5.6：草稿确认汇总（SummaryItem 与 draftStep===5 的
-// 确认创建 section）自 web/src/pages/AgentProfilesPage.tsx 原文搬运（原
-// 85-93 与 1216-1302）。JSX 与 SummaryItem 逐字节一致；15 项表单/策略值
-// 经 props 注入（store 推导类型收窄）。
+// 草稿确认汇总。
 
 type ModelConfigRow = ReturnType<
   typeof useAgentProfilesStore.getState

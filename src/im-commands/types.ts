@@ -8,12 +8,7 @@ export interface ImMention {
   id?: { open_id?: string };
 }
 
-/**
- * THESIS-29：IM 命令模块需要的宿主动作。
- *
- * 命令 handler 不反向 import src/index.ts；queue、群持久化/mount 收尾、
- * 策略判定与 runner 入口都由宿主编排层经此接口显式传入。
- */
+/** IM 命令模块需要的宿主动作；由 src/index.ts 注入，命令不反向 import 它。 */
 export interface ImCommandRuntime {
   queue: Pick<GroupQueue, 'getStatus' | 'enqueueTask' | 'stopGroup'>;
   isAdminHostOnlyPolicyActive: () => boolean;

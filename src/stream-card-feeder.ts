@@ -1,9 +1,8 @@
 /**
  * Event → streaming-card mapping for both main and sub-agent handlers.
  *
- * Extracted verbatim from src/index.ts (ISSUE-03): index.ts runs main() at
- * module load, so its inline helpers were untestable; this module is the
- * machine-testable seam for the Feishu/QQ card event contract.
+ * Kept out of src/index.ts because index.ts runs main() at module load; this
+ * module is the machine-testable seam for the Feishu/QQ card event contract.
  */
 import type { StreamEvent } from './stream-event.types.js';
 import { StreamingCardController } from './feishu-streaming-card.js';

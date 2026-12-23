@@ -1,23 +1,7 @@
 /**
- * QQ 流式会话状态与端点（原 src/qq.ts createQQConnection 工厂内
- * getNextMsgSeq 与 lastIncomingMsgId 状态簇（原 qq.ts 状态区），及门面
- * sendStreamMessage 方法体（原 qq.ts Connection Interface 段），ISSUE-12
- * 单元 2.16 原文搬运，QQ 六连收官）。
- *
- * 状态归属（disconnect 清理行为最小扰动准则，2.14/2.15 状态留守同款）：
- *   - msgSeqCounters：disconnect 清理（msgSeqCounters.clear()）→ 本体留守
- *     src/qq.ts 状态区，经同名参数注入本工厂；getNextMsgSeq 函数体逐字节
- *     保留；
- *   - lastIncomingMsgId：disconnect 本不清（被动回复引用跨连接存续语义），
- *     随迁本工厂内部；门面 getLastIncomingMsgId 读点与 2.15 inbound 的
- *     c2c 写点经返回面同名 Map 零改动（同一 Map 实例透传）。
- *
- * 依赖注入：api.apiRequest（2.12 createQQApi 返回面的结构子集）——
- * sendStreamMessage 流式分片端点唯一外依赖。
- *
- * 同名解构使 src/qq.ts 的 sendQQMessage / 2.13 media 接线 / 门面
- * getNextMsgSeq 转发调用点零改动；门面 sendStreamMessage 方法壳与签名
- * 不动，方法体改一行委托（搬运体仅缩进随工厂层级归一）。
+ * QQ 普通消息与流式分片的发送端点，以及被动回复所需的状态。
+ * msgSeqCounters 由 src/qq.ts 持有，disconnect 时清理；lastIncomingMsgId 在
+ * 本工厂内，disconnect 不清（被动回复引用要跨连接保留）。
  */
 
 // src/qq.ts 的 createQQApi 返回面的结构子集——仅收流式端点实际消费的
@@ -28,6 +12,18 @@ export interface QQStreamApi {
     path: string,
     body?: Record<string, unknown>,
   ) => Promise<T>;
+}
+
+export interface QQStreamMessageParams {
+  input_mode: string;
+  input_state: number;
+  content_type: string;
+  content_raw: string;
+  msg_seq: number;
+  index: number;
+  stream_msg_id?: string;
+  msg_id?: string;
+  event_id?: string;
 }
 
 export function createQQStreamState(
@@ -47,19 +43,23 @@ export function createQQStreamState(
     return next;
   }
 
+  /** 发一条普通消息：按会话取下一个 msg_seq，并选好私聊或群的地址。 */
+  async function postQQMessage(
+    chatType: 'c2c' | 'group',
+    openid: string,
+    body: Record<string, unknown>,
+  ): Promise<void> {
+    const msgSeq = getNextMsgSeq(`${chatType}:${openid}`);
+    const scope = chatType === 'c2c' ? 'users' : 'groups';
+    await apiRequest('POST', `/v2/${scope}/${openid}/messages`, {
+      ...body,
+      msg_seq: msgSeq,
+    });
+  }
+
   async function sendStreamMessage(
     openid: string,
-    params: {
-      input_mode: string;
-      input_state: number;
-      content_type: string;
-      content_raw: string;
-      msg_seq: number;
-      index: number;
-      stream_msg_id?: string;
-      msg_id?: string;
-      event_id?: string;
-    },
+    params: QQStreamMessageParams,
   ): Promise<{ id?: string }> {
     const endpoint = `/v2/users/${openid}/stream_messages`;
     const body: Record<string, unknown> = {
@@ -84,6 +84,7 @@ export function createQQStreamState(
 
   return {
     getNextMsgSeq,
+    postQQMessage,
     sendStreamMessage,
     lastIncomingMsgId,
   };

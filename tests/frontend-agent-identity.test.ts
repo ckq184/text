@@ -82,7 +82,7 @@ describe('frontend identity ownership', () => {
     expect(profile).not.toContain('我的机器人');
     expect(appearance).not.toContain('AI 默认外观');
     expect(chatSources).not.toMatch(/ai_name/);
-    expect(chatSources).toContain('mainAvatarUrl');
+    expect(chatSources.match(/\.\.\.mainAvatarOptions\(/g)).toHaveLength(3);
   });
 
   test('renders uploaded user images in desktop and mobile account menus', () => {

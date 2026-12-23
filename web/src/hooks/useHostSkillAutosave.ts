@@ -1,12 +1,7 @@
-import {
-  useEffect,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { useEffect } from 'react';
 import { toast } from 'sonner';
 import { useAgentProfilesStore } from '../stores/agent-profiles';
-import type { HostSkillSaveStatus } from '../components/agents/AgentSkillsPolicyEditor';
+import type { useAgentRuntimePolicy } from './useAgentRuntimePolicy';
 import { extractErrorMessage } from '../utils/error';
 import {
   getHostSkillPolicy,
@@ -18,53 +13,40 @@ import {
   sameSkillSourcePolicy,
 } from '../utils/agent-runtime-policy-form';
 
-// ISSUE-12 波 5 单元 5.2：宿主机 Skills 自动保存簇自
-// web/src/pages/AgentProfilesPage.tsx 原文搬运（原 380-399 治理同步效应与
-// 568-744 五处理器共 197 行：persistHostSkillPolicy 超时对账/竞态守卫/
-// 双 retry 与 mode/ids change 处理器）。状态切片与 store 动作经 input
-// 注入（hostSkills 族状态归 useAgentRuntimePolicy 所有，5.3b 先例）；
-// 超时对账/竞态守卫 ref 语义逐字保留。搬运体逐字节一致。
+// 宿主机 Skills 自动保存：超时对账、竞态守卫与重试。
 
 type AgentProfilesStoreState = ReturnType<
   typeof useAgentProfilesStore.getState
 >;
-type AgentProfileRow = AgentProfilesStoreState['profiles'][number];
-type GovernanceSnapshot =
-  AgentProfilesStoreState['governanceByProfile'][string];
 type HostSkillPolicy = ReturnType<typeof hostSkillPolicyForMode>;
 
 export interface UseHostSkillAutosaveInput {
-  selected: AgentProfileRow | null;
+  selected: AgentProfilesStoreState['profiles'][number] | null;
   draftMode: boolean;
-  governance: GovernanceSnapshot | undefined;
-  updateProfile: AgentProfilesStoreState['updateProfile'];
-  refreshProfile: AgentProfilesStoreState['refreshProfile'];
-  loadProfileGovernance: AgentProfilesStoreState['loadProfileGovernance'];
-  retryRuntimeCleanup: AgentProfilesStoreState['retryRuntimeCleanup'];
-  hostSkillsMode: RuntimePolicyMode;
-  hostSkillIds: string[];
-  hostSkillsSaveStatus: HostSkillSaveStatus;
-  runtimeCleanupRepairing: boolean;
-  hostSkillsSavingRef: RefObject<boolean>;
-  selectedIdRef: RefObject<string | null>;
-  confirmedHostSkillPolicyRef: RefObject<HostSkillPolicy>;
-  attemptedHostSkillPolicyRef: RefObject<HostSkillPolicy>;
-  setHostSkillsSaving: Dispatch<SetStateAction<boolean>>;
-  setHostSkillsSaveStatus: Dispatch<SetStateAction<HostSkillSaveStatus>>;
-  setHostSkillsMode: Dispatch<SetStateAction<RuntimePolicyMode>>;
-  setHostSkillIds: Dispatch<SetStateAction<string[]>>;
-  setRuntimeCleanupRepairing: Dispatch<SetStateAction<boolean>>;
+  governance:
+    | AgentProfilesStoreState['governanceByProfile'][string]
+    | undefined;
+  policy: ReturnType<typeof useAgentRuntimePolicy>;
 }
 
-export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
+const copyPolicy = ({ mode, ids }: HostSkillPolicy): HostSkillPolicy => ({
+  mode,
+  ids: [...ids],
+});
+
+export function useHostSkillAutosave({
+  selected,
+  draftMode,
+  governance,
+  policy,
+}: UseHostSkillAutosaveInput) {
   const {
-    selected,
-    draftMode,
-    governance,
     updateProfile,
     refreshProfile,
     loadProfileGovernance,
     retryRuntimeCleanup,
+  } = useAgentProfilesStore();
+  const {
     hostSkillsMode,
     hostSkillIds,
     hostSkillsSaveStatus,
@@ -78,7 +60,12 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
     setHostSkillsMode,
     setHostSkillIds,
     setRuntimeCleanupRepairing,
-  } = input;
+  } = policy;
+
+  const showPolicy = (shown: HostSkillPolicy) => {
+    setHostSkillsMode(shown.mode);
+    setHostSkillIds([...shown.ids]);
+  };
 
   useEffect(() => {
     if (
@@ -91,26 +78,15 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
       return;
     }
     const persistedPolicy = getHostSkillPolicy(selected.runtime_policy);
-    confirmedHostSkillPolicyRef.current = {
-      mode: persistedPolicy.mode,
-      ids: [...persistedPolicy.ids],
-    };
-    attemptedHostSkillPolicyRef.current = {
-      mode: persistedPolicy.mode,
-      ids: [...persistedPolicy.ids],
-    };
+    confirmedHostSkillPolicyRef.current = copyPolicy(persistedPolicy);
+    attemptedHostSkillPolicyRef.current = copyPolicy(persistedPolicy);
     setHostSkillsSaveStatus('warning');
   }, [draftMode, governance, selected]);
 
-  const persistHostSkillPolicy = async (
-    nextPolicy: ReturnType<typeof hostSkillPolicyForMode>,
-  ) => {
+  const persistHostSkillPolicy = async (nextPolicy: HostSkillPolicy) => {
     if (!selected || draftMode || hostSkillsSavingRef.current) return;
     const profileId = selected.id;
-    attemptedHostSkillPolicyRef.current = {
-      mode: nextPolicy.mode,
-      ids: [...nextPolicy.ids],
-    };
+    attemptedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
     hostSkillsSavingRef.current = true;
     setHostSkillsSaving(true);
     setHostSkillsSaveStatus('idle');
@@ -123,14 +99,8 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
         },
       });
       if (selectedIdRef.current === profileId) {
-        attemptedHostSkillPolicyRef.current = {
-          mode: nextPolicy.mode,
-          ids: [...nextPolicy.ids],
-        };
-        confirmedHostSkillPolicyRef.current = {
-          mode: nextPolicy.mode,
-          ids: [...nextPolicy.ids],
-        };
+        attemptedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
+        confirmedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
         setHostSkillsSaveStatus('saved');
         toast.success('宿主机 Skills 已保存并生效');
       }
@@ -139,18 +109,11 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
         // The user may have visited another profile and returned while this
         // request was in flight. Restore this request's attempted policy so a
         // retry cannot accidentally send the other render's stale value.
-        attemptedHostSkillPolicyRef.current = {
-          mode: nextPolicy.mode,
-          ids: [...nextPolicy.ids],
-        };
+        attemptedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
         const apiError = asApiError(err);
         if (apiError?.body?.persisted === true) {
-          confirmedHostSkillPolicyRef.current = {
-            mode: nextPolicy.mode,
-            ids: [...nextPolicy.ids],
-          };
-          setHostSkillsMode(nextPolicy.mode);
-          setHostSkillIds([...nextPolicy.ids]);
+          confirmedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
+          showPolicy(nextPolicy);
           setHostSkillsSaveStatus('warning');
           toast.warning('配置已保存，但工作区运行时清理失败，请重试清理');
         } else if (apiError?.status === 0 || apiError?.status === 408) {
@@ -160,20 +123,13 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
               loadProfileGovernance(profileId),
             ]);
             if (selectedIdRef.current === profileId) {
-              attemptedHostSkillPolicyRef.current = {
-                mode: nextPolicy.mode,
-                ids: [...nextPolicy.ids],
-              };
+              attemptedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
               const freshPolicy = getHostSkillPolicy(
                 freshProfile.runtime_policy,
               );
-              confirmedHostSkillPolicyRef.current = {
-                mode: freshPolicy.mode,
-                ids: [...freshPolicy.ids],
-              };
+              confirmedHostSkillPolicyRef.current = copyPolicy(freshPolicy);
               if (sameSkillSourcePolicy(freshPolicy, nextPolicy)) {
-                setHostSkillsMode(freshPolicy.mode);
-                setHostSkillIds([...freshPolicy.ids]);
+                showPolicy(freshPolicy);
                 if (freshGovernance.runtime_cleanup_pending) {
                   setHostSkillsSaveStatus('warning');
                   toast.warning('配置已保存，但工作区运行时清理仍未完成');
@@ -185,28 +141,22 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
                 // The timed-out PATCH may still be completing on the server.
                 // Keep the requested selection visible and offer an
                 // idempotent retry instead of claiming either outcome.
-                setHostSkillsMode(nextPolicy.mode);
-                setHostSkillIds([...nextPolicy.ids]);
+                showPolicy(nextPolicy);
                 setHostSkillsSaveStatus('uncertain');
                 toast.warning('连接中断，暂时无法确认宿主机 Skills 状态');
               }
             }
           } catch {
             if (selectedIdRef.current === profileId) {
-              attemptedHostSkillPolicyRef.current = {
-                mode: nextPolicy.mode,
-                ids: [...nextPolicy.ids],
-              };
-              setHostSkillsMode(nextPolicy.mode);
-              setHostSkillIds([...nextPolicy.ids]);
+              attemptedHostSkillPolicyRef.current = copyPolicy(nextPolicy);
+              showPolicy(nextPolicy);
               setHostSkillsSaveStatus('uncertain');
               toast.warning('连接中断，暂时无法确认宿主机 Skills 状态');
             }
           }
         } else {
           const confirmed = confirmedHostSkillPolicyRef.current;
-          setHostSkillsMode(confirmed.mode);
-          setHostSkillIds([...confirmed.ids]);
+          showPolicy(confirmed);
           setHostSkillsSaveStatus('error');
           toast.error(extractErrorMessage(err, '宿主机 Skills 保存失败'));
         }
@@ -244,8 +194,7 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
       return;
     }
     const attempted = attemptedHostSkillPolicyRef.current;
-    setHostSkillsMode(attempted.mode);
-    setHostSkillIds([...attempted.ids]);
+    showPolicy(attempted);
     void persistHostSkillPolicy(attempted);
   };
 
@@ -281,7 +230,6 @@ export function useHostSkillAutosave(input: UseHostSkillAutosaveInput) {
   };
 
   return {
-    persistHostSkillPolicy,
     handleRetryProfileRuntimeCleanup,
     handleRetryHostSkillSave,
     handleHostSkillsModeChange,

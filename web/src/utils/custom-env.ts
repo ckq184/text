@@ -1,9 +1,5 @@
 /**
- * 自定义环境变量严格解析（ISSUE-11 B5，用户拍板 #7）。
- *
- * 原 ProviderEditor.tsx（宽松版：允许小写 key / 空 value / 不 trim）与
- * SetupProvidersPage.tsx（严格版）校验已分叉，收敛为「Setup 版校验 +
- * ProviderEditor 可选第三方默认键拦截」的严格合成版：
+ * 自定义环境变量严格解析，设置向导与供应商编辑器共用：
  * - 仅大写 key（/^[A-Z_][A-Z0-9_]*$/，不能数字开头）；
  * - key 与 value 都非空，存储 trim 后的值；
  * - 五个保留键拦截；options.manageThirdPartyDefaults 为真时额外拦截
@@ -13,8 +9,6 @@
  *
  * 输入为 KEY=value 逐行文本（按第一个 '=' 切分，右侧整体属于 value，
  * 与宿主侧 env 行解析约定一致）；EnvRow 行编辑器由调用方自行序列化。
- * ProviderEditor 的行为随之收紧：小写 key / 空 value 将被拒（拍板项，
- * 存量已存数据不动）。
  */
 import { CUSTOM_HEADERS_ENV_KEY } from './custom-headers';
 import { buildDefaultProviderEnv } from './provider-model';
@@ -32,9 +26,8 @@ export const DEFAULTED_THIRD_PARTY_ENV_KEYS = new Set(
 );
 
 /**
- * THESIS-27 W2：EnvRow 行编辑器 → KEY=value 逐行文本（key/value 均空的
- * 占位行序列化为空行，交给 buildCustomEnv 的空行跳过逻辑）。原先
- * ProviderEditor 与 SetupProvidersPage 各有一份逐字相同的实现。
+ * EnvRow 行编辑器 → KEY=value 逐行文本（key/value 均空的占位行序列化为空行，
+ * 交给 buildCustomEnv 的空行跳过逻辑）。
  */
 export function envRowsToText(
   rows: ReadonlyArray<{ key: string; value: string }>,

@@ -16,11 +16,7 @@ import {
 } from '@/components/ui/select';
 import type { RuntimePolicyMode } from '@/utils/agent-runtime-policy';
 
-// ISSUE-12 波 5 单元 5.8：能力配置区（能力来源编辑器 + CKQClaw MCP 策略 +
-// SDK 自动压缩说明）自 web/src/pages/AgentProfilesPage.tsx 原文搬运（原
-// 1133-1236）。JSX 逐字节一致；状态与处理器经 props 注入（能力策略状态归
-// useAgentRuntimePolicy 所有 5.3b、autosave 处理器归 useHostSkillAutosave
-// 所有 5.2，页面同名转发）。
+// 能力配置区：能力来源编辑器、CKQClaw MCP 策略与 SDK 自动压缩说明。
 
 export interface AgentCapabilitiesSectionProps {
   draftMode: boolean;

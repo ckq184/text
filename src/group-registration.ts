@@ -2,11 +2,10 @@
  * Workspace group registration for every non-Web creation path (IM `/new`,
  * Agent `register_group` IPC).
  *
- * Extracted from src/index.ts. Owns registration validation: folder-name
- * safety, admin-host-only execution override, and untrusted containerConfig /
- * additional-mount policy. Web clients only learn about it via the
- * `broadcastGroupCreated` call, so the dependency is one-way: this module may
- * import ./web.js, never the reverse.
+ * Owns registration validation: folder-name safety, admin-host-only execution
+ * override, and untrusted containerConfig / additional-mount policy. Web
+ * clients only learn about it via the `broadcastGroupCreated` call, so the
+ * dependency is one-way: this module may import ./web.js, never the reverse.
  */
 import fs from 'node:fs';
 import path from 'node:path';

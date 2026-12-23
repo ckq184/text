@@ -1,30 +1,17 @@
 /**
- * 飞书斜杠指令分发与 durable 命令检查点状态机（原
- * createFeishuConnection 工厂内 processClaimedIncomingMessage 主管道斜杠段
- * 及其专属的 FeishuSlashCommandCheckpoint 校验纯函数，ISSUE-12 单元 2.10
- * 原文搬运）。
+ * 飞书斜杠指令分发与 durable 命令检查点状态机。
  *
- * 段内职责：/queue /steer follow-up 模式请求（缺正文即回用法提示并
- * complete；有正文则剥前缀、携带 requestedFollowUpMode 穿透）、已知
- * /xxx 命令拦截、四态 durable 检查点状态机（executing → pending_reply →
- * sending_reply → reply_acknowledged）、六处 lost-lease 弃权分支（每步
- * 副作用落盘前都经 updateClaimedChannelInbox 做 fenced 写，写失败即只停
- * 心跳后弃权，终态转换归属下一个持有者）、命令失败三分支 fail 族
- * （拒收可安全重排队 / 投递不确定人工核对 / 执行失败终态不重放）。
+ * 职责：/queue /steer follow-up 模式请求（缺正文即回用法提示并 complete；
+ * 有正文则剥前缀、携带 requestedFollowUpMode 穿透）、已知 /xxx 命令拦截、
+ * 四态检查点（executing → pending_reply → sending_reply →
+ * reply_acknowledged）、lost-lease 弃权（每步副作用落盘前都经
+ * updateClaimedChannelInbox 做 fenced 写，写失败即只停心跳后弃权，终态
+ * 转换归属下一个持有者）、命令失败三分支（拒收可安全重排队 / 投递不确定
+ * 人工核对 / 执行失败终态不重放）。
  *
- * 边界：claim 终态记账（completeClaimedInbound / failClaimedInbound）与
- * 心跳停搏（stopInboxHeartbeat）随搬运体经参数注入触发，主管道调用侧仅
- * 按 handled 返回值回接控制流（handled=true 即段内已终态记账、调用方立即
- * return；handled=false 回接剥前缀后的 text 与 requestedFollowUpMode 沿原
- * 下游继续）——claim 生命周期契约由 tests/feishu-inbox-claim-lifecycle.test.ts
- * 锁定，斜杠段 12 条 return 随本单元同提交等强改锚新模块切片表。
- *
- * 搬运体逐字节保留，仅两类机械替换：① 12 条段内出口 `return;` →
- * `return { handled: true };`（「经返回值表达」的最小扰动形态）；② 闭包
- * 依赖显式参数化（sendTextToChat / 终态记账 / 心跳停搏 /
- * FeishuTextDeliveryError 类身份逐一经入参注入，identifier 原名沿用）。
- * updateClaimedChannelInbox 与 logger 为模块级单例，新模块直接 import
- * （与 src/feishu.ts 引用同一模块实例，2.9 先例）。
+ * 返回 handled=true 表示段内已终态记账、调用方立即 return；handled=false 则
+ * 调用方用剥前缀后的 text 与 requestedFollowUpMode 继续。claim 生命周期契约由
+ * tests/feishu-inbox-claim-lifecycle.test.ts 锁定。
  */
 import { logger } from './logger.js';
 import {
@@ -38,14 +25,11 @@ import type {
 } from './feishu-inbox.js';
 import type { FollowUpMode } from './types.js';
 
-/** 2.7 durable Inbox 控制器的函数族签名（索引引用避免在新模块重述）。 */
 type FeishuInboxController = ReturnType<typeof createFeishuInboxController>;
 
 /**
- * src/feishu.ts sendTextToChat 抛出的文本投递错误类（构造签名注入）。
- * feishu.ts 的 FeishuTextDeliveryError 类未导出（本单元不得扩宽 feishu.ts
- * 导出面）；段内 instanceof 身份判定经注入的构造引用保持与抛出侧同一类，
- * outcome 语义（rejected=可安全重排队 / uncertain=须人工核对）原文保留。
+ * feishu.ts 的文本投递错误类，经构造函数注入供 instanceof 判定。
+ * outcome：rejected=可安全重排队 / uncertain=须人工核对。
  */
 export type FeishuTextDeliveryErrorCtor = new (
   message: string,
@@ -97,27 +81,22 @@ function parseFeishuSlashCommandCheckpoint(
     : undefined;
 }
 
-/** 斜杠段搬运体的入参（依赖显式参数化，见模块头注）。 */
 export interface FeishuCommandDispatchInput {
   /** durable Inbox 认领行（检查点 fenced 写与终态记账的键）。 */
   claim: ClaimedChannelInboxItem;
-  /** 入站消息载荷（终态记账沿原文传参）。 */
+  /** 入站消息载荷。 */
   payload: IncomingMessagePayload;
-  /** 会话 JID（命令回调与日志沿原文）。 */
+  /** 会话 JID。 */
   chatJid: string;
-  /** 消息 id（日志沿原文）。 */
+  /** 消息 id。 */
   messageId: string;
-  /** 发送者 open_id（onCommand 沿原文传参）。 */
+  /** 发送者 open_id。 */
   senderOpenId: string;
-  /** @ 信息（onCommand 沿原文传参）。 */
+  /** @ 信息。 */
   mentions?: FeishuMentionLike[];
-  /**
-   * 飞书路由目标。feishu.ts 的 FeishuRouteTarget 接口未导出（本单元不得
-   * 扩宽 feishu.ts 导出面），此处按搬运体实际消费的字段（仅 .raw）结构
-   * 重述，调用侧整对象传入结构兼容（2.9 同款处置）。
-   */
+  /** 飞书路由目标，这里只用到 raw。 */
   messageRouteTarget: { raw: string };
-  /** ConnectOptions.onCommand 回调；未注册即 undefined，段内守卫原文保留。 */
+  /** 连接的 onCommand 回调；未注册即 undefined。 */
   onCommand:
     | ((
         chatJid: string,
@@ -130,11 +109,11 @@ export interface FeishuCommandDispatchInput {
   text: string;
   /** feishu.ts 工厂内 sendTextToChat（回复 / 提示投递与超时语义由其承载）。 */
   sendTextToChat: (chatId: string, text: string) => Promise<void>;
-  /** 2.7 durable Inbox 终态记账（complete）。 */
+  /** 终态记账：complete。 */
   completeClaimedInbound: FeishuInboxController['completeClaimedInbound'];
-  /** 2.7 durable Inbox 终态记账（fail，含 retry 与重试延迟语义）。 */
+  /** 终态记账：fail（含 retry 与重试延迟）。 */
   failClaimedInbound: FeishuInboxController['failClaimedInbound'];
-  /** 2.7 心跳停搏（lost-lease 弃权白名单分支的原文调用）。 */
+  /** 心跳停搏（lost-lease 弃权时调用）。 */
   stopInboxHeartbeat: FeishuInboxController['stopInboxHeartbeat'];
   /** feishu.ts 文本投递错误类身份（段内 instanceof 判定注入）。 */
   FeishuTextDeliveryError: FeishuTextDeliveryErrorCtor;

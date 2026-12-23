@@ -1,11 +1,6 @@
 /**
- * QQ 富媒体发送与附件下载（原 src/qq.ts 模块级“QQ File Upload Types &
- * Constants”与“Chunked Upload Utilities”两段 qq.ts:62-241，及
- * createQQConnection 工厂内 uploadCache 状态簇 qq.ts:405-473 与
- * Image Sending / Chunked File Upload / File Download 三段
- * qq.ts:528-1023，ISSUE-12 单元 2.13 原文搬运）。
+ * QQ 富媒体发送与附件下载。
  *
- * 职责：
  *   - uploadCache：同内容文件 TTL 内免重传（容量 500，懒淘汰 + 半数丢弃）；
  *   - uploadMedia / sendQQImageMessage：图片直传（10MB 上限）；
  *   - 分片上传链：qqUploadPrepare → putToPresignedUrl → qqUploadPartFinish
@@ -15,23 +10,8 @@
  *     跟随 + MAX_FILE_SIZE 上限）、类型探测、落盘与文件文本内联
  *     （?? 回退仅路径标记）。
  *
- * 依赖注入（闭包依赖显式参数化，feishu 系列同款机械替换）：
- *   - api.apiRequest：2.12 createQQApi 返回面的结构子集，同名解构；
- *   - getNextMsgSeq：2.16 门面转发状态（msgSeqCounters 本体留 src/qq.ts），
- *     同名参数注入，sendQQImageMessage / sendQQFileMessage 的 msg_seq
- *     计数调用逐字节保留。
- *
- * qqPartFinishPersistentRetry 的 setTimeout 轮询归本工厂所有：现状即不绑
- * WS stop 链（deadline 到点自然终止），原样保持（plan §4.2 风险注记）。
- *
- * QQApiError 自 './qq-api.js' import（2.12 已随唯一 throw 侧安家该模块），
- * qqUploadPartFinish / qqPartFinishPersistentRetry 的 instanceof 判定引用
- * 同一类身份，搬运体逐字节保留。
- *
- * processQQAttachment 的 opts 参数收窄为 QQMediaConnectOpts——src/qq.ts 的
- * QQConnectOpts（未导出）的结构子集，仅收附件处理实际消费的
- * resolveGroupFolder 字段；完整 QQConnectOpts 经结构化类型自然满足。
- * 搬运体除该类型注解外逐字节保留。
+ * qqPartFinishPersistentRetry 的 setTimeout 轮询不随 disconnect 停止，
+ * 到 deadline 自然终止。
  */
 import crypto from 'crypto';
 import fs from 'node:fs';
@@ -240,7 +220,11 @@ interface QQMediaConnectOpts {
 
 export function createQQMediaSender(
   api: QQMediaApi,
-  getNextMsgSeq: (chatId: string) => number,
+  postQQMessage: (
+    chatType: 'c2c' | 'group',
+    openid: string,
+    body: Record<string, unknown>,
+  ) => Promise<void>,
 ) {
   const { apiRequest } = api;
 
@@ -379,19 +363,10 @@ export function createQQMediaSender(
     caption?: string,
   ): Promise<void> {
     const fileInfo = await uploadMedia(chatType, openid, imageBuffer);
-    const chatKey = `${chatType}:${openid}`;
-    const msgSeq = getNextMsgSeq(chatKey);
-
-    const endpoint =
-      chatType === 'c2c'
-        ? `/v2/users/${openid}/messages`
-        : `/v2/groups/${openid}/messages`;
-
-    await apiRequest('POST', endpoint, {
+    await postQQMessage(chatType, openid, {
       msg_type: 7, // rich media
       media: { file_info: fileInfo },
       content: caption || '',
-      msg_seq: msgSeq,
     });
   }
 
@@ -667,19 +642,10 @@ export function createQQMediaSender(
     const fileType = getQQMediaFileType(fileName);
     const fileInfo = await chunkedUpload(chatType, openid, filePath, fileType);
 
-    const chatKey = `${chatType}:${openid}`;
-    const msgSeq = getNextMsgSeq(chatKey);
-
-    const endpoint =
-      chatType === 'c2c'
-        ? `/v2/users/${openid}/messages`
-        : `/v2/groups/${openid}/messages`;
-
-    await apiRequest('POST', endpoint, {
+    await postQQMessage(chatType, openid, {
       msg_type: 7,
       media: { file_info: fileInfo },
       content: '',
-      msg_seq: msgSeq,
     });
   }
 

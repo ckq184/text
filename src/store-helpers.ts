@@ -1,12 +1,11 @@
+import type Database from 'better-sqlite3';
+
 /**
  * Tiny shared helpers for the SQLite-backed stores
  * (memory-store / owner-profile-store / channel-reliability-store).
  *
- * ISSUE-11 B6 convergence: each store previously carried its own verbatim
- * `nowIso` and `requireDatabase` copies. The error text below is contract —
- * existing callers and tests match on the exact
- * "<store label> store is not initialized" wording, so the label is
- * parameterized instead of rewritten.
+ * The error text below is contract — existing callers and tests match on the
+ * exact "<store label> store is not initialized" wording.
  */
 
 /** Current time in ISO 8601 (UTC). */
@@ -27,4 +26,16 @@ export function requireDatabase<T extends object>(
     throw new Error(`${storeLabel} store is not initialized`);
   }
   return db;
+}
+
+interface SqliteStatement {
+  run(...params: unknown[]): { changes: number };
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+}
+
+export interface SqliteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): SqliteStatement;
+  transaction: InstanceType<typeof Database>['transaction'];
 }

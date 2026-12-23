@@ -1,8 +1,4 @@
-/**
- * Shared IM utilities extracted from qq.ts / wechat.ts
- * to eliminate code duplication.
- *
- */
+/** Shared IM utilities. */
 
 // ── Markdown → Plain Text ────────────────────────────────
 

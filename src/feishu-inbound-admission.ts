@@ -1,25 +1,18 @@
 /**
- * 飞书入站三段准入决策（原 createFeishuConnection 工厂内
- * processClaimedIncomingMessage 主管道三段，ISSUE-12 单元 2.8 原文搬运）。
- *
- * 三段在主管道中彼此不连续（受众门与 mention 门之间隔着斜杠指令段，后者
- * 属单元 2.10），故拆为三个决策函数、共用一个工厂：
+ * 飞书入站三段准入决策。受众门与 mention 门之间隔着斜杠指令段，所以拆成
+ * 三个决策函数、共用一个工厂：
  *   - 受众门（audience gate）：isSenderAllowedInGroup fail-closed；群聊且
  *     @bot 的拒绝消息补一个 SILENT 反应，让"静默丢弃"可被群里观察；
- *   - mention 门（fail-closed）：evaluateMentionGate 纯函数决策；botOpenId
- *     缺失时经 ensureBotOpenIdFresh 触发后台 lazy refetch 自愈，warn 日志按
- *     BOT_INFO_MISSING_WARN_INTERVAL_MS 节流（节流计数原为 feishu.ts 工厂
- *     let 闭包，随本单元迁入本工厂，每连接一份、生命周期不变）；
+ *   - mention 门（fail-closed）：botOpenId 缺失时经 ensureBotOpenIdFresh 触发
+ *     后台 lazy refetch 自愈，warn 日志按 BOT_INFO_MISSING_WARN_INTERVAL_MS
+ *     节流（节流计数每连接一份）；
  *   - 路由准入 + P2P bootstrap：群聊先 stripLeadingBotMention 归一；首条
  *     P2P DM 即 "bot added" 自举信号（onNewChat / onP2pSender），再经
  *     resolveAdmittedChannelRoute fail-closed。
  *
- * 边界（近纯决策模块）：决策体及其伴生观察/自愈侧效（SILENT 反应、节流
- * 告警、lazy refetch、bootstrap 注册、@bot 前缀归一）随本模块；claim 终态
- * 记账（ignoreClaimedInbound 调用与 return 控制流）留在
- * processClaimedIncomingMessage 按 verdict 分支沿用原文——claim 生命周期
- * 契约由 tests/feishu-inbox-claim-lifecycle.test.ts 锁定，
- * P2P 自举顺序由 tests/feishu-route-safety.test.ts 锚定本模块切片。
+ * claim 终态记账与 return 控制流留在 processClaimedIncomingMessage，按
+ * verdict 分支处理；契约由 tests/feishu-inbox-claim-lifecycle.test.ts 与
+ * tests/feishu-route-safety.test.ts 锁定。
  */
 import { logger } from './logger.js';
 import {

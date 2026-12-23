@@ -1,8 +1,7 @@
 /**
  * Feishu Card Backends
  *
- * CardKit v1 / streaming-mode backends and the multi-card manager, moved
- * verbatim from src/feishu-streaming-card.ts (SLIM-11b).
+ * CardKit v1 / streaming-mode backends and the multi-card manager.
  *
  * Dependency direction: this module → ./feishu-card-shared.js. It must never
  * import ./feishu-streaming-card.js.

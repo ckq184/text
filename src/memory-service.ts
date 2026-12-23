@@ -275,6 +275,18 @@ function mutationContext(input: WorkspaceMemoryMutationRequest) {
   };
 }
 
+function mutationResult(result: {
+  store: { revision: number };
+  item: WorkspaceMemoryItem;
+  replayed: boolean;
+}) {
+  return {
+    storeRevision: result.store.revision,
+    item: result.item,
+    replayed: result.replayed,
+  };
+}
+
 function requestHash(value: unknown): string {
   return crypto
     .createHash('sha256')
@@ -409,11 +421,7 @@ export function createWorkspaceMemory(
       idempotencyKey: input.idempotencyKey,
       requestHash: requestHash(value),
     });
-    return {
-      storeRevision: result.store.revision,
-      item: result.item,
-      replayed: result.replayed,
-    };
+    return mutationResult(result);
   } catch (error) {
     translateStoreError(error);
   }
@@ -490,11 +498,7 @@ export function updateWorkspaceMemory(
         patch,
       }),
     });
-    return {
-      storeRevision: result.store.revision,
-      item: result.item,
-      replayed: result.replayed,
-    };
+    return mutationResult(result);
   } catch (error) {
     translateStoreError(error);
   }
@@ -532,11 +536,7 @@ export function forgetWorkspaceMemory(
         reason: input.reason ?? null,
       }),
     });
-    return {
-      storeRevision: result.store.revision,
-      item: result.item,
-      replayed: result.replayed,
-    };
+    return mutationResult(result);
   } catch (error) {
     translateStoreError(error);
   }

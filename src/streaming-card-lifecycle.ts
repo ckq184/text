@@ -8,22 +8,17 @@ import { logger } from './logger.js';
 import type { StreamEvent } from './stream-event.types.js';
 
 /**
- * ISSUE-12 波 6 单元 6.2：流式卡生命周期（M12 建卡 / M13 回滚 / M35 五分支
- * 收尾）自 src/index.ts 的 processGroupMessages / processAgentConversation
- * 两侧镜像收敛（原文搬运）。M24 卡喂入与 usage 补丁（target-ref /
- * pending-flag）及其余深水区镜像族（M7/M11/M16/M17/M22/M24/M27/M30/M36）
- * 经用户拍板"接受现状，修订收官"（2026-11-22）维持两侧现状，不迁本模块
- * ——见 docs/issues/ISSUE-12-structural-refactor.md 交付记录。
- * 例外（NEW-05）：主对话路径流式事件入口的会话清理判定、正文 append 守卫与
- * runEnded 迟到回调判定抽为本模块的纯函数（index.ts 加载即执行 main()，
- * 内联逻辑无法单测）；对话型 Agent 路径与 feeder 写入动作本身未迁。
+ * 流式卡生命周期（建卡 / 回滚 / 五分支收尾），主对话与对话型 Agent 共用。
+ * 流式事件入口的会话清理判定、正文 append 守卫与 runEnded 迟到回调判定也在
+ * 这里（index.ts 加载即执行 main()，内联逻辑无法单测）。
  *
- * 两侧差异全部经参数注入：
- * - 分歧① suppressOnRetry：A 重试轮静默不建卡（true）/ B 无此判断（false）；
- * - 分歧④ silentSuccess：A 以「本轮从未发过可见回复」判定 / B 以「cursor
- *   未提交」判定，调用方算好布尔传入；
- * - 其余微差（建卡目标 jid、error/closed 探针、silent 失败兜底是否先
- *   abort、日志文案与字段）均为同级参数。
+ * 其余两侧相似的流程已决定维持现状，不再合并，见
+ * docs/issues/ISSUE-12-structural-refactor.md。
+ *
+ * 两侧差异经参数注入：
+ * - suppressOnRetry：主对话重试轮静默不建卡（true），对话型 Agent 为 false；
+ * - silentSuccess：主对话以「本轮从未发过可见回复」判定，对话型 Agent 以
+ *   「cursor 未提交」判定，由调用方算好传入。
  */
 
 /** 分歧①：重试轮是否静默（不建卡）。A=true，B=false。 */
@@ -125,11 +120,11 @@ export function readStreamingSessionState(
 }
 
 /**
- * NEW-05：主对话路径流式事件入口的会话清理判定（原 src/index.ts 内联分支）。
+ * NEW-05：主对话路径流式事件入口的会话清理判定。
  *
  * 飞书卡片惰性创建：回合开始时会话已存在但状态为 idle（`isActive()` 为假），
- * 直到首次写入才 `beginCreation()`。旧判定把 `!isActive()` 一律当作「已结束」
- * 清掉，于是首个流式事件到达即销毁会话，整回合无卡可喂、最终退化为静态消息。
+ * 直到首次写入才 `beginCreation()`。不能把 `!isActive()` 一律当作「已结束」
+ * 清掉，否则首个流式事件到达即销毁会话，整回合无卡可喂、最终退化为静态消息。
  *
  * 只清理已发出且已终止（completed / aborted）的会话：
  * - active（creating / streaming）：正常喂卡，不清理；

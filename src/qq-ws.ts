@@ -1,32 +1,12 @@
 /**
- * QQ Bot WebSocket 会话与重连调度（原 src/qq.ts createQQConnection 工厂内
- * “WebSocket Connection”段 qq.ts:287-606，及模块级常数 qq.ts:43-65 与
- * QQWsPayload 接口 qq.ts:138-143，ISSUE-12 单元 2.14 原文整簇搬运）。
+ * QQ Bot WebSocket 会话与重连调度。
  *
- * 整簇内聚（plan §4.2：禁止只抽一半）：clearTimers / stopWatchdog /
- * startWatchdog / sendWs / startHeartbeat / connectWs / handleWsMessage /
- * scheduleReconnect 互递归成环——close/error 防双计数注释随体搬运；
- * scheduleReconnect 的 reconnectTimer 回调引用 connectWs，connectWs 的
- * close handler 引用 scheduleReconnect。
+ * 各函数互递归成环（reconnectTimer 回调引用 connectWs，connectWs 的 close
+ * handler 引用 scheduleReconnect），须放在一起。可变状态留在 src/qq.ts，由
+ * connect() / disconnect() 复位和清理，本模块经访问器读写；await 之后要用
+ * getX() 取当前值，不要缓存。
  *
- * 闭包状态盘点（feishu-ws-lifecycle 同款）：ws / heartbeatTimer /
- * reconnectTimer / watchdogTimer / reconnectAttempts / lastSequence /
- * sessionId / resumeGatewayUrl / quickDisconnectCount / lastConnectTime /
- * keepaliveMode / lastErrorIsTransient / stopping / readyFired 共 14 个
- * 可变 let 本体留守 src/qq.ts 状态装配区——connect() / disconnect() 门面
- * 的复位与清理行因此逐字节不变；本模块经 get/set 访问器对读写
- *（stopping 为门面独写，故本簇只读）。机械替换语法三类：读 → getX()
- * 内联（await 附近保持活读语义）；写 → setX(v)；构造赋值 → 局部 const
- * 捕获 + setX（定时器/ws 赋值缩进零漂移）。
- *
- * 依赖注入：getAccessToken / resetToken（2.11 qq-token）、getGatewayUrl
- *（2.12 qq-api）、isConnected 门面前向引用（闭包延迟求值，运行时序
- * 不变）、onC2CMessage / onGroupMessage（OP_DISPATCH 分发，2.15 handler
- * 本体留 src/qq.ts；opts 为完整 QQConnectOpts 的运行时透传值，经 any
- * 形参保持 qq.ts 侧 handler 的完整类型——函数逆变约束下的最小形态）。
- *
- * clearTimers 只清心跳与重连定时器（现状即如此）；media sender 的
- * persistent retry setTimeout（2.13）与本簇 stop 链无关，互不触碰。
+ * clearTimers 只清心跳与重连定时器，不影响 qq-media 的 persistent retry。
  */
 import WebSocket from 'ws';
 import { logger } from './logger.js';
@@ -76,13 +56,8 @@ interface QQWsConnectOpts {
 }
 
 /**
- * WS 簇外置状态与依赖的访问器集（14 个 let 本体留 src/qq.ts 状态区，
- * feishu-ws-lifecycle 同款；门面复位行因此逐字节不变）。
- *
- * onC2CMessage / onGroupMessage：2.15 入站 handler（本体留 src/qq.ts）。
- * opts 形参为完整 QQConnectOpts 的运行时透传值——本簇仅直接消费 onReady，
- * any 形参使 qq.ts 侧 handler 保持完整类型（函数逆变约束：子集形参无法
- * 接住完整类型的 handler，any 为最小机械形态，运行时值即完整 opts）。
+ * WS 簇的外置状态与依赖。opts 用 any：本模块只直接使用 onReady，其余字段
+ * 原样传给 qq.ts 的 handler，子集类型接不住完整类型的 handler（函数逆变）。
  */
 export interface QQWsSessionState {
   getWs: () => WebSocket | null;

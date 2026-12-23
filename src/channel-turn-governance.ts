@@ -8,16 +8,13 @@ import { STEERED_CARD_REASON } from './reply-projection-delivery.js';
 import type { StreamingSession } from './im-channel.js';
 
 /**
- * ISSUE-12 波 6 单元 6.4：ChannelTurnRuntime 集合编排自 src/index.ts 的
- * processGroupMessages / processAgentConversation 两侧镜像收敛（原文搬运）。
+ * 渠道回合（ChannelTurnRuntime 集合）的收尾编排，主对话与对话型 Agent 共用。
  *
- * 两侧差异全部经参数注入：
- * - 分歧②（拍板①）：complete 台账载荷键 A=sentReply / B=replyDelivered——经
- *   completePayloadKey 参数化保留原名，不统一、不做 DB 兼容读取；
- * - runtime/scope/ack/rejected 四张表与 healthy 集合由调用方持有（Map/Set 按
- *   引用读写），needsManualReconciliation 为调用方闭包旗标、经回调置位；
- * - manual-reconciliation 通知（index.ts 本地函数）与指标清理经回调注入；
- * - 日志文案与基础字段（B 含 agentId）参数化。
+ * 两侧差异经参数注入：
+ * - complete 台账载荷键：主对话写 sentReply，对话型 Agent 写 replyDelivered。
+ *   两个名字都已落库，经 completePayloadKey 保留，不统一、不做兼容读取；
+ * - runtime/scope/ack/rejected 四张表与 healthy 集合由调用方持有（按引用读写）；
+ * - manual-reconciliation 通知与指标清理经回调注入；日志文案与字段参数化。
  */
 
 export interface ChannelManualReconciliationNoticeArgs {

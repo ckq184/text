@@ -1,7 +1,4 @@
-/**
- * Mutation-gate and IPC-delivery support for GroupQueue.
- * Moved verbatim from group-queue.ts; see docs/SLIM-08-plan.md.
- */
+/** Mutation-gate and IPC-delivery support for GroupQueue. */
 import fs from 'fs';
 import path from 'path';
 import { isRealIpcDir, writeIpcSentinel } from './ipc/safe-ipc-fs.js';

@@ -1,35 +1,15 @@
 /**
- * WeChat iLink 入站消息管线（原 src/wechat.ts createWeChatConnection 工厂内
- * “Message Processing”段 processMessage（原 wechat.ts:558-808，约 250 行：
- * bot 自身跳过 + dedup + 时效过滤、/pair 共享解析、未授权拒绝冷却 +
- * resolveAdmittedChannelRoute 准入、斜杠指令、媒体循环、store / broadcast /
- * notify / onAgentMessage），及仅该段消费的模块级素材——extractTextContent /
- * dedupKey 助手（消息类型共用 ./wechat-types.ts）、db 三写
- * 函数 / notifyNewImMessage / broadcastNewMessage / markdownToPlainText /
- * channel-admission 两解析共五组 import——ISSUE-12 单元 2.20
- * 原文搬运）。
+ * WeChat iLink 入站消息管线：bot 自身跳过 + dedup + 时效过滤、/pair、未授权
+ * 拒绝冷却、路由准入、斜杠指令、媒体、store / broadcast / notify /
+ * onAgentMessage。
  *
- * 搬运体保真：processMessage 函数体零机械替换——全部闭包标识符经 deps
- * 同名解构绑定（dedup / knownJids / contextTokenCache / rejectTimestamps /
- * REJECT_COOLDOWN_MS / sendMessageApi / processImageItem / processFileItem）；
- * 唯一替换是 opts 形参类型收窄为 WeChatInboundConnectOpts 结构子集
- *（2.15 qq-inbound ④同款，完整 WeChatConnectOpts 经结构化类型自然满足）。
+ * dedup / knownJids / contextTokenCache / rejectTimestamps 由 src/wechat.ts
+ * 持有，并在 connect / disconnect 时清理；contextTokenCache 与发送链是同一个
+ * Map，这里写入、发送时读取。
  *
- * 状态留守+引用注入（2.15 qq-inbound 同款）：四状态簇本体留守
- * src/wechat.ts 状态区，REJECT_COOLDOWN_MS 改由 ./im-inbound-pipeline
- * 导出后同名注入——connect / disconnect 的清理行因此逐字节不变；
- * contextTokenCache 与 2.18 createWeChatSender 的 contextTokens 注入为
- * 同一 Map 实例，processMessage 的 set 写点即该缓存本体，写读语义不变。
- *
- * 依赖注入：sendMessageApi（2.18 createWeChatSender 返回面）、
- * processImageItem / processFileItem（2.19 createWeChatMedia 返回面）经
- * deps 同名透传；MESSAGE_TYPE_BOT / MESSAGE_ITEM_TYPE_TEXT / IMAGE / FILE
- * 常数自 wechat-outbound sibling import（2.18 已安家该处）。
- *
- * 锚点：channel-attachment-routing-order 的微信路由顺序契约
- *（isChatAuthorized → resolveAdmittedChannelRoute → storeChatMetadata /
- * processImageItem）与 channel-pairing-uniform 的 /pair 接线断言随本单元
- * 等强改锚本模块，断言文本逐字不变（2.15 体例）。
+ * 路由顺序（isChatAuthorized → resolveAdmittedChannelRoute →
+ * storeChatMetadata / processImageItem）由
+ * tests/channel-attachment-routing-order.test.ts 锁定。
  */
 import { storeChatMetadata, updateChatName } from './db.js';
 import { logger } from './logger.js';
@@ -83,19 +63,14 @@ interface WeChatInboundConnectOpts {
   onContextToken?: (userId: string, token: string) => void;
 }
 
-/**
- * 留守闭包状态与跨模块返回面的访问器集（本体留 src/wechat.ts 状态区，
- * 2.15 qq-inbound 同款）。contextTokenCache 与 2.18 createWeChatSender 的
- * contextTokens 注入为同一 Map 实例；dedup 仅声明 processMessage 消费的
- * isDuplicate / markSeen（完整 createDedupCache 返回面结构化满足）。
- */
+/** 留在 src/wechat.ts 的状态，以及发送、媒体模块提供的函数。 */
 export interface WeChatInboundDeps {
   sendMessageApi: (
     toUserId: string,
     contextToken: string,
     text: string,
   ) => Promise<void>;
-  /** 2.19 media 的图片项处理入口；msgIdentifier / groupFolder 形参原样。 */
+  /** 图片项处理入口。 */
   processImageItem: (
     item: MessageItem,
     msgIdentifier: string,
@@ -104,7 +79,7 @@ export interface WeChatInboundDeps {
     attachmentEntry?: { type: string; data: string; mimeType: string };
     textPrefix?: string;
   }>;
-  /** 2.19 media 的文件项处理入口；groupFolder 形参原样。 */
+  /** 文件项处理入口。 */
   processFileItem: (
     item: MessageItem,
     groupFolder: string | undefined,

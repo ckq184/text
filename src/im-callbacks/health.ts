@@ -9,7 +9,7 @@ import { getImCallbacksHost } from './host.js';
 const imHealthCheckFailCounts = new Map<string, number>();
 const IM_HEALTH_CHECK_FAIL_THRESHOLD = 3;
 
-/** THESIS-31：软解绑、整组移除与命令运行时共用同一处健康检查计数复位。 */
+/** 软解绑、整组移除与命令运行时共用同一处健康检查计数复位。 */
 export function clearImHealthCheckFailureCount(jid: string): void {
   imHealthCheckFailCounts.delete(jid);
 }

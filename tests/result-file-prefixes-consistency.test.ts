@@ -57,7 +57,7 @@ function extractLiteralWriteTypes(source: string): string[] {
 /**
  * 动态 type 调用：writeTaskResult(tasksDir, data.type, …)。写入文件名前缀由
  * 运行时 data.type 决定，其取值受限于所在 switch case 标签——逐行扫描，把每处
- * 动态调用关联到最近一个 case 标签。
+ * 动态调用（或统一回执的 respond(…)）关联到最近一个 case 标签。
  */
 function extractCaseLabelledDynamicWriteTypes(source: string): string[] {
   const labels: string[] = [];
@@ -68,7 +68,10 @@ function extractCaseLabelledDynamicWriteTypes(source: string): string[] {
       currentCase = caseMatch[1];
       continue;
     }
-    if (/writeTaskResult\(tasksDir, data\.type,/.test(line) && currentCase) {
+    if (
+      /writeTaskResult\(tasksDir, data\.type,|return respond\(/.test(line) &&
+      currentCase
+    ) {
       labels.push(currentCase);
     }
   }
@@ -98,7 +101,7 @@ describe('orphan result file cleanup prefix consistency (ISSUE-05 §1)', () => {
 
   test('every case label with a dynamic data.type write is in the list', () => {
     const caseLabels = extractCaseLabelledDynamicWriteTypes(builderOpsSource);
-    expect(caseLabels.length).toBeGreaterThan(0);
+    expect(caseLabels).toHaveLength(7);
     const missing = [...new Set(caseLabels)].filter(
       (label) => !prefixes.includes(`${label}_result_`),
     );

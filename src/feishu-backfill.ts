@@ -6,23 +6,14 @@ import type {
   IncomingMessagePayload,
 } from './feishu-inbox.js';
 
-// 飞书 im.v1.message.list 翻页回填（原 createFeishuConnection 工厂内闭包，
-// ISSUE-12 单元 2.3 原文搬运）。外层 client 为可变 let，经 getClient 访问器
-// 注入；knownChatIds / chatTypeById / reliabilityAccountId / toEpochMs /
-// handleIncomingMessage 为工厂闭包绑定，经 deps 同名注入（搬运体内引用逐字节
-// 不变）。防重入标志 backfillRunning 仍留在 src/feishu.ts（connect() 复位语义
-// 不变），经 isBackfillRunning / setBackfillRunning 访问器对读写。
+// 飞书 im.v1.message.list 翻页回填。防重入标志 backfillRunning 留在 src/feishu.ts
+// （connect() 会复位它），经访问器读写。
 
 const BACKFILL_LOOKBACK_MS = 5 * 60 * 1000;
 const BACKFILL_PAGE_SIZE = 50;
 const BACKFILL_MAX_PAGES_PER_CHAT = 5;
-// durable 游标的 scope 键（持久键，值不得变更；feishu.ts 的 inbox 进度块共用，
-// 故导出回接）。原 feishu.ts:235 随块迁移。
+// durable 游标的 scope 键（持久键，值不得变更；feishu.ts 的 inbox 进度块共用）。
 export const FEISHU_CURSOR_SCOPE = 'chat_messages';
-
-// FeishuMentionLike / IncomingMessagePayload 的本地结构副本已随 ISSUE-12
-// 单元 2.7 收编：两接口现由 ./feishu-inbox.ts 导出（type-only import，无
-// 运行时环；feishu-inbox 对本文件的 FEISHU_CURSOR_SCOPE 运行时依赖不回环）。
 
 export interface FeishuBackfillDeps {
   getClient: () => lark.Client | null;

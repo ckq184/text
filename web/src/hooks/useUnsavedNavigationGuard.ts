@@ -8,15 +8,8 @@ import {
 } from 'react-router-dom';
 import { createUnsavedNavigationGuard } from '../utils/unsaved-navigation';
 
-// ISSUE-12 波 5 单元 5.1：未保存导航守卫自 web/src/pages/AgentProfilesPage.tsx
-// 原文搬运（原 202-220 的 navigationGuardRef/setAllowedSearchParams 与
-// 550-588 的 shouldBlockNavigation/useBlocker/useBeforeUnload/阻断确认效应/
-// ?create=1 路由效应）。两处留痕适配：①hasUnsavedChanges 经 getter 注入
-// （页面该值在 hook 调用点之后才算出，两个回调体内改为惰性取值、deps 数组
-// 相应改 [getHasUnsavedChanges]——阻断判定与 beforeunload 语义逐字节等价，
-// 仅回调重建频率由值变化驱动改为每渲染，useBlocker/useBeforeUnload 行为
-// 无差）；②?create=1 效应的 requestBlankDraft 经参数注入（页面状态声明
-// 先于本 hook 调用点，见页面内接线注释）。其余搬运体逐字节一致。
+// 未保存导航守卫，以及 ?create=1 路由。hasUnsavedChanges 在 hook 调用点之后
+// 才算出，所以经 getter 惰性取值。
 
 export interface UseUnsavedNavigationGuardInput {
   getHasUnsavedChanges: () => boolean;

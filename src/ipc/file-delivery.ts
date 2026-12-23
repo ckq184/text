@@ -18,20 +18,7 @@ import {
 import { isRealpathInside } from '../utils.js';
 import type { IpcChannelOutboxDeliveryRef } from './delivery-deps.js';
 
-// ISSUE-12 波 4 单元 4.7：send_file case 体自 src/index.ts processTaskIpc
-// 的 switch 原文搬运（原 index.ts 11012-11359，348 行）。10 个外围局部量经
-// input 显式传参、同名解构使搬运体逐字节不变；12 项 index.ts 本地依赖
-// （writeTaskResult/taskRunAcceptsLateIpcOutput/getIpcDeliveryTargetGroup/
-// canSendCrossGroupMessage/resolveImRoute/channelOutboxRefForInput/
-// sendImWithRetry/sendTaskFileWithRetry/broadcastToOwnerIMChannels/
-// settleAndRecordTaskIpcDeliveries/REPLY_LIMIT_REACHED_ERROR）经 input 注入
-// 防环（4.3 同款）；可直引依赖（imManager/send-file-path 双解析/
-// isRealpathInside/broadcastToWebClients/resolveTaskRoutingDecision/
-// getTaskById/getChannelType/channelTurnScope/canDeliverTurnUtterance/
-// activeTurnOutputs）自各源模块 import（对 index.ts 零反向依赖已核）。
-// 唯一控制流改写：五处 case 级 `break;`（finishSendFile 早退路径）机械转
-// 换为 `return;`——switch 为 processTaskIpc 末语句，break≡return 语义等
-// 价，体内无内嵌循环/内嵌 switch（已逐处核实），尾随 break 留在壳层。
+// send_file 的 IPC 处理。index.ts 的依赖经 input 注入，避免成环。
 
 export interface IpcSendFileInput {
   /** processTaskIpc 解析出的 IPC 请求 JSON（结构类型同壳层，any 语义保留）。 */

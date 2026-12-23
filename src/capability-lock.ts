@@ -3,7 +3,10 @@ type LockState = {
   references: number;
 };
 
-const capabilityLocks = new Map<string, LockState>();
+type KeyedLocks = Map<string, LockState>;
+
+const capabilityLocks: KeyedLocks = new Map();
+const agentProfileLocks: KeyedLocks = new Map();
 
 /**
  * Single-account installs have one account-scoped capability store. The lock
@@ -12,11 +15,14 @@ const capabilityLocks = new Map<string, LockState>();
  */
 export const ACCOUNT_CAPABILITY_LOCK_KEY = 'account';
 
-async function acquireCapabilityLock(key: string): Promise<() => void> {
-  let state = capabilityLocks.get(key);
+async function acquireLock(
+  locks: KeyedLocks,
+  key: string,
+): Promise<() => void> {
+  let state = locks.get(key);
   if (!state) {
     state = { tail: Promise.resolve(), references: 0 };
-    capabilityLocks.set(key, state);
+    locks.set(key, state);
   }
   state.references += 1;
   const previous = state.tail;
@@ -33,29 +39,46 @@ async function acquireCapabilityLock(key: string): Promise<() => void> {
     released = true;
     releaseGate();
     state!.references -= 1;
-    if (state!.references === 0 && capabilityLocks.get(key) === state) {
-      capabilityLocks.delete(key);
+    if (state!.references === 0 && locks.get(key) === state) {
+      locks.delete(key);
     }
   };
 }
 
 /**
- * Serializes Agent policy validation/commit with capability mutations. Keys
- * are acquired lexically so a future multi-key operation cannot deadlock with
- * single-key mutations.
+ * Multiple keys are always acquired in lexical order, so opposite A→B/B→A
+ * operations cannot deadlock. References include queued holders and are
+ * removed in the exceptional path as well as success.
  */
-export async function withCapabilityScopeLocks<T>(
+async function withKeyedLocks<T>(
+  locks: KeyedLocks,
   keys: string[],
   operation: () => Promise<T> | T,
 ): Promise<T> {
   const ordered = Array.from(new Set(keys)).sort();
   const releases: Array<() => void> = [];
   try {
-    for (const key of ordered) releases.push(await acquireCapabilityLock(key));
+    for (const key of ordered) releases.push(await acquireLock(locks, key));
     return await operation();
   } finally {
     for (let index = releases.length - 1; index >= 0; index -= 1) {
       releases[index]();
     }
   }
+}
+
+/** Serializes Agent policy validation/commit with capability mutations. */
+export function withCapabilityScopeLocks<T>(
+  keys: string[],
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  return withKeyedLocks(capabilityLocks, keys, operation);
+}
+
+/** Serialize membership/config mutations by top-level AgentProfile. */
+export function withAgentProfileLocks<T>(
+  profileIds: string[],
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  return withKeyedLocks(agentProfileLocks, profileIds, operation);
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Trash2, Upload, User } from 'lucide-react';
 import { toast } from 'sonner';
+import { acceptAvatarFile } from '../../utils/avatar-file';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -61,18 +62,7 @@ export function ProfileSection() {
     if (!file) return;
     event.target.value = '';
 
-    if (file.size > 3 * 1024 * 1024) {
-      toast.error('图片文件不能超过 3MB');
-      return;
-    }
-    if (
-      !['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(
-        file.type,
-      )
-    ) {
-      toast.error('仅支持 jpg、png、gif、webp 格式');
-      return;
-    }
+    if (!acceptAvatarFile(file)) return;
 
     setUploading(true);
     try {

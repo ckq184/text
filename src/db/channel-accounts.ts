@@ -1,9 +1,4 @@
-/**
- * 渠道账号领域访问器：渠道账号 CRUD 与行映射。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。连接由 `src/db.ts` 绑定，本模块
- * 经 `getDatabase()` 取用；`src/db.ts` 是唯一对外入口。
- */
+/** 渠道账号领域访问器。连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。 */
 
 import crypto from 'crypto';
 import { ChannelAccount, ChannelProvider } from '../types.js';

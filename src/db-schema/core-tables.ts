@@ -1,13 +1,7 @@
 import type { DbMigrationContext } from './context.js';
 
-// ISSUE-12 波 3 单元 3.1：initDatabase 基础表族自 src/db.ts 原文搬运
-// （原 db.ts 531-779：chats/messages/scheduled_tasks/task_run_logs/
-// task_runs 建表与"State tables (replacing JSON files)"第二组 CREATE IF
-// NOT EXISTS，全部为无门控幂等建表，每次启动重放）。搬运体逐字节一致，
-// 唯一改写是函数体首行同名解构 const { db } = ctx——所有 db.exec 调用点
-// 零改动。编排壳（db.ts initDatabase）在 FK 门（原 485-530）之后构造
-// DbMigrationContext 并按原行序调用本 step，一段不换位；后续单元同款
-// 约定逐段吸收原 781-2555。
+// 基础表族：chats/messages/scheduled_tasks/task_run_logs/task_runs 与状态表。
+// 全部是无门控的 CREATE IF NOT EXISTS，每次启动重放。
 
 export function ensureCoreTables(ctx: DbMigrationContext): void {
   const { db } = ctx;

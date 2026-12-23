@@ -1471,6 +1471,29 @@ export function buildContainerArgs(
   return args;
 }
 
+function clearSessionAfterProviderSwitch(
+  folder: string,
+  agentId: string | undefined,
+  previousProviderId: string | null | undefined,
+  providerId: string | null,
+): void {
+  logger.info(
+    {
+      groupFolder: folder,
+      agentId: agentId || null,
+      previousProviderId,
+      providerId,
+    },
+    'Clearing Claude session after switching providers',
+  );
+  // deleteSession removes the whole sessions row, including the provider_id
+  // binding trySelectPoolProvider just wrote. Re-bind the freshly-selected
+  // provider so the next turn stays sticky to it instead of degrading to a
+  // fresh pool pick.
+  deleteSession(folder, agentId);
+  if (providerId) setSessionProviderId(folder, agentId, providerId);
+}
+
 /** Runs in `finally`, so it also covers failures during setup or spawn. */
 function releaseRunResources(
   scope: WorkspaceMemoryCapabilityScope,
@@ -1521,23 +1544,12 @@ export async function runContainerAgent(
   let providerFailureReported = false;
   let providerFailureTerminal: boolean | undefined;
   if (poolResult?.resetSession && input.sessionId) {
-    logger.info(
-      {
-        groupFolder: group.folder,
-        agentId: sessionAgentId || null,
-        previousProviderId: poolResult.previousProviderId,
-        providerId: selectedProfileId,
-      },
-      'Clearing Claude session after switching providers',
+    clearSessionAfterProviderSwitch(
+      group.folder,
+      sessionAgentId,
+      poolResult.previousProviderId,
+      selectedProfileId,
     );
-    // deleteSession removes the whole sessions row, including the provider_id
-    // binding trySelectPoolProvider just wrote. Re-bind the freshly-selected
-    // provider so the next turn stays sticky to it instead of degrading to a
-    // fresh pool pick.
-    deleteSession(group.folder, sessionAgentId);
-    if (selectedProfileId) {
-      setSessionProviderId(group.folder, sessionAgentId, selectedProfileId);
-    }
     input = { ...input, sessionId: undefined };
   }
 
@@ -2218,22 +2230,12 @@ export async function runHostAgent(
   let hostProviderFailureReported = false;
   let hostProviderFailureTerminal: boolean | undefined;
   if (hostPoolResult?.resetSession && input.sessionId) {
-    logger.info(
-      {
-        groupFolder: group.folder,
-        agentId: sessionAgentId || null,
-        previousProviderId: hostPoolResult.previousProviderId,
-        providerId: hostSelectedProfileId,
-      },
-      'Clearing Claude session after switching providers',
+    clearSessionAfterProviderSwitch(
+      group.folder,
+      sessionAgentId,
+      hostPoolResult.previousProviderId,
+      hostSelectedProfileId,
     );
-    // deleteSession removes the whole sessions row, including the provider_id
-    // binding trySelectPoolProvider just wrote. Re-bind so the next turn stays
-    // sticky to the freshly-selected provider (mirrors the container path).
-    deleteSession(group.folder, sessionAgentId);
-    if (hostSelectedProfileId) {
-      setSessionProviderId(group.folder, sessionAgentId, hostSelectedProfileId);
-    }
     input = { ...input, sessionId: undefined };
   }
 

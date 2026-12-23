@@ -10,15 +10,8 @@ import {
   sameRuntimePolicy,
 } from '../utils/agent-runtime-policy-form';
 
-// ISSUE-12 波 5 单元 5.4：AgentProfilesPage 的表单状态簇（name/identity/
-// soul/agents/tools 四段提示词/promptMode/modelConfigId/
-// 头像四态）、currentPrompts/setCurrentPrompts、选中档案回填效应与
-// dirty/draftDirty 计算原文搬运（原页面 128-142/159-173/301-334/343-369
-// 四段）。计划红线严格落实：回填效应依赖数组刻意只含
-// [draftMode, selected?.id]，逐字保留不补全（applyRuntimePolicyToForm 与
-// setCurrentPrompts 均为渲染期稳定引用语义，补全即行为变更）。
-// applyRuntimePolicyToForm/currentRuntimePolicy 归 useAgentRuntimePolicy
-// 所有（5.3b），经 input 注入。搬运体逐字节一致。
+// AgentProfilesPage 的表单状态、选中档案回填与 dirty 计算。
+// 回填效应的依赖数组刻意只含 [draftMode, selected?.id]，补全会改变行为。
 
 type AgentProfileRow = ReturnType<
   typeof useAgentProfilesStore.getState
@@ -69,23 +62,27 @@ export function useAgentProfileForm(input: UseAgentProfileFormInput) {
     setToolsPrompt(next.tools_prompt);
   };
 
+  const resetForm = () => {
+    setName('');
+    setCurrentPrompts({
+      identity_prompt: '',
+      soul_prompt: '',
+      agents_prompt: '',
+      tools_prompt: '',
+    });
+    setPromptMode('append');
+    setModelConfigId('inherit');
+    setAvatarEmoji(null);
+    setAvatarColor(null);
+    setAvatarUrl(null);
+    setAvatarStyleOpen(false);
+    applyRuntimePolicyToForm(DEFAULT_RUNTIME_POLICY);
+  };
+
   useEffect(() => {
     if (draftMode) return;
     if (!selected) {
-      setName('');
-      setCurrentPrompts({
-        identity_prompt: '',
-        soul_prompt: '',
-        agents_prompt: '',
-        tools_prompt: '',
-      });
-      setPromptMode('append');
-      setModelConfigId('inherit');
-      setAvatarEmoji(null);
-      setAvatarColor(null);
-      setAvatarUrl(null);
-      setAvatarStyleOpen(false);
-      applyRuntimePolicyToForm(DEFAULT_RUNTIME_POLICY);
+      resetForm();
       return;
     }
     setName(selected.name);
@@ -135,14 +132,6 @@ export function useAgentProfileForm(input: UseAgentProfileFormInput) {
   return {
     name,
     setName,
-    identityPrompt,
-    setIdentityPrompt,
-    soulPrompt,
-    setSoulPrompt,
-    agentsPrompt,
-    setAgentsPrompt,
-    toolsPrompt,
-    setToolsPrompt,
     promptMode,
     setPromptMode,
     modelConfigId,
@@ -159,6 +148,7 @@ export function useAgentProfileForm(input: UseAgentProfileFormInput) {
     setAvatarStyleOpen,
     currentPrompts,
     setCurrentPrompts,
+    resetForm,
     dirty,
     draftDirty,
   };

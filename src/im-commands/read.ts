@@ -10,23 +10,23 @@ import {
 } from '../im-command-utils.js';
 import { getSystemSettings } from '../runtime-config.js';
 import { collectWorkspaces, findGroupNameByFolder } from './shared.js';
+import type { RegisteredGroup } from '../types.js';
 import type { ImCommandRuntime } from './types.js';
 
+const lookupGroup = (jid: string) =>
+  getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
+
+const locate = (group: RegisteredGroup) =>
+  resolveLocationInfo(group, lookupGroup, getAgent, findGroupNameByFolder);
+
 export function handleListCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = lookupGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
   const workspaces = collectWorkspaces();
   if (workspaces.length === 0) return '没有可用的工作区';
 
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
+  const location = locate(group);
 
   const currentAgentId = group.target_agent_id ?? null;
   const currentOnMain = !currentAgentId;
@@ -57,17 +57,10 @@ export function handleStatusCommand(
   runtime: ImCommandRuntime,
   chatJid: string,
 ): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = lookupGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
+  const location = locate(group);
 
   const queueStatus = runtime.queue.getStatus();
   const settings = getSystemSettings();
@@ -98,17 +91,10 @@ export function handleStatusCommand(
 }
 
 export function handleWhereCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = lookupGroup(chatJid);
   if (!group) return '当前 IM 未绑定工作区';
 
-  const lookupGroup = (jid: string) =>
-    getRegisteredGroups()[jid] ?? getRegisteredGroup(jid);
-  const location = resolveLocationInfo(
-    group,
-    lookupGroup,
-    getAgent,
-    findGroupNameByFolder,
-  );
+  const location = locate(group);
 
   const lines = [`📍 当前绑定: ${location.locationLine}`];
   if (location.replyPolicy) {
@@ -121,7 +107,7 @@ export function handleWhereCommand(chatJid: string): string {
  * /allowlist 命令：查看当前群组的发言者白名单。
  */
 export function handleAllowlistCommand(chatJid: string): string {
-  const group = getRegisteredGroups()[chatJid] ?? getRegisteredGroup(chatJid);
+  const group = lookupGroup(chatJid);
   if (!group) return '未找到当前会话';
 
   const allowlist = group.sender_allowlist;

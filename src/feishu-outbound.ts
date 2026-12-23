@@ -9,23 +9,10 @@ import {
   type ExactAsyncIndicatorRegistry,
 } from './processing-indicator.js';
 
-// 飞书底层发送链（原 createFeishuConnection 工厂内闭包与 connection 门面方法体，
-// ISSUE-12 单元 2.4 原文搬运）。F8 辅助群 getSenderName / addReaction /
-// removeReactionStrict / clearAckForInput / p2pLastMessageId、F9
-// replyToFeishuMessage / sendToFeishu 与门面 sendMessage / sendImage / sendFile
-// 本体全部收进 createFeishuSender；sendTextToChat 的消费方为入站主管道
-// （processClaimedIncomingMessage），本体留在 src/feishu.ts，经同名绑定调用
-// 迁出后的 sendToFeishu。外层可变 client 为 let，经 getClient 访问器注入
-// （搬运体内仅机械补一行 `const client = getClient();`）；senderNameCache /
-// lastMessageIdByChat / chatTypeById / ackReactions 工厂闭包状态与 feishu.ts
-// 模块级纯函数（parseFeishuRouteTarget / requireFeishuRouteTarget /
-// assertFeishuApiSuccess / requireFeishuUploadKey / buildPostMdFallback 等）经
-// deps 同名注入，搬运体内引用逐字节不变。sendMessage 图片附件失败必须原样
-// 抛出（tests/im-send-strict-ack.test.ts 锚定，不得改成静默降级）。
+// 飞书底层发送链：反应、发送者名称、文本/卡片/图片/文件发送。
+// sendMessage 图片附件失败必须原样抛出（tests/im-send-strict-ack.test.ts 锁定，
+// 不得改成静默降级）。
 
-// 本地结构副本：src/feishu.ts 的同名接口未导出（该文件导出面须保持不变），
-// 字段与其逐字节一致，结构化类型保证两侧 requireFeishuRouteTarget 等可互赋
-// （与 feishu-backfill.ts 的接口副本同款，遗留单元 2.7 一并消除）。
 interface FeishuRouteTarget {
   raw: string;
   chatId: string;

@@ -11,26 +11,11 @@ import type {
   IncomingMessagePayload,
 } from './feishu-inbox.js';
 
-// 飞书 WS 事件注册（原 createFeishuConnection 工厂 connect() 内注册段
-// feishu.ts:2749-2918，ISSUE-12 单元 2.5 原文搬运）。EventDispatcher 的创建
-// 与 5 键注册在本模块就地完成，connect() 恰好 new 一个、注册同样 5 键
-// （tests/feishu-durable-inbox.test.ts 经 mock 的 EventDispatcher 构造器收集
-// controls.dispatchers 并直调 'im.message.receive_v1'，断言面不变）。
-//
-// connectOptions / client 是外层可变 let，事件到达时点才读取，故经
-// getConnectOptions / getClient 访问器注入（保留 stop()/connect() 置空后的
-// late-binding 语义）；handleIncomingMessage / toEpochMs 为工厂闭包绑定，
-// 经 deps 同名注入。搬运体内 connectOptions 引用为逐字机械替换
-// （connectOptions → getConnectOptions()，共 8 处）；card.action.trigger 的
-// client 读取以一行 const client = getClient() 局部捕获后原文复用（守卫与
-// patch 调用之间无 await，与原闭包变量两次读取行为等价）。
+// 飞书 WS 事件注册：创建 EventDispatcher 并注册 5 个事件键。
+// connectOptions / client 在事件到达时才读取，必须经访问器取当前值
+// （stop()/connect() 会置空或替换它们）。
 
-// FeishuMentionLike / IncomingMessagePayload 的本地结构副本已随 ISSUE-12
-// 单元 2.7 收编：两接口现由 ./feishu-inbox.ts 导出（type-only import）。
-
-// src/feishu.ts ConnectOptions（feishu.ts:109-176，未导出）的结构子集——
-// 仅收 5 个事件 handler 实际消费的 5 个回调字段，声明与其逐字节一致；
-// 完整 ConnectOptions 经结构化类型自然满足本接口。
+// 5 个事件 handler 实际用到的连接回调。
 interface FeishuEventConnectOptions {
   /** Bot 被添加到群聊时调用（自动注册群组） */
   onBotAddedToGroup?: (chatJid: string, chatName: string) => void;

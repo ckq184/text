@@ -58,7 +58,7 @@ interface PendingImage {
 /** 单张图片大小上限 5MB */
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 
-interface MessageInputProps {
+export interface MessageInputProps {
   /**
    * 发送回调。返回 boolean 表示发送是否成功：
    * - true：MessageInput 清空输入框和附件

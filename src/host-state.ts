@@ -8,11 +8,8 @@ import {
 } from './channel-turn-registry.js';
 import type { MessageCursor, RegisteredGroup } from './types.js';
 
-// THESIS-28：index.ts 的四个模块级可变状态外迁。读写器只是薄封装：
-// getter 返回当前对象引用（原代码里"原地修改"的写法继续原地改同一个对象），
-// setter 整体替换引用（原代码里"整体重新赋值"的写法保持替换语义）；
-// 不复制对象、不发事件。注意：不要缓存 getter 的结果——状态被 setter
-// 整体替换后需重新调用 getter。THESIS-29 至 31 搬出的模块经这里读写。
+// index.ts 与各拆分模块共享的可变状态。getter 返回当前对象引用（可原地修改），
+// setter 整体替换引用。不要缓存 getter 的结果：被 setter 替换后需重新调用。
 let registeredGroups: Record<string, RegisteredGroup> = {};
 let sessions: Record<string, string> = {};
 let lastAgentTimestamp: Record<string, MessageCursor> = {};
@@ -54,15 +51,8 @@ export function setGlobalMessageCursor(next: MessageCursor): void {
   globalMessageCursor = next;
 }
 
-// ISSUE-12 波 4 单元 4.1：host 侧 turn 级注册表自 src/index.ts 原文外迁
-// （原 index.ts 1068-1116）。先决单元：后续 src/ipc/* 各模块要读写这些
-// 单例，若留守 index.ts 会与其正向 import（index.ts → ipc/*）成环；
-// 外迁后 index.ts 与 ipc/* 都从本模块同名 import，全部调用点零改动。
-// 搬运体逐字节一致，唯一改写是六个声明前加 export 关键字
-// （activeIpcReplyTurnTrackers / activeTurnOutputs / canDeliverTurnUtterance /
-// activeAgentBuilderTurns / activeChannelTurns / activeChannelOutboxScopes；
-// MAX_REPLIES_PER_TURN 仅为构造参数不导出）。注册表类自各源模块直引，
-// 五源模块对 index.ts 零反向依赖（已核）。
+// host 侧 turn 级注册表。放在本模块是因为 src/ipc/* 也要读写它们，若留在
+// index.ts 会成环。
 
 // Exact active-turn trackers shared with the independent IPC watcher. Keeping
 // only the currently running object avoids stale timestamps/message-id reuse

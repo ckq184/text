@@ -24,9 +24,9 @@ import { navItems } from './nav-items';
 import { useAgentWorkspaceSections } from '../../hooks/useAgentWorkspaceSections';
 import {
   buildAgentCapabilitiesHref,
+  agentSectionProps,
   getAgentNavigationTargets,
   getPrimaryAgentWorkspaceRows,
-  isAgentSectionCollapsible,
 } from '../../utils/agent-product';
 import { useDeleteWorkspace } from '../../hooks/useDeleteWorkspace';
 
@@ -105,31 +105,12 @@ export function UnifiedSidebar({
     return (
       <AgentWorkspaceGroup
         key={section.id}
-        agentId={section.id}
-        name={section.name}
-        collapsible={isAgentSectionCollapsible(section)}
-        workspaceCount={workspaces.length}
-        workspaceNames={workspaces.map((workspace) => workspace.name)}
-        runningCount={
-          section.items.filter((item) => runnerStates[item.jid] === 'running')
-            .length
-        }
-        isDirectActive={
-          !!directGroup?.is_home && directGroup.jid === currentGroup
-        }
-        containsActiveWorkspace={section.items.some(
-          (item) => item.jid === currentGroup,
-        )}
+        {...agentSectionProps(section, runnerStates, currentGroup, openClear)}
         onSelect={() => {
           if (directGroup) {
             handleGroupSelect(directGroup.jid, directGroup.folder);
           }
         }}
-        onRebuild={
-          directGroup?.is_home
-            ? () => openClear(directGroup.jid, section.name)
-            : undefined
-        }
         onManageCapabilities={
           // 自定义智能体分组直跳该档案的能力区块（深链处理见 AgentProfilesPage）。
           // '__default__' 是无档案分组的哨兵 id，没有可跳转的档案页。

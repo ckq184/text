@@ -14,6 +14,8 @@ import { getSystemSettings } from './runtime-config.js';
 import type { AgentProfile, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
 
+export { withAgentProfileLocks } from './capability-lock.js';
+
 /**
  * The built-in CKQClaw identity is code-owned rather than persisted in an
  * editable AgentProfile field. Bump this version whenever the protected
@@ -115,65 +117,6 @@ export class WorkspaceRuntimeQuiesceError<T = unknown> extends Error {
 
   get persisted(): boolean {
     return this.phase === 'post_commit';
-  }
-}
-
-type AgentProfileLockState = {
-  tail: Promise<void>;
-  references: number;
-};
-
-const agentProfileLocks = new Map<string, AgentProfileLockState>();
-
-async function acquireAgentProfileLock(profileId: string): Promise<() => void> {
-  let state = agentProfileLocks.get(profileId);
-  if (!state) {
-    state = { tail: Promise.resolve(), references: 0 };
-    agentProfileLocks.set(profileId, state);
-  }
-  state.references += 1;
-
-  const previous = state.tail;
-  let releaseGate!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    releaseGate = resolve;
-  });
-  state.tail = previous.then(() => gate);
-  await previous;
-
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    releaseGate();
-    state!.references -= 1;
-    if (state!.references === 0 && agentProfileLocks.get(profileId) === state) {
-      agentProfileLocks.delete(profileId);
-    }
-  };
-}
-
-/**
- * Serialize membership/config mutations by top-level AgentProfile. Multiple
- * keys are always acquired in lexical order, so opposite A→B/B→A migrations
- * cannot deadlock. References include queued holders and are removed in the
- * exceptional path as well as success.
- */
-export async function withAgentProfileLocks<T>(
-  profileIds: string[],
-  operation: () => Promise<T> | T,
-): Promise<T> {
-  const orderedIds = Array.from(new Set(profileIds)).sort();
-  const releases: Array<() => void> = [];
-  try {
-    for (const profileId of orderedIds) {
-      releases.push(await acquireAgentProfileLock(profileId));
-    }
-    return await operation();
-  } finally {
-    for (let index = releases.length - 1; index >= 0; index -= 1) {
-      releases[index]();
-    }
   }
 }
 

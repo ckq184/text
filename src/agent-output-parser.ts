@@ -1,7 +1,4 @@
-/**
- * Shared output parsing and process lifecycle logic for container-runner.
- * Extracted from runContainerAgent() and runHostAgent() to eliminate duplication.
- */
+/** Shared output parsing and process lifecycle logic for container-runner. */
 import fs from 'fs';
 import path from 'path';
 import type { Readable } from 'stream';

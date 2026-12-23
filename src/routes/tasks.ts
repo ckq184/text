@@ -29,7 +29,7 @@ import {
   getHomeGroup,
 } from '../db.js';
 import { getMergedTaskRunHistory } from '../task-run-history.js';
-import type { AuthUser, ScheduledTask } from '../types.js';
+import type { AuthUser, ScheduledTask, TaskRun } from '../types.js';
 import { TIMEZONE } from '../config.js';
 import { isHostExecutionGroup, getWebDeps } from '../web-context.js';
 import {
@@ -80,6 +80,36 @@ function revisionConflict(c: Context, task: ScheduledTask) {
       error: '任务已被其他页面或智能体修改，请刷新后重试。',
       code: 'TASK_REVISION_CONFLICT',
       current_task: task,
+    },
+    409,
+  );
+}
+
+function revisionRequired(c: Context, task: ScheduledTask) {
+  return c.json(
+    {
+      error: 'expected_revision is required. Reload the task and retry.',
+      code: 'TASK_REVISION_REQUIRED',
+      current_task: task,
+    },
+    428,
+  );
+}
+
+/** 请求体里的 expected_revision；不是正整数时返回 null。 */
+function bodyRevision(body: Record<string, unknown>): number | null {
+  const raw = body.expected_revision;
+  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0
+    ? raw
+    : null;
+}
+
+function activeRunConflict(c: Context, run: TaskRun | null) {
+  return c.json(
+    {
+      error: '任务正在排队或运行中，请先停止当前运行再删除。',
+      code: 'TASK_HAS_ACTIVE_RUN',
+      current_run: run,
     },
     409,
   );
@@ -323,23 +353,9 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
   const authUser = c.get('user') as AuthUser;
   const group = getRegisteredGroup(existing.chat_jid);
   const body = await c.req.json().catch(() => ({}));
-  const rawExpectedRevision = (body as Record<string, unknown>)
-    .expected_revision;
-  const expectedRevision =
-    typeof rawExpectedRevision === 'number' &&
-    Number.isInteger(rawExpectedRevision) &&
-    rawExpectedRevision > 0
-      ? rawExpectedRevision
-      : null;
+  const expectedRevision = bodyRevision(body as Record<string, unknown>);
   if (expectedRevision === null) {
-    return c.json(
-      {
-        error: 'expected_revision is required. Reload the task and retry.',
-        code: 'TASK_REVISION_REQUIRED',
-        current_task: existing,
-      },
-      428,
-    );
+    return revisionRequired(c, existing);
   }
   const { expected_revision: _expectedRevision, ...patchBody } = body as Record<
     string,
@@ -547,28 +563,14 @@ tasksRoutes.delete('/:id', authMiddleware, (c) => {
   if (!existing) return c.json({ error: 'Task not found' }, 404);
   const activeRun = getActiveTaskRunForTask(id);
   if (!activeRun && getRunningTaskIds().includes(id)) {
-    return c.json(
-      {
-        error: '任务正在排队或运行中，请先停止当前运行再删除。',
-        code: 'TASK_HAS_ACTIVE_RUN',
-        current_run: activeRun ?? null,
-      },
-      409,
-    );
+    return activeRunConflict(c, null);
   }
 
   const rawRevision = Number(c.req.query('expected_revision'));
   const expectedRevision =
     Number.isInteger(rawRevision) && rawRevision > 0 ? rawRevision : null;
   if (expectedRevision === null) {
-    return c.json(
-      {
-        error: 'expected_revision is required. Reload the task and retry.',
-        code: 'TASK_REVISION_REQUIRED',
-        current_task: existing,
-      },
-      428,
-    );
+    return revisionRequired(c, existing);
   }
   const mutation = softDeleteTaskWithRevision(id, expectedRevision);
   if (mutation.status === 'not_found') {
@@ -578,14 +580,7 @@ tasksRoutes.delete('/:id', authMiddleware, (c) => {
     return revisionConflict(c, mutation.task);
   }
   if (mutation.status === 'active_run') {
-    return c.json(
-      {
-        error: '任务正在排队或运行中，请先停止当前运行再删除。',
-        code: 'TASK_HAS_ACTIVE_RUN',
-        current_run: mutation.run,
-      },
-      409,
-    );
+    return activeRunConflict(c, mutation.run);
   }
   notifyTaskSchedulerChanged();
   return c.json({ success: true, task: mutation.task });
@@ -608,22 +603,9 @@ tasksRoutes.post('/:id/restore', authMiddleware, async (c) => {
     string,
     unknown
   >;
-  const rawRevision = body.expected_revision;
-  const expectedRevision =
-    typeof rawRevision === 'number' &&
-    Number.isInteger(rawRevision) &&
-    rawRevision > 0
-      ? rawRevision
-      : null;
+  const expectedRevision = bodyRevision(body);
   if (expectedRevision === null) {
-    return c.json(
-      {
-        error: 'expected_revision is required. Reload the task and retry.',
-        code: 'TASK_REVISION_REQUIRED',
-        current_task: existing,
-      },
-      428,
-    );
+    return revisionRequired(c, existing);
   }
   const mutation = restoreTaskWithRevision(id, expectedRevision);
   if (mutation.status === 'not_found') {

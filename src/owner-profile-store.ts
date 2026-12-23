@@ -1,7 +1,5 @@
 import crypto from 'node:crypto';
 
-import type Database from 'better-sqlite3';
-
 import {
   CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
   WorkspaceMemoryStoreError,
@@ -11,23 +9,11 @@ import {
   reconcileCkqclawOwnerAddressCanonicalKey,
   type WorkspaceMemoryMutationContext,
 } from './memory-store.js';
-import { nowIso, requireDatabase } from './store-helpers.js';
-
-interface SqliteRunResult {
-  changes: number;
-}
-
-interface SqliteStatement {
-  run(...params: unknown[]): SqliteRunResult;
-  get(...params: unknown[]): unknown;
-  all(...params: unknown[]): unknown[];
-}
-
-interface SqliteDatabase {
-  exec(sql: string): void;
-  prepare(sql: string): SqliteStatement;
-  transaction: InstanceType<typeof Database>['transaction'];
-}
+import {
+  nowIso,
+  requireDatabase,
+  type SqliteDatabase,
+} from './store-helpers.js';
 
 let database: SqliteDatabase | null = null;
 

@@ -41,6 +41,7 @@
  */
 
 import { logger } from './logger.js';
+import type { QQStreamMessageParams } from './qq-stream.js';
 
 // ─── Constants ───────────────────────────────────────────────
 
@@ -52,17 +53,7 @@ const MAX_STREAM_CONTENT = 4500; // QQ content_raw conservative upper bound (lea
 /** Callback to send a stream chunk via QQ API */
 type SendStreamChunkFn = (
   openid: string,
-  params: {
-    input_mode: string;
-    input_state: number;
-    content_type: string;
-    content_raw: string;
-    msg_seq: number;
-    index: number;
-    stream_msg_id?: string;
-    msg_id?: string;
-    event_id?: string;
-  },
+  params: QQStreamMessageParams,
 ) => Promise<{ id?: string }>;
 
 /** Callback to send a plain message (fallback) */

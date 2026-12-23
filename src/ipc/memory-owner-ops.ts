@@ -46,20 +46,8 @@ import type { AgentBuilderActor } from '../agent-builder.js';
 import { activeAgentBuilderTurns } from '../host-state.js';
 import { getChannelType } from '../im-channel.js';
 
-// ISSUE-12 波 4 单元 4.8：ckqclaw_owner_profile / workspace_memory 两 case
-// 体与 processTaskIpc 头部两个 actor 构建器自 src/index.ts 原文搬运（原
-// index.ts 9350-9686 双 case 含标签 337 行 + 9186-9333 构建器双定义 148
-// 行）。**零控制流改写**：双 case 标签随体迁入 processIpcMemoryOwnerOps
-// 自建 switch，嵌套 operation 子 switch 的 break 全部原义保留；构建器
-// 由头局部闭包转显式参数 requireAgentBuilderActorImpl /
-// requireOwnerProfileActorImpl（闭包局部量同名解构，体内逐字节不变），
-// 壳层保留同名零参适配闭包供 builder-ops 注入（requireAgentBuilderActor），
-// memory 双 case 体内 requireOwnerProfileActor() 调用经函数内同名适配
-// 保持零改动。唯一文本改写：构建器与壳层共三处 registeredGroups 读改
-// getRegisteredGroups() 活读（整体重赋值，4.2 同款留痕）。可直引依赖
-// db/owner-profile-store/memory-service/workspace-memory-ipc/
-// workspace-memory-capability/agent-builder-turn-auth/host-state/im-channel
-// 自源模块 import（对 index.ts 零反向依赖已核）。
+// ckqclaw_owner_profile / workspace_memory 的 IPC 处理，以及两个 actor 构建器。
+// registeredGroups 会被整体替换，必须经 getRegisteredGroups() 现读。
 
 export interface IpcActorContextInput {
   /** processTaskIpc 解析出的 IPC 请求 JSON（结构类型同壳层，any 语义保留）。 */
@@ -266,8 +254,6 @@ export async function processIpcMemoryOwnerOps(
     writeTaskResult,
     SAFE_REQUEST_ID_RE,
   } = input;
-  // 壳层适配闭包的模块内镜像：case 体内 requireOwnerProfileActor() 调用
-  // 逐字节不变，构建器本体带显式参数。
   const requireOwnerProfileActor = () =>
     requireOwnerProfileActorImpl({
       data,

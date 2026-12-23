@@ -451,8 +451,6 @@ export function HostIntegrationSettingsSection({
         draft,
       );
       if (adminHostOnlyModeChanged) {
-        // ISSUE-11 B3：chat store 的 loadGroups 已委托 groups store 的唯一
-        // loader 并镜像结果，双 loadGroups 收敛为单次调用。
         await Promise.allSettled([
           useChatStore.getState().loadGroups(),
           useTasksStore.getState().loadTasks(),

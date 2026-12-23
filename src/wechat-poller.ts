@@ -1,48 +1,13 @@
 /**
- * WeChat iLink 长轮询簇（原 src/wechat.ts createWeChatConnection 工厂内
- * “Long-Polling Loop”段 markConnectionHealthy / handlePollFailure / pollLoop
- * / sleep / closeDispatcher（原 wechat.ts:506-685），及仅簇内消费的模块级
- * 素材——weChatConnectionErrorMessage 助手、RECONNECT_MIN/MAX_DELAY_MS /
- * REPEATED_ERROR_LOG_INTERVAL_MS / ERRCODE_SESSION_EXPIRED 四常数、
- * random / now 解析行——ISSUE-12 单元 2.21 原文搬运，qq-ws 2.14 整簇
- * 纪律：pollLoop→handlePollFailure→sleep 互递归与轮询超时控制整簇内聚，
- * 禁止只抽一半。
+ * WeChat iLink 长轮询。pollLoop → handlePollFailure → sleep 互相调用，与轮询
+ * 超时控制须放在一起。
  *
- * 状态归属（connect()/disconnect() 门面复位与清理行最小扰动准则，
- * 2.14 状态留守+访问器先例）：stopping / running / connected /
- * pollPromise / consecutiveFailures / consecutivePollTimeouts /
- * failureStartedAt / lastConnectedAt / cancelSleep / dispatcher /
- * longpollTimeoutMs / currentGetUpdatesBuf / activeOpts 均有门面或 2.17
- * 接线消费点，本体留守 src/wechat.ts 状态区——门面全部复位与清理行因此
- * 逐字节不变；running / pollPromise / activePollController 簇体不消费，
- * 零接线。lastLoggedErrorCode / lastRepeatedErrorLogAt 簇内独有（无门面
- * 消费点），随簇内化（2.16 lastIncomingMsgId 先例）。
+ * 可变状态留在 src/wechat.ts，由 connect() / disconnect() 复位和清理，本模块经
+ * 访问器读写当前值；lastLoggedErrorCode / lastRepeatedErrorLogAt 只在本模块使用。
+ * src/wechat.ts 导出的几个函数经参数注入，避免反向 import。
  *
- * deps 链收尾（wechat-connection-lifecycle 头号风险注记）：deps 原样
- * 透传，random / now 的默认值解析行随簇迁入——注入链 test →
- * createWeChatConnection(deps) → createWeChatPoller → handlePollFailure /
- * markConnectionHealthy 全程穿透（2.17 已透传 fetch / createDispatcher，
- * 本单元补齐 random / now 侧）。
- *
- * 依赖注入（闭包依赖显式参数化，2.14/2.17 同款）：
- *   - publishState / getUpdates：2.17 createWeChatApiClient 返回面成员
- *     同名注入（getConnectionState 经核对仅 connect 门面消费、簇体零
- *     消费不入，2.18 api 子集同判）；
- *   - processMessage：2.20 createWeChatInboundProcessor 返回面成员，
- *     msg / opts 以 any 形参透传（运行时值即完整 WeixinMessage /
- *     WeChatConnectOpts，qq-ws QQWsSessionState 注释同款，函数逆变约束
- *     下的最小机械形态，wechat.ts 侧类型不降级）；
- *   - classifyWeChatConnectionError / jitteredWeChatRetryDelay /
- *     processWeChatUpdateBatch：src/wechat.ts 的既有导出（外层门面约束
- *     “既有导出不动”），留在原文件；本模块不回环 import 原文件
- *     （feishu/qq 系列零 child→parent 回环先例），故经同名参数注入
- *     （2.17 parseWeChatApiResponse 同款）；
- *   - logContext：门面共享的 per-connection 日志上下文引用注入；
- *   - 留守状态访问器：get/set 成对（读点活读语义保持；`+=` 与构造赋值
- *     用局部 const 捕获 + setX，qq-ws 三类机械替换语法同款）。
- *
- * 类型：连接状态共用 ./wechat-types.ts；WeChatPollerUpdates 为 getUpdates
- * 返回面的最小结构声明（仅收 pollLoop 实际消费的字段，msgs 元素经 any 透传）。
+ * processMessage 的 msg / opts 用 any 原样透传（函数逆变，子集类型接不住
+ * 完整类型的 handler）。
  */
 import { type Dispatcher } from 'undici';
 import { logger } from './logger.js';
@@ -53,7 +18,6 @@ import type {
 
 // ─── Constants ──────────────────────────────────────────────────
 
-// 原 wechat.ts:27-29 / 32（仅轮询簇消费，随段迁移）。
 const RECONNECT_MIN_DELAY_MS = 3000;
 const RECONNECT_MAX_DELAY_MS = 60000;
 const REPEATED_ERROR_LOG_INTERVAL_MS = 5 * 60 * 1000;
@@ -63,9 +27,7 @@ const ERRCODE_SESSION_EXPIRED = -14;
 
 // ─── Types ──────────────────────────────────────────────────────
 
-// getUpdates（2.17 返回面）返回值的最小结构声明——仅收 pollLoop 实际消费
-// 的字段；msgs 元素经 any 透传给注入的 processMessage（运行时值即完整
-// WeixinMessage），完整类型不降级。
+// getUpdates 返回值中 pollLoop 用到的字段；msgs 元素原样透传给 processMessage。
 interface WeChatPollerUpdates {
   ret?: number;
   errcode?: number;
@@ -92,18 +54,13 @@ interface WeChatPollerDeps {
   now?: () => number;
 }
 
-/**
- * 留守闭包状态与跨模块返回面的访问器集（本体留 src/wechat.ts 状态区，
- * 2.14 qq-ws 状态留守同款）。stopping / cancelSleep 的门面独写侧在
- * disconnect 清理行，本簇经访问器读写；running / pollPromise /
- * activePollController 簇体不消费，不经本接口。
- */
+/** 留在 src/wechat.ts 的状态与其它模块提供的函数。 */
 export interface WeChatPollerInput {
   deps: WeChatPollerDeps;
   logContext: { accountId?: string; userId?: string; botId: string };
   publishState: (state: WeChatConnectionState) => void;
   getUpdates: () => Promise<WeChatPollerUpdates>;
-  /** 2.20 inbound 返回面；msg / opts 为完整运行时值的 any 透传。 */
+  /** 入站处理入口；msg / opts 原样透传。 */
   processMessage: (msg: any, opts: any) => Promise<void>;
   /** src/wechat.ts 既有导出，同名参数注入。 */
   classifyWeChatConnectionError: (error: unknown) => WeChatConnectionErrorCode;
@@ -144,7 +101,6 @@ export interface WeChatPollerInput {
 
 // ─── Helpers ────────────────────────────────────────────────────
 
-// 原 wechat.ts:283-301（仅 handlePollFailure 消费，随段迁移）。
 function weChatConnectionErrorMessage(code: WeChatConnectionErrorCode): string {
   switch (code) {
     case 'connect_timeout':
@@ -200,8 +156,7 @@ export function createWeChatPoller(input: WeChatPollerInput) {
   const random = deps.random ?? Math.random;
   const now = deps.now ?? Date.now;
 
-  // Repeated-error throttling state — 簇内独有（原 wechat.ts 状态区
-  // lastLoggedErrorCode / lastRepeatedErrorLogAt），随簇内化。
+  // Repeated-error throttling state.
   let lastLoggedErrorCode: WeChatConnectionErrorCode | null = null;
   let lastRepeatedErrorLogAt = 0;
 

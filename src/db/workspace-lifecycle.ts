@@ -1,8 +1,6 @@
 /**
- * 工作区重建与删除领域访问器：rebuildWorkspacePersistentState / deleteGroupData。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。连接由 `src/db.ts` 绑定，本模块
- * 经 `getDatabase()` 取用；`src/db.ts` 是唯一对外入口。
+ * 工作区重建与删除领域访问器。
+ * 连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。
  */
 import { getDatabase } from './connection.js';
 import { RegisteredGroup } from '../types.js';

@@ -437,11 +437,10 @@ export function initDatabase(): void {
   ).run('schema_version', String(CURRENT_SCHEMA_VERSION));
 }
 
-// ===================== Task domain (moved to ./db/tasks.ts) =====================
+// ===================== Task domain =====================
 //
-// 定时任务定义 / 运行 / 日志访问器在 `src/db/tasks.ts`（THESIS-32），
-// 通知载荷与收据访问器在 `src/db/task-notifications.ts`（SLIM-06a）；
-// 此处仅再导出：名称、签名与行为不变，`src/db.ts` 仍是生产代码的唯一入口。
+// 定时任务定义 / 运行 / 日志访问器在 `src/db/tasks.ts`，通知载荷与收据访问器
+// 在 `src/db/task-notifications.ts`；`src/db.ts` 仍是生产代码的唯一入口。
 
 export {
   createTask,
@@ -508,10 +507,9 @@ export type {
   ClaimedTaskRunNotification,
 } from './db/task-notifications.js';
 
-// ===================== Domain re-exports (THESIS-33) =====================
+// ===================== Domain re-exports =====================
 //
-// 领域访问器已搬到 `src/db/` 下；这里只再导出，名称、签名与行为不变，
-// `src/db.ts` 仍是生产代码的唯一入口。
+// 领域访问器在 `src/db/` 下，这里只再导出；`src/db.ts` 是生产代码的唯一入口。
 
 export {
   storeChatMetadata,

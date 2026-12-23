@@ -26,6 +26,7 @@ import {
   skillSelectionError,
   type RuntimePolicyMode,
 } from '../../utils/agent-runtime-policy';
+import { ModelConfigOptions } from '../agents/ModelConfigOptions';
 
 export function MainAgentCapabilitiesSection() {
   const profiles = useAgentProfilesStore((state) => state.profiles);
@@ -205,21 +206,10 @@ export function MainAgentCapabilitiesSection() {
           <SelectTrigger aria-label="主 CKQClaw 模型配置">
             <SelectValue placeholder="选择模型配置" />
           </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="inherit">
-              跟随系统默认
-              {defaultModelConfigId
-                ? `（${modelConfigs.find((item) => item.id === defaultModelConfigId)?.name ?? '当前默认'}）`
-                : '（尚未配置）'}
-            </SelectItem>
-            {modelConfigs.map((model) => (
-              <SelectItem key={model.id} value={model.id}>
-                {model.name}
-                {model.anthropic_model ? ` · ${model.anthropic_model}` : ''}
-                {!model.enabled ? '（仅显式使用）' : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
+          <ModelConfigOptions
+            modelConfigs={modelConfigs}
+            defaultModelConfigId={defaultModelConfigId}
+          />
         </Select>
         <p className="text-[11px] leading-5 text-muted-foreground">
           Home

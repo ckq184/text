@@ -200,6 +200,12 @@ function formatSize(bytes: number): string {
   return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
 }
 
+interface PreviewProps {
+  groupJid: string;
+  file: FileEntry;
+  onClose: () => void;
+}
+
 function buildPreviewUrl(groupJid: string, filePath: string): string {
   return withBasePath(
     `/api/groups/${encodeURIComponent(groupJid)}/files/preview/${toBase64Url(filePath)}`,
@@ -243,15 +249,7 @@ function MediaOverlay({
 
 // ─── Image Preview Overlay ──────────────────────────────────────
 
-function ImagePreview({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function ImagePreview({ groupJid, file, onClose }: PreviewProps) {
   return (
     <MediaOverlay onClose={onClose} fileName={file.name}>
       <img
@@ -266,15 +264,7 @@ function ImagePreview({
 
 // ─── Text Editor Overlay ────────────────────────────────────────
 
-function TextEditor({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function TextEditor({ groupJid, file, onClose }: PreviewProps) {
   const { getFileContent, saveFileContent } = useFileStore();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
@@ -384,15 +374,7 @@ function TextEditor({
 
 // ─── Markdown File Viewer (Preview + Edit) ─────────────────────
 
-function MarkdownFileViewer({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
   const { getFileContent, saveFileContent } = useFileStore();
   const [content, setContent] = useState('');
   const [editContent, setEditContent] = useState('');
@@ -583,15 +565,7 @@ function MarkdownFileViewer({
 
 // ─── PDF Preview Overlay ────────────────────────────────────────
 
-function PdfPreview({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function PdfPreview({ groupJid, file, onClose }: PreviewProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [viewerLoadVersion, setViewerLoadVersion] = useState(0);
 
@@ -638,15 +612,7 @@ function PdfPreview({
 
 // ─── Video Preview Overlay ─────────────────────────────────────
 
-function VideoPreview({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function VideoPreview({ groupJid, file, onClose }: PreviewProps) {
   return (
     <MediaOverlay onClose={onClose} fileName={file.name} bgOpacity="90">
       <video
@@ -662,15 +628,7 @@ function VideoPreview({
 
 // ─── Audio Preview Overlay ─────────────────────────────────────
 
-function AudioPreview({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function AudioPreview({ groupJid, file, onClose }: PreviewProps) {
   return (
     <PreviewDialog
       title={`播放 ${file.name}`}
@@ -708,15 +666,7 @@ function AudioPreview({
 
 // ─── Generic File Preview (for hidden files like .gitignore) ──
 
-function GenericTextPreview({
-  groupJid,
-  file,
-  onClose,
-}: {
-  groupJid: string;
-  file: FileEntry;
-  onClose: () => void;
-}) {
+function GenericTextPreview({ groupJid, file, onClose }: PreviewProps) {
   const { getFileContent } = useFileStore();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);

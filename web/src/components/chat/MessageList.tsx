@@ -29,7 +29,10 @@ import {
   getMessageDisplayTimestamp,
   orderMessagesForTimeline,
 } from '../../lib/message-timeline';
-import { resolveAgentDisplayIdentity } from '../../utils/agent-identity';
+import {
+  mainAvatarOptions,
+  resolveAgentDisplayIdentity,
+} from '../../utils/agent-identity';
 import { useAuthStore } from '../../stores/auth';
 import type { InteractionMode } from '../../types';
 
@@ -121,15 +124,7 @@ export function MessageList({
     avatarUrl: agentAvatarUrl,
     avatarEmoji: agentAvatarEmoji,
     avatarColor: agentAvatarColor,
-    mainAvatarUrl: appearance?.aiAvatarUrl,
-    mainAvatarEmoji:
-      appearance?.aiAvatarMode === 'emoji'
-        ? appearance.aiAvatarEmoji
-        : undefined,
-    mainAvatarColor:
-      appearance?.aiAvatarMode === 'emoji'
-        ? appearance.aiAvatarColor
-        : undefined,
+    ...mainAvatarOptions(appearance),
   });
   const timelineMessages = useMemo(
     () => orderMessagesForTimeline(messages),

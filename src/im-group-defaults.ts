@@ -1,11 +1,10 @@
 /**
  * Pure helpers for computing default field values when auto-registering
- * IM group chats. Extracted from src/index.ts so unit tests can lock the
- * behavior without booting the full service.
+ * IM group chats.
  *
  * The single source of truth for "what defaults should a newly auto-
  * registered Feishu/QQ/etc group get" lives here. Both the
- * `buildOnNewChat` flow in index.ts and unit tests call this.
+ * `buildOnNewChat` flow and unit tests call this.
  */
 
 interface ImGroupDefaultsInput {

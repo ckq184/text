@@ -1,10 +1,6 @@
 /**
- * 子 Agent 领域访问器：Agent 记录的 CRUD 与状态迁移。
- *
- * 从 `src/db.ts` 原样搬出（THESIS-33）。`deleteImContextBindingsByAgent`
- * 是 `deleteAgent` 的私有级联依赖（IM 上下文绑定），随领域一并搬入。
- * 连接由 `src/db.ts` 绑定，本模块经 `getDatabase()` 取用；`src/db.ts`
- * 是唯一对外入口。
+ * 子 Agent 领域访问器：Agent 记录的 CRUD 与状态迁移（删除会级联清理 IM
+ * 上下文绑定）。连接由 `src/db.ts` 绑定；`src/db.ts` 是唯一对外入口。
  */
 
 import { AgentKind, AgentStatus, SubAgent } from '../types.js';

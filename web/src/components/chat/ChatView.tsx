@@ -15,7 +15,7 @@ import {
   type QueuedFollowUp,
 } from '../../stores/chat';
 import { MessageList } from './MessageList';
-import { MessageInput } from './MessageInput';
+import { MessageInput, type MessageInputProps } from './MessageInput';
 import { FilePanel } from './FilePanel';
 import { ContainerEnvPanel } from './ContainerEnvPanel';
 import {
@@ -932,6 +932,32 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     );
   }
 
+  const messageListProps = {
+    scrollTrigger,
+    groupJid,
+    agentName: agentProfileLabel,
+    agentAvatarUrl: group?.agent_profile_avatar_url,
+    agentAvatarEmoji: group?.agent_profile_avatar_emoji,
+    agentAvatarColor: group?.agent_profile_avatar_color,
+    interactionMode,
+  };
+  const messageInputProps: Pick<
+    MessageInputProps,
+    'groupJid' | 'isRunning' | 'queuedFollowUps' | 'onFollowUpAction'
+  > = {
+    groupJid,
+    isRunning: currentContextWaiting,
+    queuedFollowUps,
+    onFollowUpAction: (item, action, content) =>
+      actOnFollowUp(
+        followUpChatJid,
+        item.id,
+        action,
+        item.delivery_run_id,
+        content,
+      ),
+  };
+
   return (
     <div
       ref={containerRef}
@@ -1133,40 +1159,23 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                   onLoadMore={() =>
                     loadAgentMessages(groupJid, activeAgentTab, true)
                   }
-                  scrollTrigger={scrollTrigger}
-                  groupJid={groupJid}
+                  {...messageListProps}
                   isWaiting={currentContextWaiting}
                   agentId={activeAgentTab}
                   contextLabel={currentContextName}
-                  agentName={agentProfileLabel}
-                  agentAvatarUrl={group?.agent_profile_avatar_url}
-                  agentAvatarEmoji={group?.agent_profile_avatar_emoji}
-                  agentAvatarColor={group?.agent_profile_avatar_color}
-                  interactionMode={interactionMode}
                   onSend={(content) => {
                     handleActiveAgentSend(content);
                   }}
                 />
                 <MessageInput
+                  {...messageInputProps}
                   onSend={handleActiveAgentSend}
-                  groupJid={groupJid}
                   contextLabel={currentContextName}
-                  isRunning={currentContextWaiting}
                   onStop={
                     agentStreaming[activeAgentTab]?.interrupted
                       ? undefined
                       : () =>
                           interruptQuery(`${groupJid}#agent:${activeAgentTab}`)
-                  }
-                  queuedFollowUps={queuedFollowUps}
-                  onFollowUpAction={(item, action, content) =>
-                    actOnFollowUp(
-                      followUpChatJid,
-                      item.id,
-                      action,
-                      item.delivery_run_id,
-                      content,
-                    )
                   }
                   onResetSession={() => {
                     setResetAgentId(activeAgentTab);
@@ -1182,32 +1191,15 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                   loading={loading}
                   hasMore={hasMoreMessages}
                   onLoadMore={handleLoadMore}
-                  scrollTrigger={scrollTrigger}
-                  groupJid={groupJid}
+                  {...messageListProps}
                   isWaiting={isWaiting}
-                  agentName={agentProfileLabel}
-                  agentAvatarUrl={group?.agent_profile_avatar_url}
-                  agentAvatarEmoji={group?.agent_profile_avatar_emoji}
-                  agentAvatarColor={group?.agent_profile_avatar_color}
-                  interactionMode={interactionMode}
                   onSend={(content) => handleSend(content)}
                 />
                 <MessageInput
+                  {...messageInputProps}
                   onSend={handleSend}
-                  groupJid={groupJid}
-                  isRunning={currentContextWaiting}
                   onStop={
                     mainInterrupted ? undefined : () => interruptQuery(groupJid)
-                  }
-                  queuedFollowUps={queuedFollowUps}
-                  onFollowUpAction={(item, action, content) =>
-                    actOnFollowUp(
-                      followUpChatJid,
-                      item.id,
-                      action,
-                      item.delivery_run_id,
-                      content,
-                    )
                   }
                   onResetSession={() => {
                     setResetAgentId(null);

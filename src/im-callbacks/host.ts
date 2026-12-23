@@ -13,10 +13,8 @@ import type {
 } from '../types.js';
 
 /**
- * THESIS-31：IM 连接回调、渠道账号重载与绑定健康检查模块的宿主动作注入面。
- *
- * 回调构建器不反向 import src/index.ts；queue、消息投递、follow-up 队列、
- * 群绑定收尾与策略判定都由宿主编排层经此接口显式传入。
+ * IM 连接回调、渠道账号重载与绑定健康检查需要的宿主动作。
+ * 由 src/index.ts 注入，这些模块不反向 import 它。
  */
 export interface ImCallbacksHost {
   isAdminHostOnlyPolicyActive(): boolean;

@@ -17,10 +17,7 @@ import {
 } from '@/components/ui/select';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 
-// ISSUE-12 波 5 单元 5.10：删除前工作区迁移对话框自
-// web/src/pages/AgentProfilesPage.tsx 原文搬运（原 1361-1431）。
-// JSX 逐字节一致；计划偏差留痕（同 5.5/5.9）：handleMigrateAndDelete/
-// deleteSelectedProfile 留守页面，经同名 props 注入。
+// 删除智能体前的工作区迁移对话框。
 
 type Store = ReturnType<typeof useAgentProfilesStore.getState>;
 type ProfileRow = Store['profiles'][number];

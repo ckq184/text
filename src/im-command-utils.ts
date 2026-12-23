@@ -1,7 +1,4 @@
-/**
- * Pure utility functions for IM slash commands.
- * Extracted from index.ts to enable unit testing without DB/state dependencies.
- */
+/** Pure utility functions for IM slash commands (no DB/state dependencies). */
 
 import { resolveChannelConversationKind } from './channel-conversation-kind.js';
 

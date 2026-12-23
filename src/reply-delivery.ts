@@ -1,11 +1,7 @@
 /**
  * Pure decision logic for whether a scheduled-task/message-processing run
  * genuinely delivered a reply to the user, and whether that genuine
- * delivery should block a retry after a late-turn error. Extracted from
- * processGroupMessages (src/index.ts) so the two directions of this
- * decision — "was this result actually complete?" and "does a mid-turn
- * send_message delivery also count?" — are independently unit-testable
- * without the surrounding IO/streaming machinery.
+ * delivery should block a retry after a late-turn error.
  */
 
 interface ReplyResultInfo {

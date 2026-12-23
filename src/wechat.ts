@@ -21,6 +21,7 @@ import { createWeChatMedia } from './wechat-media.js';
 import { createWeChatInboundProcessor } from './wechat-inbound.js';
 import { createWeChatPoller } from './wechat-poller.js';
 import { ChannelProviderRejection } from './channel-errors.js';
+import type { IMChannel, IMChannelConnectOpts } from './im-channel.js';
 import type {
   WeChatConnectionErrorCode,
   WeChatConnectionState,
@@ -53,28 +54,19 @@ export interface WeChatConnectionConfig {
   };
 }
 
-export interface WeChatConnectOpts {
+export interface WeChatConnectOpts extends Pick<
+  IMChannelConnectOpts,
+  | 'onNewChat'
+  | 'ignoreMessagesBefore'
+  | 'onCommand'
+  | 'resolveGroupFolder'
+  | 'resolveEffectiveChatJid'
+  | 'onAgentMessage'
+  | 'normalizeIncomingJid'
+  | 'isChatAuthorized'
+  | 'onPairAttempt'
+> {
   onReady?: () => void;
-  onNewChat: (jid: string, name: string) => void;
-  ignoreMessagesBefore?: number;
-  onCommand?: (
-    chatJid: string,
-    command: string,
-    senderImId?: string,
-  ) => Promise<string | null>;
-  resolveGroupFolder?: (jid: string) => string | undefined;
-  resolveEffectiveChatJid?: (
-    chatJid: string,
-  ) => { effectiveJid: string; agentId: string | null } | null;
-  onAgentMessage?: (baseChatJid: string, agentId: string) => void;
-  normalizeIncomingJid?: (jid: string) => string;
-  /** No inbound message may register or download media before this passes. */
-  isChatAuthorized?: (jid: string) => boolean;
-  onPairAttempt?: (
-    jid: string,
-    chatName: string,
-    code: string,
-  ) => Promise<boolean>;
   /** Publish authorization/transport loss (notably iLink errcode -14). */
   onConnectionStateChange?: (state: WeChatConnectionState) => void;
   /** Persist a fully processed getUpdates cursor before the next poll. */
@@ -83,22 +75,16 @@ export interface WeChatConnectOpts {
   onContextToken?: (userId: string, token: string) => void;
 }
 
-export interface WeChatConnection {
+export interface WeChatConnection extends Pick<
+  Required<IMChannel>,
+  'disconnect' | 'sendImage' | 'sendFile'
+> {
   connect(opts: WeChatConnectOpts): Promise<void>;
-  disconnect(): Promise<void>;
   sendMessage(
     chatId: string,
     text: string,
     localImagePaths?: string[],
   ): Promise<void>;
-  sendImage(
-    chatId: string,
-    imageBuffer: Buffer,
-    mimeType: string,
-    caption?: string,
-    fileName?: string,
-  ): Promise<void>;
-  sendFile(chatId: string, filePath: string, fileName: string): Promise<void>;
   sendTyping(chatId: string, isTyping: boolean): Promise<void>;
   /** The polling worker exists, even if the upstream transport is reconnecting. */
   isRunning(): boolean;
@@ -333,34 +319,6 @@ export function createWeChatConnection(
 
   // ─── Deduplication ────────────────────────────────────────
 
-  // ─── HTTP/API Client ────────────────────────────────────────
-  // HTTP 客户端与长轮询请求段（ensureDispatcher / publishState / buildHeaders
-  // / baseInfo / apiPost / getUpdates，原 509-599）已抽至 ./wechat-api.ts
-  // （ISSUE-12 单元 2.17 原文搬运）。publishState 为该段自产，经工厂返回面
-  // 同名解构回接；其唯一写点 connectionState 随段内化于 wechat-api，本文件
-  // 留守读点（connect 状态重放 / pollLoop 意外退出的 expired 判定）经返回
-  // 面 getConnectionState() 活读。dispatcher / activePollController /
-  // longpollTimeoutMs / currentGetUpdatesBuf / activeOpts 均有段外消费者
-  // （closeDispatcher / disconnect 复位清理行 / pollLoop 游标与超时回写 /
-  // connect 门面），本体留守本文件状态区，wechat-api 经 get/set 访问器对
-  // 读写（2.14 qq-ws 状态留守同款，复位与清理行因此逐字节不变）。deps
-  // 第二参原样透传——wechat-connection-lifecycle 的 fetch/createDispatcher
-  // 注入链穿透至 apiPost/ensureDispatcher；random/now 的解析与消费 2.21
-  // 起随轮询簇迁往 wechat-poller（经下方 Long-Polling Poller 接线透传，
-  // 注入链收尾）。仅该段消费的 randomWechatUin 与 wechatUin 生成行、
-  // LONGPOLL_EXTRA_TIMEOUT_MS / CHANNEL_VERSION 常数、GetUpdatesResponse
-  // 接口随段迁移；DEFAULT_BASE_URL 随段安家 wechat-api 并导出，本文件顶部
-  // 回接 import（2.12 QQ_MAX_JSON_RESPONSE_BYTES 同款）。
-  // parseWeChatApiResponse 为本文件既有导出（外层门面约束），经同名参数
-  // 注入，apiPost 体内调用点逐字节不变（2.12 validateQQGatewayUrl 同款）。
-  // 同名解构使 connect / disconnect 调用点零改动（pollLoop /
-  // markConnectionHealthy / handlePollFailure 2.21 起随轮询簇迁往
-  // wechat-poller，publishState / getUpdates 经下方 Long-Polling Poller
-  // 接线透传；downloadCdnMediaItem 链 2.19 起随媒体段迁往 wechat-media，
-  // ensureDispatcher 经下方 CDN Media 接线透传；2.18 起 sendMessageApi 的
-  // processMessage 消费面与门面 sendImage / sendFile / sendTyping 委托体
-  // 改经 wechat-outbound 接线，getTypingTicket / sendTypingApi 随段内化，
-  // 见下方 Outbound Sender 接线）。
   const {
     ensureDispatcher,
     publishState,
@@ -383,33 +341,6 @@ export function createWeChatConnection(
     getCurrentGetUpdatesBuf: () => currentGetUpdatesBuf,
   });
 
-  // ─── Outbound Sender ───────────────────────────────────────
-  // 发送 API 段（sendMessageApi / getTypingTicket / sendTypingApi，原
-  // 527-593）与门面 sendMessage / sendImage / sendFile / sendTyping 方法本体
-  // （原 1254-1472）已抽至 ./wechat-outbound.ts（ISSUE-12 单元 2.18 原文
-  // 搬运）：方法壳与签名留本文件、体一行委托（2.16 qq-stream
-  // sendStreamMessage 同款）；getTypingTicket / sendTypingApi 仅 sendTyping
-  // 本体消费，随段内化不进返回面。contextTokenCache 经 contextTokens 参数
-  // 同 Map 实例引用注入——processMessage 的 set 写点与 connect/disconnect
-  // 的 clear 清理行留守本文件，同一实例读写语义不变（搬运体内
-  // contextTokenCache.get 机械更名 contextTokens.get 共 4 处，其余逐字节）。
-  // api 为 2.17 createWeChatApiClient 返回面的结构子集，按实际消费列
-  // apiPost / baseInfo / ensureDispatcher（getConnectionState 发送链不
-  // 消费）；config 为 WeChatConnectionConfig 结构子集，baseUrl / cdnBaseUrl
-  // 派生表达式随迁方内逐字节一致。assertWeChatApiSuccess 为本文件既有导出
-  //（外层门面约束），经同名参数注入（2.17 parseWeChatApiResponse 同款）。
-  // uploadMediaBuffer 直属既有模块 wechat-crypto（W4 消费同模块的
-  // downloadAndDecryptMedia，非 W4 素材），wechat-outbound 直接 import；
-  // markdownToPlainText（processMessage 亦消费）仍直引共享模块；曾因
-  // W4 亦消费而留守的 im-downloader 三名 import 已于 2.19 随媒体段迁往
-  // ./wechat-media.ts（见下方 CDN Media 接线）。常数归属：
-  // MSG_SPLIT_LIMIT / MESSAGE_STATE_FINISH 仅发送链消费随段迁移；
-  // MESSAGE_TYPE_BOT / MESSAGE_ITEM_TYPE_TEXT / IMAGE / FILE 为 W5
-  // extractTextContent / processMessage 共享，随段安家 wechat-outbound 并
-  // 导出、本文件顶部回接 import；DEFAULT_CDN_BASE_URL 同款回接（2.17
-  // DEFAULT_BASE_URL 先例）。同名解构使门面四委托行零改动（processMessage
-  // 五处 sendMessageApi 调用点 2.20 起随入站段迁往 wechat-inbound、经
-  // 下方 Inbound 接线同名透传）。
   const { sendMessageApi, sendMessage, sendImage, sendFile, sendTyping } =
     createWeChatSender(
       { apiPost, baseInfo, ensureDispatcher },
@@ -418,52 +349,11 @@ export function createWeChatConnection(
       assertWeChatApiSuccess,
     );
 
-  // ─── CDN Media ─────────────────────────────────────────────
-  // CDN 媒体段（downloadCdnMediaItem / processImageItem / processFileItem，
-  // 原 543-670）已抽至 ./wechat-media.ts（ISSUE-12 单元 2.19 原文搬运，三
-  // 函数体逐字节零替换——原段与迁入方同为工厂体内 2 空格基位，连 dedent
-  // 都不需要）。downloadCdnMediaItem 仅两 process*Item 消费，随段内化不进
-  // 返回面；processImageItem / processFileItem 同名解构回接（W5
-  // processMessage 两调用点 2.20 起随入站段迁往 wechat-inbound、经下方
-  // Inbound 接线同名透传）。api 为 2.17 createWeChatApiClient 返回
-  // 面结构子集，按实际消费列 ensureDispatcher（qq-stream { apiRequest }
-  // 单员子集同款）；config 为 WeChatConnectionConfig 结构子集，cdnBaseUrl
-  // 派生行随段迁往 wechat-media（DEFAULT_CDN_BASE_URL 改经 sibling import
-  // 引自 wechat-outbound，本文件该派生行与该名 import 随本单元删除）。
-  // IMAGE_MAX_BASE64_SIZE 与 im-downloader 三名 / detectImageMimeType /
-  // downloadAndDecryptMedia 五个 import 仅本段消费，整体随迁；
-  // wechat-crypto 的 buildCdnDownloadUrl 为其模块内私有，W4 无本地包装，
-  // URL 构建在 downloadAndDecryptMedia 体内，如实直引。MessageItem /
-  // CDNMedia 共用 ./wechat-types.ts。im-inbound-file-inline 的微信条目等强改锚
-  // src/wechat-media.ts（断言文本逐字不变，2.9/2.13 体例）。
   const { processImageItem, processFileItem } = createWeChatMedia(
     { ensureDispatcher },
     config,
   );
 
-  // ─── Inbound Processor ─────────────────────────────────────
-  // 入站管线 processMessage（原 558-808，约 250 行：bot 自身跳过 + dedup +
-  // 时效过滤、/pair 共享解析、未授权拒绝冷却 + resolveAdmittedChannelRoute
-  // 准入、斜杠指令、媒体循环、store / broadcast / notify / onAgentMessage）
-  // 及其专属模块级素材——extractTextContent / dedupKey 助手（消息类型共用
-  // ./wechat-types.ts）、db 三写函数 /
-  // notifyNewImMessage / broadcastNewMessage / markdownToPlainText /
-  // channel-admission 两解析 / crypto(randomUUID) 六组 import——已抽至
-  // ./wechat-inbound.ts（ISSUE-12 单元 2.20 原文搬运；processMessage 体零
-  // 机械替换，仅 opts 形参类型收窄为 WeChatInboundConnectOpts 结构子集，
-  // 2.15 qq-inbound ④同款）。状态留守+引用注入（disconnect / connect 清理
-  // 行逐字节不变，2.15 同款）：dedup / knownJids / contextTokenCache /
-  // rejectTimestamps 留守本文件，REJECT_COOLDOWN_MS 改由
-  // ./im-inbound-pipeline 导出后同名注入；contextTokenCache 与 2.18
-  // contextTokens 注入为同一 Map 实例，写读语义不变。
-  // sendMessageApi（2.18 返回面）/ processImageItem / processFileItem
-  //（2.19 返回面）同名透传；MESSAGE_TYPE_BOT / MESSAGE_ITEM_TYPE_TEXT /
-  // IMAGE / FILE 常数改经 wechat-inbound sibling 引自 wechat-outbound
-  //（本文件回接名随本单元删除）。channel-attachment-routing-order 的微信
-  // 路由顺序契约与 channel-pairing-uniform 的 /pair 接线断言等强改锚
-  // src/wechat-inbound.ts（断言文本逐字不变，2.15 体例）。pollLoop 的
-  // processMessage 调用点 2.21 起随轮询簇迁往 wechat-poller、经下方
-  // Long-Polling Poller 接线同名透传。
   const { processMessage } = createWeChatInboundProcessor({
     sendMessageApi,
     processImageItem,
@@ -475,33 +365,6 @@ export function createWeChatConnection(
     REJECT_COOLDOWN_MS,
   });
 
-  // ─── Long-Polling Poller ──────────────────────────────────
-  // 轮询簇整簇（markConnectionHealthy / handlePollFailure / pollLoop /
-  // sleep / closeDispatcher，原 506-685）及仅簇内消费的模块级素材——
-  // weChatConnectionErrorMessage 助手、RECONNECT_MIN/MAX_DELAY_MS /
-  // REPEATED_ERROR_LOG_INTERVAL_MS / ERRCODE_SESSION_EXPIRED 四常数、
-  // random / now 解析行——已抽至 ./wechat-poller.ts（ISSUE-12 单元 2.21
-  // 原文搬运，qq-ws 2.14 整簇纪律：互递归与轮询超时控制整簇内聚禁半抽；
-  // 搬运体仅访问器机械替换，`+=` 与构造赋值用局部 const 捕获 + setX 保持
-  // 下游引用逐字节）。状态归属以 connect() / disconnect() 门面复位与清理
-  // 行最小扰动为准则（2.14 状态留守+访问器先例）：stopping / running /
-  // connected / pollPromise / consecutiveFailures / consecutivePollTimeouts
-  // / failureStartedAt / lastConnectedAt / cancelSleep / dispatcher /
-  // longpollTimeoutMs / currentGetUpdatesBuf / activeOpts 均有门面或 2.17
-  // 接线消费点，本体留守本文件状态区——门面全部复位与清理行因此逐字节
-  // 不变（running / pollPromise / activePollController 簇体不消费，零
-  // 接线）；lastLoggedErrorCode / lastRepeatedErrorLogAt 簇内独有，随簇
-  // 内化（2.16 lastIncomingMsgId 先例）。deps 原样透传——
-  // wechat-connection-lifecycle 的 random / now 注入链穿透至
-  // handlePollFailure / markConnectionHealthy（2.17 已透传 fetch /
-  // createDispatcher，头号风险注记本单元收尾）。publishState / getUpdates
-  //（2.17 返回面）/ processMessage（2.20 返回面）/ logContext 同名注入；
-  // classifyWeChatConnectionError / jitteredWeChatRetryDelay /
-  // processWeChatUpdateBatch 为本文件既有导出（外层门面约束），经同名
-  // 参数注入（2.17 parseWeChatApiResponse 同款）；getConnectionState 经
-  // 核对仅 connect 门面消费、簇体零消费不入（2.18 api 子集同判）。同名
-  // 解构使 connect 的 pollPromise = pollLoop() 接线与 disconnect 的
-  // closeDispatcher 调用点零改动。
   const { pollLoop, closeDispatcher } = createWeChatPoller({
     deps,
     logContext,

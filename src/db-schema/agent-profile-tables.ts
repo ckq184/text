@@ -5,21 +5,11 @@ import {
   promptModeFromLegacyPreset,
 } from '../agent-profile-prompts.js';
 
-// ISSUE-12 波 3 单元 3.3：Agent Profile 表族两段自 src/db.ts 原文搬运。
-// ensureAgentProfileTables（原 db.ts 885-1018）：agents/agent_profiles/
-// agent_profile_prompt_versions/agent_builder_drafts/workspace_agent_
-// profiles 五组建表，无门控幂等建表。
-// migrateAgentProfileColumns（原 db.ts 1676-1844）：v29→v32 agents
-// last_im_jid/spawned_from_jid 与 v36→v37 sessions provider_id 结构探测、
-// v39→v44/v46→v47/v67→v68 profile 列与索引、v68→v69 effort 门控、
-// v47→v48 prompt 四段拆分迁移（promptSchemaVersion < 48 门）。搬运体
-// 逐字节一致，唯一改写是各函数体首行同名解构 const { … } = ctx（调用点
-// 零改动）。五种门控原文保留（结构探测与版本号无关、
-// rawSchemaVersionBeforeInit 快照、?? '0'、ensureColumn 幂等重放）；
-// prompt 迁移的 normalize/promptMode/include 三函数自 agent-profile-
-// prompts 模块直引（db.ts 既有 import，无环），其余四依赖经 ctx 注入。
-// 计划表 1708-1844 外的 1676-1706（v29→v32/v36→v37 三段）为行界缺口
-// 段按主题并入本单元，提交信息留痕。
+// Agent Profile 表族。
+// ensureAgentProfileTables：建表，无门控、可重复执行。
+// migrateAgentProfileColumns：列与索引迁移。多数按表结构探测、与版本号无关；
+// prompt 四段拆分只在 promptSchemaVersion < 48 时执行，effort 看启动前的
+// 版本快照 rawSchemaVersionBeforeInit。
 
 export function ensureAgentProfileTables(ctx: DbMigrationContext): void {
   const { db } = ctx;

@@ -30,10 +30,7 @@ export interface IpcSendItem {
   broadcastFolder: string;
 }
 
-/**
- * send_message 与 send_image 两个投递分支共享的宿主依赖。此前
- * IpcWatcherDeps、IpcSendMessageInput、IpcSendImageInput 各自逐字段重述。
- */
+/** send_message 与 send_image 两个投递分支共享的宿主依赖。 */
 export interface IpcDeliveryDeps {
   REPLY_LIMIT_REACHED_ERROR: string;
   activeImReplyRoutes: Map<string, string | null>;

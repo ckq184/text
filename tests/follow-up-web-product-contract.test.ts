@@ -47,7 +47,9 @@ describe('Codex-style Web follow-up product contract', () => {
     ].join('\n');
 
     expect(chatView).not.toMatch(/activeAgent\?\.status === 'running'/);
-    expect(chatView).toMatch(/isRunning=\{currentContextWaiting\}/);
+    expect(chatView).toMatch(/isRunning: currentContextWaiting,/);
+    expect(chatView.match(/\{\.\.\.messageInputProps\}/g)).toHaveLength(2);
+    expect(chatView).not.toMatch(/isRunning=/);
     expect(chatView).toMatch(/status: 'idle' as const/);
     expect(store).toMatch(/queryInFlight\?: boolean/);
     expect(store).toMatch(/queryId\?: string \| null/);
