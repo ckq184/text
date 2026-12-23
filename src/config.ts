@@ -44,6 +44,8 @@ export const TIMEZONE =
 // Web server configuration
 // 端口隔离（dual-desktop-port-isolation）：默认 3001 与主仓 3000 并存双开。
 export const WEB_PORT = parseInt(process.env.WEB_PORT || '3001', 10);
+// 默认只监听回环：首次初始化接口不区分来源（ISSUE-27）。
+export const WEB_HOST = process.env.WEB_HOST?.trim() || '127.0.0.1';
 
 // Cookie configuration
 // When accessed over HTTPS: use __Host- prefix (requires Secure; Path=/; no Domain)

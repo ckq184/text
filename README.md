@@ -180,10 +180,13 @@ Agent 容器镜像默认使用 `ckq184/ckqclaw-agent:latest`，可以通过 `CON
 
 ## 配置入口
 
-| 环境变量          | 用途                             | 默认值                        |
-| ----------------- | -------------------------------- | ----------------------------- |
-| `CONTAINER_IMAGE` | Agent Runner 使用的容器镜像      | `ckq184/ckqclaw-agent:latest` |
-| `WEB_PORT`        | Makefile 启动 Backend 使用的端口 | `3001`                        |
+| 环境变量          | 用途                                 | 默认值                        |
+| ----------------- | ------------------------------------ | ----------------------------- |
+| `CONTAINER_IMAGE` | Agent Runner 使用的容器镜像          | `ckq184/ckqclaw-agent:latest` |
+| `WEB_PORT`        | Makefile 启动 Backend 使用的端口     | `3001`                        |
+| `WEB_HOST`        | Backend 与 Vite 开发服务器的监听地址 | `127.0.0.1`                   |
+
+默认只能从本机访问。需要从局域网或反向代理所在的其他主机访问时设置 `WEB_HOST=0.0.0.0`，并先完成首个账号的初始化。
 
 不要把 API Key、Session Cookie 或其他凭证写入命令行历史、截图或提交到仓库。远程部署时使用 HTTPS/WSS，并为反向代理、Cookie 和访问控制配置独立的安全边界。
 

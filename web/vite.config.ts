@@ -24,7 +24,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5174,
-    host: '0.0.0.0',
+    host: process.env.WEB_HOST?.trim() || '127.0.0.1',
     strictPort: true,
     allowedHosts: true,
     hmr: {
