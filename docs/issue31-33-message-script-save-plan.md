@@ -21,3 +21,9 @@
 ## 非目标
 
 不重做游标模型；不处理 ISSUE-34 至 37、40、41。
+
+## v2 增补：ISSUE-41
+
+用户同意一并修复，方案选“只改晚到消息的时间”（不改数据库与游标格式）。范围增加 `src/db.ts`、
+`src/db/chats.ts`、`src/qq-inbound.ts`、`src/wechat-inbound.ts`。ISSUE-42 只登记。
+非目标中的 ISSUE-41 由本节取代。

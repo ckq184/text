@@ -39,6 +39,7 @@ import {
   handlePairingAttempt,
   parseSlashCommand,
   sendRejectionOnce,
+  stableMessageId,
   storeAndBroadcastInboundMessage,
 } from './im-inbound-pipeline.js';
 import { rememberWeChatContextToken } from './wechat-context-tokens.js';
@@ -403,7 +404,8 @@ export function createWeChatInboundProcessor(deps: WeChatInboundDeps) {
       if (!content) return; // No usable content
 
       // Route was resolved before registration and media download.
-      const id = crypto.randomUUID();
+      // Stable across redelivery so it is not answered twice.
+      const id = stableMessageId(jid, key);
       const timestamp = msg.create_time_ms
         ? new Date(msg.create_time_ms).toISOString()
         : nowIso;

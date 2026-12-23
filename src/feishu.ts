@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import * as lark from '@larksuiteoapi/node-sdk';
 import {
   storeChatMetadata,
+  inboundMessageTimestamp,
   storeMessageDirect,
   updateChatName,
   updateRegisteredGroupAvatar,
@@ -1474,13 +1475,14 @@ export function createFeishuConnection(
       });
 
       storeChatMetadata(targetJid, timestamp);
+      const storedAt = inboundMessageTimestamp(targetJid, messageId, timestamp);
       storeMessageDirect(
         messageId,
         targetJid,
         senderOpenId,
         resolvedSenderName,
         text,
-        timestamp,
+        storedAt,
         false,
         {
           attachments: attachmentsJson,
@@ -1502,7 +1504,7 @@ export function createFeishuConnection(
               delivery_mode: 'queue' as const,
               delivery_status: 'queued' as const,
               delivery_run_id: followUp.runId ?? null,
-              delivery_updated_at: timestamp,
+              delivery_updated_at: storedAt,
             }
           : followUp.disposition === 'steered'
             ? {
@@ -1512,7 +1514,7 @@ export function createFeishuConnection(
                 // next turn in the same session.
                 delivery_status: 'queued' as const,
                 delivery_run_id: followUp.runId ?? null,
-                delivery_updated_at: timestamp,
+                delivery_updated_at: storedAt,
               }
             : {};
       broadcastNewMessage(
@@ -1524,7 +1526,7 @@ export function createFeishuConnection(
           sender: senderOpenId,
           sender_name: resolvedSenderName,
           content: text,
-          timestamp,
+          timestamp: storedAt,
           attachments: attachmentsJson,
           channel_context: channelContext,
           ...deliveryFields,

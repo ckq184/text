@@ -13,6 +13,10 @@
     "src/script-runner.ts",
     "src/task-scheduler.ts",
     "src/routes/files.ts",
+    "src/db.ts",
+    "src/db/chats.ts",
+    "src/qq-inbound.ts",
+    "src/wechat-inbound.ts",
     "tests/audit-*.test.ts",
     "tests/task-scheduler-contract.test.ts"
   ]

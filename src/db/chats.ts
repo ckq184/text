@@ -734,6 +734,31 @@ export function getNewMessages(
   };
 }
 
+/**
+ * Cursors order a chat by timestamp, and IM messages carry the platform send
+ * time but are stored after their downloads. One that a newer message already
+ * overtook is stamped on arrival so it cannot land behind the cursor. A message
+ * already stored keeps its timestamp, so a redelivery is not replayed.
+ */
+export function inboundMessageTimestamp(
+  chatJid: string,
+  messageId: string,
+  sentAt: string,
+): string {
+  const db = getDatabase();
+  const stored = db
+    .prepare('SELECT timestamp FROM messages WHERE id = ? AND chat_jid = ?')
+    .get(messageId, chatJid) as { timestamp: string } | undefined;
+  if (stored) return stored.timestamp;
+  const { newest } = db
+    .prepare(
+      'SELECT MAX(timestamp) AS newest FROM messages WHERE chat_jid = ? AND is_from_me = 0',
+    )
+    .get(chatJid) as { newest: string | null };
+  if (!newest || newest < sentAt) return sentAt;
+  return new Date(Math.max(Date.now(), Date.parse(newest) + 1)).toISOString();
+}
+
 export function getMessagesSince(
   chatJid: string,
   cursor: MessageCursor,

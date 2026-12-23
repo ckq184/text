@@ -5,7 +5,9 @@
  * 落库 + 广播。差异全部经参数/回调传入；两侧 process 函数、锁、路由、
  * 注册、附件与日志保持原样（见 docs/SLIM-04-plan.md 非目标）。
  */
-import { storeMessageDirect } from './db.js';
+import { createHash } from 'node:crypto';
+
+import { inboundMessageTimestamp, storeMessageDirect } from './db.js';
 import { notifyNewImMessage } from './message-notifier.js';
 import { broadcastNewMessage } from './web.js';
 import { logger } from './logger.js';
@@ -66,6 +68,14 @@ export function parseSlashCommand(content: string): string | null {
   return (match[1] + (match[2] ? ' ' + match[2] : '')).trim();
 }
 
+/** Message id derived from the platform's, for channels without their own. */
+export function stableMessageId(sourceJid: string, platformId: string): string {
+  return createHash('sha256')
+    .update(`${sourceJid}\n${platformId}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
 /** D. 入站消息落库 + Web 广播 + 通知；字段与顺序沿用两侧原文。 */
 export function storeAndBroadcastInboundMessage(input: {
   id: string;
@@ -78,8 +88,8 @@ export function storeAndBroadcastInboundMessage(input: {
   attachmentsJson?: string;
   agentId?: string;
 }): void {
-  const { id, targetJid, sourceJid, senderId, senderName, content, timestamp } =
-    input;
+  const { id, targetJid, sourceJid, senderId, senderName, content } = input;
+  const timestamp = inboundMessageTimestamp(targetJid, id, input.timestamp);
   storeMessageDirect(
     id,
     targetJid,

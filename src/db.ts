@@ -32,6 +32,7 @@ import {
   parseChannelTurnContext,
   resetChatStatementCaches,
   storeMessageDirect,
+  inboundMessageTimestamp,
 } from './db/chats.js';
 import {
   backfillAgentProfileDefaultsAndWorkspaceMappings,
@@ -521,6 +522,7 @@ export {
   setLastGroupSync,
   ensureChatExists,
   storeMessageDirect,
+  inboundMessageTimestamp,
   getMessageChannelTurnContext,
   setMessageFollowUp,
   listQueuedFollowUps,

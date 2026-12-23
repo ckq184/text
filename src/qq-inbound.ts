@@ -34,6 +34,7 @@ import {
   handlePairingAttempt,
   parseSlashCommand,
   sendRejectionOnce,
+  stableMessageId,
   storeAndBroadcastInboundMessage,
 } from './im-inbound-pipeline.js';
 import { isStale } from './im-safety/index.js';
@@ -332,7 +333,8 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
         // Store the already-resolved route. A configured resolver is
         // authoritative and was evaluated before registration/downloads.
         // Store the already-resolved route.
-        const id = crypto.randomUUID();
+        // Stable across redelivery so it is not answered twice.
+        const id = stableMessageId(jid, msgId);
         let timestamp: string;
         try {
           timestamp = data.timestamp
