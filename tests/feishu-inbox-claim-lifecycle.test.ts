@@ -252,6 +252,13 @@ const CLAIM_RETURN_CONTRACT: ClaimReturnRow[] = [
     marker: "'binding_rejected'",
   },
   {
+    // ISSUE-42：重试时消息已交给追问队列且无需补卡片 → 直接 complete
+    line: 'return;',
+    scope: 'pipeline',
+    via: 'complete',
+    marker: 'recordedStatus',
+  },
+  {
     // ack reaction attach 工厂的返回值（非管道出口）
     line: 'return reactionId ? { messageId, reactionId } : null;',
     scope: 'nested',
