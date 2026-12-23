@@ -16,6 +16,7 @@
     "src/task-acl.ts",
     "src/ipc/**",
     "src/index.ts",
+    "src/isolated-task-ipc.ts",
     "src/ipc-delivery-recovery.ts",
     "src/task-continuation.ts",
     "src/routes/auth.ts",

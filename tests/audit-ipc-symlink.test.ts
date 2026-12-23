@@ -158,3 +158,33 @@ describe('startup recovery and continuation requests', () => {
     expect(readContinuationRequest(path.join(root, 'run'))).toBeNull();
   });
 });
+
+describe('isolated run completion marker', () => {
+  test('is neither written nor cleaned through a linked tasks-run', async () => {
+    const {
+      markIsolatedTaskRunIpcComplete,
+      tryCleanupCompletedIsolatedTaskRunIpc,
+    } = await import('../src/isolated-task-ipc.js');
+    const target = path.join(root, 'marker-target');
+    const kept = file(target, 'run1', 'keep.txt');
+    link(target, ipc, 'h', 'tasks-run');
+    const runDir = path.join(ipc, 'h', 'tasks-run', 'run1');
+    const completion = {
+      taskId: 't',
+      taskRunId: 'run1',
+      workspaceFolder: 'h',
+      virtualChatJid: 'web:h#task:t',
+      sessionAgentId: 'a',
+    };
+
+    markIsolatedTaskRunIpcComplete(runDir, completion);
+    expect(fs.readdirSync(target)).toEqual(['run1']);
+
+    fs.writeFileSync(
+      path.join(target, '.run-complete-run1.json'),
+      JSON.stringify(completion),
+    );
+    expect(tryCleanupCompletedIsolatedTaskRunIpc(runDir)).toBe(false);
+    expect(fs.existsSync(kept)).toBe(true);
+  });
+});

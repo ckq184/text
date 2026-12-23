@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { isRealIpcDir } from './ipc/safe-ipc-fs.js';
 
 /**
  * A completed isolated run must not be deleted until the host IPC consumer has
@@ -10,8 +12,8 @@ import path from 'node:path';
  */
 export const ISOLATED_TASK_RUN_COMPLETE_MARKER = '.run-complete';
 
-/** The marker lives beside (not inside) the bind-mounted run directory, so an
- * untrusted container cannot forge producer completion and race future writes. */
+/** The marker lives beside (not inside) the run's own mount. The workspace's
+ * main container can still write there (ISSUE-39). */
 export function getIsolatedTaskRunCompletionMarker(runDir: string): string {
   return path.join(
     path.dirname(runDir),
@@ -55,16 +57,24 @@ export function markIsolatedTaskRunIpcComplete(
   completion: Omit<IsolatedTaskRunCompletion, 'completedAt'>,
 ): void {
   fs.mkdirSync(runDir, { recursive: true });
+  if (!isRealTasksRunDir(runDir)) return;
   const markerPath = getIsolatedTaskRunCompletionMarker(runDir);
-  const tempPath = `${markerPath}.${process.pid}.tmp`;
+  const tempPath = `${markerPath}.${randomUUID()}.tmp`;
   fs.writeFileSync(
     tempPath,
     JSON.stringify({
       ...completion,
       completedAt: new Date().toISOString(),
     } satisfies IsolatedTaskRunCompletion),
+    { flag: 'wx' },
   );
   fs.renameSync(tempPath, markerPath);
+}
+
+/** `tasks-run` sits in a container-writable root and may be a link. */
+function isRealTasksRunDir(runDir: string): boolean {
+  const tasksRun = path.dirname(runDir);
+  return isRealIpcDir(tasksRun, path.dirname(tasksRun));
 }
 
 function hasPendingJsonFiles(dir: string): boolean {
@@ -90,7 +100,7 @@ export function tryCleanupCompletedIsolatedTaskRunIpc(
   beforeRemove?: (completion: IsolatedTaskRunCompletion) => void,
 ): boolean {
   const markerPath = getIsolatedTaskRunCompletionMarker(runDir);
-  if (!fs.existsSync(markerPath)) {
+  if (!isRealTasksRunDir(runDir) || !fs.existsSync(markerPath)) {
     return false;
   }
   if (
