@@ -1,6 +1,7 @@
 import { ChildProcess, execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { ensureIpcDir, writeIpcSentinel } from './ipc/safe-ipc-fs.js';
 import { randomUUID } from 'node:crypto';
 
 import { DATA_DIR } from './config.js';
@@ -1105,7 +1106,7 @@ export class GroupQueue extends GroupQueueSupport {
     let admission: IpcPrePublishAdmission | undefined;
     let published = false;
     try {
-      fs.mkdirSync(inputDir, { recursive: true });
+      ensureIpcDir(inputDir);
       const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`;
       const filepath = path.join(inputDir, filename);
       tempPath = `${filepath}.tmp`;
@@ -1161,6 +1162,7 @@ export class GroupQueue extends GroupQueueSupport {
           taskId,
           receipt,
         }),
+        { flag: 'wx' },
       );
       fs.renameSync(tempPath, filepath);
       tempPath = undefined;
@@ -1246,8 +1248,7 @@ export class GroupQueue extends GroupQueueSupport {
 
     const inputDir = this.resolveIpcInputDir(state);
     try {
-      fs.mkdirSync(inputDir, { recursive: true });
-      fs.writeFileSync(path.join(inputDir, '_close'), '');
+      writeIpcSentinel(inputDir, '_close');
     } catch {
       // ignore
     }
@@ -1273,13 +1274,13 @@ export class GroupQueue extends GroupQueueSupport {
 
     const inputDir = this.resolveIpcInputDir(state);
     try {
-      fs.mkdirSync(inputDir, { recursive: true });
+      ensureIpcDir(inputDir);
       try {
         fs.chmodSync(inputDir, 0o700);
       } catch {
         /* ignore */
       }
-      fs.writeFileSync(path.join(inputDir, '_interrupt'), '');
+      writeIpcSentinel(inputDir, '_interrupt');
       logger.info({ groupJid, inputDir }, 'Interrupt sentinel written');
       return true;
     } catch (err) {
@@ -2215,8 +2216,7 @@ export class GroupQueue extends GroupQueueSupport {
             )
           : path.join(DATA_DIR, 'ipc', state.groupFolder, 'input');
       try {
-        fs.mkdirSync(inputDir, { recursive: true });
-        fs.writeFileSync(path.join(inputDir, '_close'), '');
+        writeIpcSentinel(inputDir, '_close');
       } catch {
         // best effort — fall back to SIGTERM/docker stop later
       }

@@ -32,6 +32,41 @@ export function isRealIpcDir(
   return false;
 }
 
+/**
+ * `mkdir -p` below `base` that never creates or passes through a link. Throws
+ * on anything that is not a real directory.
+ */
+export function ensureIpcDir(
+  dir: string,
+  base: string = path.join(DATA_DIR, 'ipc'),
+): void {
+  const relative = path.relative(base, dir);
+  if (relative.startsWith('..'))
+    throw new Error(`Unsafe IPC directory: ${dir}`);
+  fs.mkdirSync(base, { recursive: true });
+  let current = base;
+  for (const part of relative.split(path.sep)) {
+    current = path.join(current, part);
+    try {
+      fs.mkdirSync(current, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+    if (!fs.lstatSync(current).isDirectory()) {
+      throw new Error(`Unsafe IPC directory: ${current}`);
+    }
+  }
+}
+
+/** Write an empty `_close` / `_drain` / `_interrupt` marker; repeatable. */
+export function writeIpcSentinel(inputDir: string, name: string): void {
+  ensureIpcDir(inputDir);
+  const file = path.join(inputDir, name);
+  // Removing first drops a planted link instead of truncating its target.
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, '', { flag: 'wx' });
+}
+
 /** Atomically write a receipt the runner polls for. Throws on an unsafe dir. */
 export function writeIpcResultFile(
   filePath: string,
@@ -39,8 +74,7 @@ export function writeIpcResultFile(
   mode?: number,
 ): void {
   const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  if (!isRealIpcDir(dir)) throw new Error(`Unsafe IPC directory: ${dir}`);
+  ensureIpcDir(dir);
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
     // `wx` refuses to write through a pre-planted link.

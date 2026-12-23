@@ -2,6 +2,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { ensureIpcDir } from './ipc/safe-ipc-fs.js';
 
 import { DATA_DIR, TRUST_PROXY } from './config.js';
 
@@ -138,9 +139,9 @@ export function ensureAgentDirectories(
   agentId: string,
 ): string {
   const agentIpcDir = path.join(DATA_DIR, 'ipc', folder, 'agents', agentId);
-  fs.mkdirSync(path.join(agentIpcDir, 'input'), { recursive: true });
-  fs.mkdirSync(path.join(agentIpcDir, 'messages'), { recursive: true });
-  fs.mkdirSync(path.join(agentIpcDir, 'tasks'), { recursive: true });
+  for (const sub of ['input', 'messages', 'tasks']) {
+    ensureIpcDir(path.join(agentIpcDir, sub));
+  }
   fs.mkdirSync(
     path.join(DATA_DIR, 'sessions', folder, 'agents', agentId, '.claude'),
     { recursive: true },

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isRealIpcDir } from './ipc/safe-ipc-fs.js';
+import { ensureIpcDir, isRealIpcDir } from './ipc/safe-ipc-fs.js';
 
 /**
  * A completed isolated run must not be deleted until the host IPC consumer has
@@ -56,8 +56,8 @@ export function markIsolatedTaskRunIpcComplete(
   runDir: string,
   completion: Omit<IsolatedTaskRunCompletion, 'completedAt'>,
 ): void {
-  fs.mkdirSync(runDir, { recursive: true });
-  if (!isRealTasksRunDir(runDir)) return;
+  // Base is the workspace IPC root, which the container cannot replace.
+  ensureIpcDir(runDir, path.dirname(path.dirname(runDir)));
   const markerPath = getIsolatedTaskRunCompletionMarker(runDir);
   const tempPath = `${markerPath}.${randomUUID()}.tmp`;
   fs.writeFileSync(

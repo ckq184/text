@@ -4,6 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { isRealIpcDir, writeIpcSentinel } from './ipc/safe-ipc-fs.js';
 
 import { DATA_DIR } from './config.js';
 import { logger } from './logger.js';
@@ -498,6 +499,7 @@ export abstract class GroupQueueSupport {
       : agentId
         ? path.join(DATA_DIR, 'ipc', groupFolder, 'agents', agentId, 'input')
         : path.join(DATA_DIR, 'ipc', groupFolder, 'input');
+    if (!isRealIpcDir(inputDir)) return;
     for (const name of ['_drain', '_close', '_interrupt']) {
       try {
         fs.unlinkSync(path.join(inputDir, name));
@@ -679,8 +681,7 @@ export abstract class GroupQueueSupport {
   protected writeDrainSentinel(state: ActiveGroupState): boolean {
     const inputDir = this.resolveIpcInputDir(state);
     try {
-      fs.mkdirSync(inputDir, { recursive: true });
-      fs.writeFileSync(path.join(inputDir, '_drain'), '');
+      writeIpcSentinel(inputDir, '_drain');
       return true;
     } catch {
       return false;

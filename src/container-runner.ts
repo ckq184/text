@@ -33,6 +33,7 @@ import {
   unregisterHostRunner,
 } from './host-runner-registry.js';
 import { logger } from './logger.js';
+import { ensureIpcDir } from './ipc/safe-ipc-fs.js';
 import {
   hashRuntimePolicy,
   recordRunContextSnapshot,
@@ -1161,11 +1162,13 @@ export function buildVolumeMounts(
     : taskRunId
       ? path.join(DATA_DIR, 'ipc', group.folder, 'tasks-run', taskRunId)
       : path.join(DATA_DIR, 'ipc', group.folder);
+  // Sub-agent and task roots sit inside the main container's writable mount.
+  ensureIpcDir(groupIpcDir);
   mkdirForContainer(groupIpcDir);
   // All agents (main + sub/conversation) get agents/ subdir for spawn/message IPC
   for (const sub of ['messages', 'tasks', 'input', 'agents'] as const) {
     const subDir = path.join(groupIpcDir, sub);
-    fs.mkdirSync(subDir, { recursive: true });
+    ensureIpcDir(subDir);
     try {
       fs.chmodSync(subDir, 0o700);
     } catch {
@@ -2101,23 +2104,9 @@ export async function runHostAgent(
     : input.taskRunId
       ? path.join(DATA_DIR, 'ipc', group.folder, 'tasks-run', input.taskRunId)
       : path.join(DATA_DIR, 'ipc', group.folder);
-  fs.mkdirSync(path.join(groupIpcDir, 'messages'), {
-    recursive: true,
-    mode: 0o700,
-  });
-  fs.mkdirSync(path.join(groupIpcDir, 'tasks'), {
-    recursive: true,
-    mode: 0o700,
-  });
-  fs.mkdirSync(path.join(groupIpcDir, 'input'), {
-    recursive: true,
-    mode: 0o700,
-  });
-  // All agents (main + sub/conversation) get agents/ subdir for spawn/message IPC
-  fs.mkdirSync(path.join(groupIpcDir, 'agents'), {
-    recursive: true,
-    mode: 0o700,
-  });
+  for (const sub of ['messages', 'tasks', 'input', 'agents']) {
+    ensureIpcDir(path.join(groupIpcDir, sub));
+  }
 
   const groupSessionsDir = sessionAgentId
     ? path.join(

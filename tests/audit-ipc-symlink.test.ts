@@ -177,7 +177,7 @@ describe('isolated run completion marker', () => {
       sessionAgentId: 'a',
     };
 
-    markIsolatedTaskRunIpcComplete(runDir, completion);
+    expect(() => markIsolatedTaskRunIpcComplete(runDir, completion)).toThrow();
     expect(fs.readdirSync(target)).toEqual(['run1']);
 
     fs.writeFileSync(
