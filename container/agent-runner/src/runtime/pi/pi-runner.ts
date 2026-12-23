@@ -619,7 +619,7 @@ export async function runPiQueryAttempt(
     }
   } finally {
     unsubscribe();
-    session.dispose();
+    await session.dispose();
   }
 
   return {

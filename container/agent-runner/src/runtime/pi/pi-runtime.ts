@@ -99,8 +99,11 @@ export class PiRuntimeAdapter implements AgentRuntime {
     // ISSUE-22: every endpoint is custom, so pin every subagent to the parent
     // model. A builder, not a shared array: each loader gets fresh factory
     // closures.
+    let closeMcp: (() => Promise<void>) | undefined;
     const extensionFactories = () => [
-      createCkqclawMcpExtension(),
+      createCkqclawMcpExtension((shutdown) => {
+        closeMcp = shutdown;
+      }),
       createSubagentInheritModelExtension(),
     ];
     let resourceLoader = new DefaultResourceLoader({
@@ -208,6 +211,6 @@ export class PiRuntimeAdapter implements AgentRuntime {
     // (which connects external MCP servers and arms extension lifecycle
     // hooks) only fires from bindExtensions.
     await session.bindExtensions({});
-    return new PiRuntimeSession(session, eventBus);
+    return new PiRuntimeSession(session, eventBus, undefined, closeMcp);
   }
 }

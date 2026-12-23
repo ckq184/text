@@ -209,7 +209,7 @@ import { resolveStickyChannelOwner } from './channel-session-owner.js';
 import { getChannelType, type StreamingSession } from './im-channel.js';
 import { ConversationIndicatorLedger } from './conversation-indicator-ledger.js';
 import {
-  cancelSupersededChannelTurn,
+  cancelInterruptedChannelTurns,
   completeChannelTurnRuntimesForOutput,
   releaseWarmAdmissionRuntime,
   resolveChannelScopeForOutput,
@@ -3671,16 +3671,14 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               );
               streamInterrupted = true;
               streamSteered ||= steered;
-              if (steered) {
-                await cancelSupersededChannelTurn({
-                  runtimes: channelTurnRuntimes,
-                  inputId: resolveContainerOutputInputTurnId(
-                    result,
-                    lastProcessed.id,
-                  ),
-                  clearIndicatorForInput: clearProcessingIndicatorForInput,
-                });
-              }
+              await cancelInterruptedChannelTurns({
+                runtimes: channelTurnRuntimes,
+                sessions: channelStreamingSessionsByInput,
+                output: result,
+                fallbackInputId: lastProcessed.id,
+                steered,
+                clearIndicatorForInput: clearProcessingIndicatorForInput,
+              });
               // Skip if shutdown handler already saved this text (prevents duplicates)
               const inlineWebJid = chatJid.startsWith('web:')
                 ? chatJid
@@ -7229,13 +7227,14 @@ async function processAgentConversation(
         );
         agentStreamInterrupted = true;
         agentStreamSteered ||= steered;
-        if (steered) {
-          await cancelSupersededChannelTurn({
-            runtimes: agentChannelTurnRuntimes,
-            inputId: output.inputTurnId ?? activeAgentInputTurnId,
-            clearIndicatorForInput: clearAgentProcessingIndicatorForInput,
-          });
-        }
+        await cancelInterruptedChannelTurns({
+          runtimes: agentChannelTurnRuntimes,
+          sessions: agentStreamingSessionsByInput,
+          output,
+          fallbackInputId: activeAgentInputTurnId,
+          steered,
+          clearIndicatorForInput: clearAgentProcessingIndicatorForInput,
+        });
         if (
           publishesFrameworkAnswer(interactionMode) &&
           !isCursorCommitted(output.inputTurnId ?? activeAgentInputTurnId)

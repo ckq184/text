@@ -180,7 +180,7 @@ export interface RuntimeSession {
   abort(): Promise<void>;
   compact(instructions?: string): Promise<void>;
   subscribe(listener: RuntimeEventListener): () => void;
-  dispose(): void;
+  dispose(): void | Promise<void>;
 }
 
 export interface AgentRuntime {

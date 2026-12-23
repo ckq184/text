@@ -218,9 +218,19 @@ export function parseExternalMcpServers(
   return config;
 }
 
-/** Pi MCP extension bound to the CKQClaw env config source. */
-export function createCkqclawMcpExtension(): ExtensionFactory {
-  return createMcpExtension({
+/**
+ * Pi MCP extension bound to the CKQClaw env config source.
+ *
+ * `AgentSession.dispose()` emits no `session_shutdown`, so the extension's
+ * connections (and their stdio child processes) would outlive every turn.
+ * `onShutdownReady` hands the session owner that handler to call itself. Only
+ * this extension's: a full `session_shutdown` would also abort background
+ * subagents that are still working when the turn ends.
+ */
+export function createCkqclawMcpExtension(
+  onShutdownReady?: (shutdown: () => Promise<void>) => void,
+): ExtensionFactory {
+  const extension = createMcpExtension({
     loadConfig: () => {
       const loaded = parseExternalMcpServers(process.env[MCP_SERVERS_ENV]);
       for (const error of loaded.errors) {
@@ -233,4 +243,15 @@ export function createCkqclawMcpExtension(): ExtensionFactory {
       };
     },
   });
+  return (pi) => {
+    const on = (event: string, handler: (...args: unknown[]) => unknown) => {
+      if (event === 'session_shutdown') {
+        onShutdownReady?.(async () => {
+          await handler();
+        });
+      }
+      (pi.on as (e: string, h: typeof handler) => void)(event, handler);
+    };
+    return extension({ ...pi, on: on as typeof pi.on });
+  };
 }

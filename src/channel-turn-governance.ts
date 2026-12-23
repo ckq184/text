@@ -4,6 +4,8 @@ import type { ActiveChannelOutboxScope } from './channel-outbox-runtime-scope.js
 import { getUncertainChannelOutboxForTurn } from './channel-reliability-store.js';
 import { resolveContainerOutputInputTurnId } from './channel-output-correlation.js';
 import { logger } from './logger.js';
+import { STEERED_CARD_REASON } from './reply-projection-delivery.js';
+import type { StreamingSession } from './im-channel.js';
 
 /**
  * ISSUE-12 波 6 单元 6.4：ChannelTurnRuntime 集合编排自 src/index.ts 的
@@ -174,25 +176,40 @@ export function resolveChannelScopeForOutput(
 }
 
 /**
- * NEW-01: a deliberate steer owns the superseded input. Settle its channel
- * turn as cancelled when the runner acknowledges the interrupt, instead of
- * leaving it `running` until the warm runner exits and then releasing it to
- * `retry_wait` (which could replay the superseded message). A turn with an
+ * NEW-01: a deliberate steer or Stop owns the interrupted input. Settle its
+ * channel turn as cancelled when the runner acknowledges the interrupt, instead
+ * of leaving it `running` until the warm runner exits and then releasing it to
+ * `retry_wait` (which could replay that message). Aborting the card session also
+ * closes the durable record of a card which was never sent. A turn with an
  * uncertain provider side effect is left for end-of-run manual reconciliation.
  */
-export async function cancelSupersededChannelTurn(input: {
+export async function cancelInterruptedChannelTurns(input: {
   runtimes: Map<string, ChannelTurnRuntime>;
-  inputId: string;
+  sessions: Map<string, { session: Pick<StreamingSession, 'abort'> }>;
+  output: Pick<ContainerOutput, 'inputTurnId' | 'ipcReceipts'>;
+  fallbackInputId: string;
+  steered: boolean;
   clearIndicatorForInput: (inputId: string) => Promise<void>;
-}): Promise<boolean> {
-  const runtime = input.runtimes.get(input.inputId);
-  if (!runtime) return false;
-  if (getUncertainChannelOutboxForTurn(runtime.runId)) return false;
-  if (!runtime.cancel('Superseded by steer')) return false;
-  await input.clearIndicatorForInput(input.inputId);
-  runtime.dispose();
-  input.runtimes.delete(input.inputId);
-  return true;
+}): Promise<void> {
+  const inputIds = input.output.ipcReceipts?.length
+    ? input.output.ipcReceipts.map((receipt) => receipt.deliveryId)
+    : [input.output.inputTurnId ?? input.fallbackInputId];
+  for (const inputId of inputIds) {
+    const runtime = input.runtimes.get(inputId);
+    if (!runtime) continue;
+    if (getUncertainChannelOutboxForTurn(runtime.runId)) continue;
+    await input.sessions
+      .get(inputId)
+      ?.session.abort(input.steered ? STEERED_CARD_REASON : '已停止')
+      .catch((err) =>
+        logger.warn({ err, inputId }, 'Failed to abort interrupted card'),
+      );
+    const reason = input.steered ? 'Superseded by steer' : 'Stopped by user';
+    if (!runtime.cancel(reason)) continue;
+    await input.clearIndicatorForInput(inputId);
+    runtime.dispose();
+    input.runtimes.delete(inputId);
+  }
 }
 
 /** Undo a warm admission whose IPC publish failed. */

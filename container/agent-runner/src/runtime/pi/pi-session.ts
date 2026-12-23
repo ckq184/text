@@ -343,6 +343,7 @@ export class PiRuntimeSession implements RuntimeSession {
     private readonly session: AgentSession,
     eventBus?: ConstructorParameters<typeof PiSubAgentAdapter>[0],
     lifecycleSink: (line: string) => void = writeLifecycleToStderr,
+    private readonly closeMcp?: () => Promise<void>,
   ) {
     this.unsubscribeFromPi = session.subscribe((event) => {
       const lifecycle = describePiLifecycleEvent(event);
@@ -419,12 +420,13 @@ export class PiRuntimeSession implements RuntimeSession {
     await this.session.compact(instructions);
   }
 
-  dispose(): void {
+  async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
     this.unsubscribeFromPi();
     this.unsubscribeFromSubagents();
     this.session.dispose();
     this.listeners.clear();
+    await this.closeMcp?.();
   }
 }
