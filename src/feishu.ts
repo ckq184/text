@@ -5,6 +5,9 @@ import {
   storeChatMetadata,
   inboundMessageTimestamp,
   storeMessageDirect,
+  getFollowUpDeliveryStatus,
+  getQueuedFollowUp,
+  listQueuedFollowUps,
   updateChatName,
   updateRegisteredGroupAvatar,
 } from './db.js';
@@ -1407,6 +1410,27 @@ export function createFeishuConnection(
           ? feishuRouteToJid(messageRouteTarget, chatJid)
           : chatJid);
 
+      // An Inbox retry can find this message already handed to the follow-up
+      // queue. Storing or classifying it again would reset that state and
+      // deliver it twice; only a still-waiting queued one needs its card.
+      const recordedStatus = getFollowUpDeliveryStatus(
+        admittedRoute.targetJid,
+        messageId,
+      );
+      const waiting = recordedStatus
+        ? getQueuedFollowUp(admittedRoute.targetJid, messageId)
+        : null;
+      if (
+        recordedStatus &&
+        !(
+          waiting?.delivery_status === 'queued' &&
+          waiting.delivery_mode === 'queue'
+        )
+      ) {
+        completeClaimedInbound(claim, payload);
+        return;
+      }
+
       // ── Ack Reaction：确认已收到消息（在 mention 过滤之后，避免对未处理的消息加表情） ──
       if (source === 'ws') {
         // The registry is owned by one channel-account instance. Keep its key
@@ -1474,30 +1498,44 @@ export function createFeishuConnection(
         },
       });
 
+      if (waiting) text = waiting.content; // may have been edited since
+
       storeChatMetadata(targetJid, timestamp);
       const storedAt = inboundMessageTimestamp(targetJid, messageId, timestamp);
-      storeMessageDirect(
-        messageId,
-        targetJid,
-        senderOpenId,
-        resolvedSenderName,
-        text,
-        storedAt,
-        false,
-        {
-          attachments: attachmentsJson,
-          sourceJid: routeSourceJid,
-          channelContext,
-        },
-      );
-      const followUp = onFollowUpMessage?.({
-        targetJid,
-        sourceJid: routeSourceJid,
-        messageId,
-        senderImId: senderOpenId,
-        requestedMode: requestedFollowUpMode,
-        repliedToActiveCard: !!parentId && !!resolveJidByMessageId(parentId),
-      }) ?? { disposition: 'started' as const };
+      if (!waiting) {
+        storeMessageDirect(
+          messageId,
+          targetJid,
+          senderOpenId,
+          resolvedSenderName,
+          text,
+          storedAt,
+          false,
+          {
+            attachments: attachmentsJson,
+            sourceJid: routeSourceJid,
+            channelContext,
+          },
+        );
+      }
+      const followUp = waiting
+        ? {
+            disposition: 'queued' as const,
+            runId: waiting.delivery_run_id ?? undefined,
+            position:
+              listQueuedFollowUps(targetJid).findIndex(
+                (item) => item.id === messageId,
+              ) + 1,
+          }
+        : (onFollowUpMessage?.({
+            targetJid,
+            sourceJid: routeSourceJid,
+            messageId,
+            senderImId: senderOpenId,
+            requestedMode: requestedFollowUpMode,
+            repliedToActiveCard:
+              !!parentId && !!resolveJidByMessageId(parentId),
+          }) ?? { disposition: 'started' as const });
       const deliveryFields =
         followUp.disposition === 'queued'
           ? {
