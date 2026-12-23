@@ -1,3 +1,4 @@
+import { compareMessagesByCursor } from '../lib/message-timeline';
 import type { Message } from '../stores/chat';
 
 const DB_NAME = 'ckqclaw-message-snapshots';
@@ -79,10 +80,7 @@ function runAgentStore<T>(
 
 function normalizeSnapshotMessages(messages: Message[]): Message[] {
   return [...messages]
-    .sort((a, b) => {
-      if (a.timestamp === b.timestamp) return a.id.localeCompare(b.id);
-      return a.timestamp.localeCompare(b.timestamp);
-    })
+    .sort(compareMessagesByCursor)
     .slice(-MAX_MESSAGES_PER_AGENT);
 }
 

@@ -78,6 +78,13 @@ Public：
 - `GET /api/follow-ups`
 - `POST /api/follow-ups/:messageId/action`
 
+`GET /api/groups/:jid/messages` 的参数：`limit`（默认 50，上限 200）、`agentId`
+（读某个 Runtime Session）、`before`（向更早翻页，返回从新到旧与 `hasMore`）、
+`after`（增量轮询，返回从旧到新）。同一时间戳的消息要跨页不丢不重，把游标消息的
+`id` 与 `chat_jid` 一并传入：`beforeId`/`beforeChatJid` 或
+`afterId`/`afterChatJid`（合并查询里不同聊天可能有相同 id）。只传
+`before`/`after` 时仍按时间戳严格比较，该时间戳的消息整体跳过。
+
 `POST /api/messages` 可以携带 Web 附件和 Runtime Session 标识。`/clear` 会进入与
 `reset-session` 相同的破坏性处理（停止运行器、清理会话）。
 

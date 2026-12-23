@@ -12,6 +12,20 @@ import { showToast } from '../utils/toast';
 import type { AgentInfo } from '../types';
 import type { ChatState, Message } from './chat';
 
+/** 翻页/轮询游标：时间戳 + 消息主键 (id, chat_jid)。 */
+export function cursorParams(
+  name: 'before' | 'after',
+  message: Message | undefined,
+): Record<string, string> {
+  return message
+    ? {
+        [name]: message.timestamp,
+        [`${name}Id`]: message.id,
+        [`${name}ChatJid`]: message.chat_jid,
+      }
+    : {};
+}
+
 type ChatSet = (
   partial: Partial<ChatState> | ((state: ChatState) => Partial<ChatState>),
 ) => void;
@@ -294,15 +308,12 @@ export function createChatAgentActions(
 
     loadAgentMessages: async (jid, agentId, loadMore = false) => {
       const existing = get().agentMessages[agentId] || [];
-      const before =
-        loadMore && existing.length > 0 ? existing[0].timestamp : undefined;
-
       try {
-        const params = new URLSearchParams(
-          before
-            ? { before: String(before), limit: '50', agentId }
-            : { limit: '50', agentId },
-        );
+        const params = new URLSearchParams({
+          limit: '50',
+          agentId,
+          ...cursorParams('before', loadMore ? existing[0] : undefined),
+        });
         const data = await api.get<{ messages: Message[]; hasMore: boolean }>(
           `/api/groups/${encodeURIComponent(jid)}/messages?${params}`,
         );
@@ -402,14 +413,12 @@ export function createChatAgentActions(
 
     refreshAgentMessages: async (jid, agentId) => {
       const existing = get().agentMessages[agentId] || [];
-      const lastTs =
-        existing.length > 0
-          ? existing[existing.length - 1].timestamp
-          : undefined;
-
       try {
-        const params = new URLSearchParams({ limit: '50', agentId });
-        if (lastTs) params.set('after', lastTs);
+        const params = new URLSearchParams({
+          limit: '50',
+          agentId,
+          ...cursorParams('after', existing[existing.length - 1]),
+        });
 
         const data = await api.get<{ messages: Message[] }>(
           `/api/groups/${encodeURIComponent(jid)}/messages?${params}`,

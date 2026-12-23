@@ -17,6 +17,20 @@ interface FollowUpTransitionLike {
 const HIDDEN_FOLLOW_UP_STATUSES = new Set(['queued', 'promoting', 'cancelled']);
 
 /**
+ * 消息的存储顺序：时间戳，同一时间按 id 二进制序。首尾两条会拿去当翻页游标，
+ * 必须与服务端 ORDER BY 一致。
+ */
+export function compareMessagesByCursor(
+  a: { id: string; timestamp: string },
+  b: { id: string; timestamp: string },
+): number {
+  if (a.timestamp !== b.timestamp) {
+    return a.timestamp.localeCompare(b.timestamp);
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
  * Queued user inputs belong beside the composer until they actually start.
  * They should not appear in the durable transcript as if the agent had
  * already accepted them as a turn.

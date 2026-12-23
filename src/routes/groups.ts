@@ -2101,8 +2101,19 @@ groupRoutes.get('/:jid/messages', authMiddleware, async (c) => {
     return c.json({ error: 'Group not found' }, 404);
   }
 
-  const before = c.req.query('before');
-  const after = c.req.query('after');
+  // *Id / *ChatJid 是可选的同时间戳定位参数；缺省时按时间戳整段跳过（旧语义）。
+  const cursorOf = (name: 'before' | 'after') => {
+    const timestamp = c.req.query(name);
+    return timestamp
+      ? {
+          timestamp,
+          id: c.req.query(`${name}Id`),
+          chatJid: c.req.query(`${name}ChatJid`),
+        }
+      : undefined;
+  };
+  const before = cursorOf('before');
+  const after = cursorOf('after');
   const agentIdParam = c.req.query('agentId');
   const limitRaw = parseInt(c.req.query('limit') || '50', 10);
   const limit = Math.min(
