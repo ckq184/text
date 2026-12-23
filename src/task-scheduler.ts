@@ -1381,6 +1381,10 @@ async function runScriptTaskInner(
       error = '脚本执行已取消';
     } else if (scriptResult.timedOut) {
       error = `脚本执行超时 (${Math.round(scriptResult.durationMs / 1000)}s)`;
+    } else if (scriptResult.signal) {
+      const stderr = scriptResult.stderr.trim();
+      error = `脚本被信号 ${scriptResult.signal} 终止${stderr ? `\n${stderr}` : ''}`;
+      result = scriptResult.stdout.trim() || null;
     } else if (scriptResult.exitCode !== 0) {
       error = scriptResult.stderr.trim() || `退出码: ${scriptResult.exitCode}`;
       result = scriptResult.stdout.trim() || null;

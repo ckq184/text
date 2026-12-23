@@ -9,6 +9,7 @@ interface ScriptRunResult {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  signal?: NodeJS.Signals | null;
   timedOut: boolean;
   aborted: boolean;
   durationMs: number;
@@ -80,7 +81,11 @@ export async function runScript(
       child.stderr?.on('data', (chunk: Buffer | string) => {
         if (stderr.length < MAX_BUFFER) stderr += chunk.toString();
       });
-      const finish = (exitCode: number | null, spawnError?: Error) => {
+      const finish = (
+        exitCode: number | null,
+        spawnError?: Error,
+        signal?: NodeJS.Signals | null,
+      ) => {
         if (finished) return;
         finished = true;
         clearTimeout(timeout);
@@ -98,14 +103,17 @@ export async function runScript(
           stdout: stdout.slice(0, MAX_BUFFER),
           stderr: (spawnError?.message || stderr).slice(0, MAX_BUFFER),
           exitCode:
-            timedOut || aborted ? null : (exitCode ?? (spawnError ? 1 : 0)),
+            timedOut || aborted || signal
+              ? null
+              : (exitCode ?? (spawnError ? 1 : 0)),
+          signal,
           timedOut,
           aborted,
           durationMs,
         });
       };
       child.once('error', (err) => finish(1, err));
-      child.once('close', (code) => finish(code));
+      child.once('close', (code, signal) => finish(code, undefined, signal));
     });
   } catch (err) {
     const durationMs = Date.now() - startTime;

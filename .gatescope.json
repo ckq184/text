@@ -13,6 +13,7 @@
     "src/script-runner.ts",
     "src/task-scheduler.ts",
     "src/routes/files.ts",
-    "tests/audit-*.test.ts"
+    "tests/audit-*.test.ts",
+    "tests/task-scheduler-contract.test.ts"
   ]
 }

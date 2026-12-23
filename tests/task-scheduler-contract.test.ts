@@ -1979,6 +1979,51 @@ describe('scheduled task workspace/session contract', () => {
     expect(deps.storeResultAndNotify).not.toHaveBeenCalled();
   });
 
+  test('a signal-killed script is recorded as failed and names the signal', async () => {
+    const sourceJid = 'web:signal-killed-script';
+    const scriptGroup = {
+      ...db.getRegisteredGroup(GROUP_JID)!,
+      jid: sourceJid,
+      created_by: ACCOUNT_ID,
+      executionMode: 'host' as const,
+    };
+    db.setRegisteredGroup(sourceJid, scriptGroup);
+    const taskId = createTask({
+      id: 'signal-killed-script',
+      execution_type: 'script',
+      execution_mode: 'host',
+      script_command: 'sleep 60',
+      created_by: ACCOUNT_ID,
+      chat_jid: sourceJid,
+    });
+    runScriptMock.mockResolvedValueOnce({
+      stdout: '',
+      stderr: 'some warning',
+      exitCode: null,
+      signal: 'SIGKILL',
+      timedOut: false,
+      aborted: false,
+      durationMs: 25,
+    } as any);
+    const { deps, waitForRun } = makeDeps({ [sourceJid]: scriptGroup });
+
+    const trigger = triggerTaskNow(taskId, deps);
+    await waitForRun();
+    await vi.waitFor(() => {
+      expect(db.getTaskRunById(trigger.runId!)?.status).not.toBe('running');
+    });
+
+    expect(db.getTaskRunLogs(taskId, 1)[0]).toMatchObject({
+      status: 'error',
+      error: '脚本被信号 SIGKILL 终止\nsome warning',
+    });
+    expect(deps.sendMessage).toHaveBeenCalledWith(
+      sourceJid,
+      expect.stringContaining('SIGKILL'),
+      { source: 'scheduled_task' },
+    );
+  });
+
   test('persists a strict source failure before finish and fallback success consumes only that retry item', async () => {
     const ownerId = ACCOUNT_ID;
     const sourceJid = 'feishu:script-source-crash-window';
