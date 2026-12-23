@@ -24,8 +24,7 @@
  *   - systemStatus
  *   - tools (Map) + purgeOldTools()
  *   - recentEvents
- *   - auxFlushTimer / lastAuxFlushTime / AUX_FLUSH_INTERVAL
- *   - buildAuxPrefix()（formatElapsed 已并入 src/utils.ts 共享实现）
+ *   - auxFlushTimer
  *   - setThinking() / appendThinking() / setSystemStatus()
  *   - startTool() / endTool() / updateToolSummary() / pushRecentEvent()
  *
@@ -36,14 +35,12 @@
  * can be wired in without reconstructing the tracking logic. `scheduleAuxFlush`
  * is deliberately a no-op; see the comment at its definition.
  *
- * Decision record: ISSUE-08 skipped deleting the zero-reference members
- * (`lastAuxFlushTime`, `AUX_FLUSH_INTERVAL`, `buildAuxPrefix`) as an intent
- * signal; ISSUE-16 C3 (user decision, 2026-11-23) confirmed keeping them
- * dormant. Do not delete them as dead code without a new user decision.
+ * Decision record: ISSUE-16 C3 (2026-11-23) kept the zero-reference members
+ * `lastAuxFlushTime`, `AUX_FLUSH_INTERVAL` and `buildAuxPrefix`; the user
+ * reversed that on 2026-12-23 and they were deleted. The members above stay.
  */
 
 import { logger } from './logger.js';
-import { formatElapsed } from './utils.js';
 
 // ─── Constants ───────────────────────────────────────────────
 
@@ -119,15 +116,10 @@ export class QQStreamingController {
   >();
   private recentEvents: string[] = [];
 
-  // Auxiliary flush throttle
   private auxFlushTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastAuxFlushTime = 0;
-  private static readonly AUX_FLUSH_INTERVAL = 1500; // ms
 
   // Display limits
   private static readonly MAX_THINKING_CHARS = 500;
-  private static readonly MAX_TOOLS_DISPLAY = 5;
-  private static readonly MAX_TOOL_SUMMARY_CHARS = 60;
   private static readonly MAX_RECENT_EVENTS = 5;
 
   constructor(opts: {
@@ -371,48 +363,6 @@ export class QQStreamingController {
 
   getAllMessageIds(): string[] {
     return [];
-  }
-
-  // ─── Internal: auxiliary prefix ─────────────────────────────
-
-  private buildAuxPrefix(): string {
-    const parts: string[] = [];
-
-    if (this.systemStatus) {
-      parts.push(`⏳ ${this.systemStatus}`);
-    }
-
-    if (this.thinkingText) {
-      const label = this.thinking ? '💭 思考中...' : '💭 思考完成';
-      const truncated =
-        this.thinkingText.length > QQStreamingController.MAX_THINKING_CHARS
-          ? '...' +
-            this.thinkingText.slice(
-              -(QQStreamingController.MAX_THINKING_CHARS - 3),
-            )
-          : this.thinkingText;
-      parts.push(`${label}\n${truncated}`);
-    } else if (this.thinking) {
-      parts.push('💭 思考中...');
-    }
-
-    const now = Date.now();
-    const display: string[] = [];
-    for (const [, tc] of this.tools) {
-      if (display.length >= QQStreamingController.MAX_TOOLS_DISPLAY) break;
-      const elapsed = formatElapsed(now - tc.startTime);
-      const icon =
-        tc.status === 'running' ? '🔄' : tc.status === 'complete' ? '✅' : '❌';
-      const summary = tc.summary
-        ? `  ${tc.summary.length > QQStreamingController.MAX_TOOL_SUMMARY_CHARS ? tc.summary.slice(0, QQStreamingController.MAX_TOOL_SUMMARY_CHARS) + '...' : tc.summary}`
-        : '';
-      display.push(`${icon} ${tc.name} (${elapsed})${summary}`);
-    }
-    if (display.length > 0) {
-      parts.push(display.join('\n'));
-    }
-
-    return parts.length > 0 ? parts.join('\n\n') + '\n\n---\n\n' : '';
   }
 
   private purgeOldTools(): void {
