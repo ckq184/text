@@ -31,10 +31,33 @@ export function interruptibleSleep(ms: number): Promise<void> {
   });
 }
 
+const notifiedChats = new Set<string>();
+
 /**
- * Wake the message loop immediately.  Safe to call at any time — if the loop
- * is not sleeping this is a no-op.
+ * Wake the message loop immediately and tell it which chat got a message.
+ * Safe to call at any time.
  */
-export function notifyNewImMessage(): void {
+export function notifyNewImMessage(chatJid: string): void {
+  notifiedChats.add(chatJid);
   wakeup?.();
+}
+
+/**
+ * Add notified chats the global-cursor query did not return: IM messages carry
+ * the platform send time and are stored after their downloads, so they can land
+ * behind that cursor. `getPending` reads from the chat's own cursor, so an
+ * already consumed message is not returned again.
+ */
+export function mergeNotifiedChats<T>(
+  batches: Map<string, T[]>,
+  registeredJids: string[],
+  getPending: (chatJid: string) => T[],
+): void {
+  const registered = new Set(registeredJids);
+  for (const chatJid of notifiedChats) {
+    if (batches.has(chatJid) || !registered.has(chatJid)) continue;
+    const pending = getPending(chatJid);
+    if (pending.length > 0) batches.set(chatJid, pending);
+  }
+  notifiedChats.clear();
 }

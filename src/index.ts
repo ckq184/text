@@ -42,7 +42,7 @@ import {
   TIMEZONE,
 } from './config.js';
 import { detectImageMimeType } from './image-detector.js';
-import { interruptibleSleep } from './message-notifier.js';
+import { interruptibleSleep, mergeNotifiedChats } from './message-notifier.js';
 import { createIpcSendDeduplicator } from './ipc-send-dedup.js';
 import { reapOrphanedHostRunners } from './host-runner-registry.js';
 import {
@@ -8550,6 +8550,8 @@ async function startMessageLoop(): Promise<void> {
         getGlobalMessageCursor(),
       );
 
+      // Deduplicate by group
+      const messagesByGroup = new Map<string, NewMessage[]>();
       if (messages.length > 0) {
         logger.info({ count: messages.length }, 'New messages');
 
@@ -8557,8 +8559,6 @@ async function startMessageLoop(): Promise<void> {
         setGlobalMessageCursor(newCursor);
         saveState();
 
-        // Deduplicate by group
-        const messagesByGroup = new Map<string, NewMessage[]>();
         for (const msg of messages) {
           const existing = messagesByGroup.get(msg.chat_jid);
           if (existing) {
@@ -8567,7 +8567,15 @@ async function startMessageLoop(): Promise<void> {
             messagesByGroup.set(msg.chat_jid, [msg]);
           }
         }
+      }
+      mergeNotifiedChats(messagesByGroup, jids, (chatJid) =>
+        getMessagesSince(
+          chatJid,
+          getLastAgentTimestamp()[chatJid] || EMPTY_CURSOR,
+        ),
+      );
 
+      if (messagesByGroup.size > 0) {
         for (const [chatJid, groupMessages] of messagesByGroup) {
           let group = getRegisteredGroups()[chatJid];
           if (!group) {
