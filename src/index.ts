@@ -156,6 +156,7 @@ import {
   deleteImGroupRecord,
   getRunningTaskAgentsByChat,
   markRunningTaskAgentsAsError,
+  closeRunningTaskAgents,
   markAllRunningTaskAgentsAsError,
   markStaleSpawnAgentsAsError,
   getSession,
@@ -3433,6 +3434,38 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     streamingAccumulatedThinking = '';
   };
 
+  // 子代理只在本轮内前台运行：轮次完成或被打断后不可能还在跑，收尾并通知网页。
+  const closeQueryTasks = (
+    status: 'completed' | 'error',
+    fallbackSummary: string,
+  ): number => {
+    try {
+      const closed = closeRunningTaskAgents(
+        queryTaskIds,
+        chatJid,
+        status,
+        fallbackSummary,
+      );
+      if (publishesFrameworkAnswer(interactionMode)) {
+        for (const agent of closed) {
+          broadcastAgentStatus(
+            chatJid,
+            agent.id,
+            status,
+            agent.name,
+            agent.prompt,
+            agent.result_summary ?? undefined,
+            agent.kind,
+          );
+        }
+      }
+      return closed.length;
+    } catch (err) {
+      logger.warn({ chatJid, err }, 'Failed to close running task agents');
+      return 0;
+    }
+  };
+
   const pickRunningTaskForNotification = (): string | null => {
     const runningInQuery = Array.from(queryTaskIds)
       .map((id) => getAgent(id))
@@ -3554,6 +3587,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           rememberScheduledGroupRuns(result);
           await activateMainProjectionForInput(result.inputTurnId);
           if (result.inputTurnCompleted) {
+            closeQueryTasks('completed', '任务已完成');
             const completedInputTurnIds = result.ipcReceipts?.length
               ? result.ipcReceipts.map((receipt) => receipt.deliveryId)
               : [result.inputTurnId ?? lastProcessed.id];
@@ -3694,6 +3728,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               result.streamEvent.eventType === 'status' &&
               result.streamEvent.statusText === 'interrupted'
             ) {
+              // 打断时子代理的 tool_use_end 会被 steer 抑制丢掉，只能在这里收尾。
+              closeQueryTasks('error', '任务被中断');
               const steered = resolveSteeringInterrupt(
                 chatJid,
                 result.streamEvent.turnId || result.turnId,
@@ -3791,12 +3827,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
                     last_im_jid: null,
                     spawned_from_jid: null,
                   });
-                } else if (se.taskDescription) {
-                  updateAgentInfo(
-                    taskId,
-                    se.taskDescription.slice(0, 40),
-                    se.taskDescription,
-                  );
+                } else if (desc) {
+                  updateAgentInfo(taskId, desc.slice(0, 40), desc);
                 }
                 if (publishesFrameworkAnswer(interactionMode)) {
                   broadcastAgentStatus(
@@ -5107,45 +5139,11 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   } else {
     // Safety net: if query already ended successfully but some task agents are still
     // running (usually due SDK event ID mismatch), force-complete them to avoid stale tabs.
-    try {
-      let completed = 0;
-      for (const taskId of queryTaskIds) {
-        const agent = getAgent(taskId);
-        if (
-          !agent ||
-          agent.kind !== 'task' ||
-          agent.chat_jid !== chatJid ||
-          agent.status !== 'running'
-        )
-          continue;
-        updateAgentStatus(
-          taskId,
-          'completed',
-          agent.result_summary || '任务已完成',
-        );
-        if (publishesFrameworkAnswer(interactionMode)) {
-          broadcastAgentStatus(
-            chatJid,
-            taskId,
-            'completed',
-            agent.name,
-            agent.prompt,
-            agent.result_summary || '任务已完成',
-            agent.kind,
-          );
-        }
-        completed += 1;
-      }
-      if (completed > 0) {
-        logger.warn(
-          { chatJid, completed },
-          'Force-completed stale running task agents after successful query',
-        );
-      }
-    } catch (err) {
+    const completed = closeQueryTasks('completed', '任务已完成');
+    if (completed > 0) {
       logger.warn(
-        { chatJid, err },
-        'Failed to force-complete stale running task agents',
+        { chatJid, completed },
+        'Force-completed stale running task agents after successful query',
       );
     }
   }

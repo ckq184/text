@@ -571,6 +571,7 @@ export {
   archiveInactiveConversationAgents,
   getRunningTaskAgentsByChat,
   markRunningTaskAgentsAsError,
+  closeRunningTaskAgents,
   markAllRunningTaskAgentsAsError,
   markStaleSpawnAgentsAsError,
   listActiveConversationAgents,

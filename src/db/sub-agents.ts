@@ -73,6 +73,29 @@ export function updateAgentStatus(
     .run(status, completedAt, resultSummary ?? null, id);
 }
 
+/** 把 ids 里仍在运行的任务记录收尾，返回收尾后的记录供调用方广播。 */
+export function closeRunningTaskAgents(
+  ids: Iterable<string>,
+  chatJid: string,
+  status: 'completed' | 'error',
+  fallbackSummary: string,
+): SubAgent[] {
+  const closed: SubAgent[] = [];
+  for (const id of ids) {
+    const agent = getAgent(id);
+    if (
+      agent?.kind !== 'task' ||
+      agent.chat_jid !== chatJid ||
+      agent.status !== 'running'
+    )
+      continue;
+    const summary = agent.result_summary || fallbackSummary;
+    updateAgentStatus(id, status, summary);
+    closed.push({ ...agent, status, result_summary: summary });
+  }
+  return closed;
+}
+
 export function updateAgentLastImJid(
   id: string,
   lastImJid: string | null,

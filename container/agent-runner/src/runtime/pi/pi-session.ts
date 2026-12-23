@@ -243,15 +243,7 @@ function mapPiEvent(
           };
         }
       }
-      if (update.type === 'toolcall_end') {
-        return {
-          type: 'tool_end',
-          sessionId,
-          toolName: update.toolCall.name,
-          toolCallId: update.toolCall.id,
-          input: update.toolCall.arguments,
-        };
-      }
+      // toolcall_end 只是模型把参数写完了，工具还没执行；结束只认 tool_execution_end。
       return undefined;
     }
     case 'tool_execution_start':
