@@ -71,15 +71,15 @@
 | [ISSUE-31](ISSUE-31-late-message-skipped.md)                             | 晚入库的聊天消息不被处理                                             | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-32](ISSUE-32-signal-killed-script-success.md)                     | 被信号终止的脚本记为成功                                             | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-33](ISSUE-33-web-file-save-tmp.md)                                | 网页保存文件使用固定临时名并丢失权限                                 | P2     | 无                  | 否                   | 已完成 |
-| [ISSUE-34](ISSUE-34-history-pagination-same-timestamp.md)                | 历史翻页漏掉同一时间戳的消息                                         | P2     | 无                  | 否                   | 待领取 |
-| [ISSUE-35](ISSUE-35-adm-zip-advisory.md)                                 | `adm-zip` 存在公开漏洞 GHSA-rcw4-f5rp-g42v                           | P1     | 无                  | 否                   | 待领取 |
-| [ISSUE-36](ISSUE-36-duplicated-turn-processing.md)                       | 两套回合处理函数大量重复                                             | P3     | 无                  | 否                   | 待领取 |
-| [ISSUE-37](ISSUE-37-script-output-mojibake.md)                           | 脚本输出的多字节字符被分块切断                                       | P3     | 无                  | 否                   | 待领取 |
+| [ISSUE-34](ISSUE-34-history-pagination-same-timestamp.md)                | 历史翻页漏掉同一时间戳的消息                                         | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-35](ISSUE-35-adm-zip-advisory.md)                                 | `adm-zip` 存在公开漏洞 GHSA-rcw4-f5rp-g42v                           | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-36](ISSUE-36-duplicated-turn-processing.md)                       | 两套回合处理函数大量重复                                             | P3     | 无                  | 否                   | 已完成 |
+| [ISSUE-37](ISSUE-37-script-output-mojibake.md)                           | 脚本输出的多字节字符被分块切断                                       | P3     | 无                  | 否                   | 已完成 |
 | [ISSUE-38](ISSUE-38-ipc-input-write-symlink.md)                          | 主服务写 IPC input 目录时跟随符号链接                                | P1     | 29                  | 否                   | 已完成 |
 | [ISSUE-39](ISSUE-39-task-run-marker-trust.md)                            | 隔离任务清理信任容器可写的完成标记                                   | P0     | 无                  | 否                   | 已完成 |
-| [ISSUE-40](ISSUE-40-session-delete-linked-parent.md)                     | 删除会话时的递归删除可能穿过链接目录                                 | P3     | 无                  | 否                   | 待领取 |
+| [ISSUE-40](ISSUE-40-session-delete-linked-parent.md)                     | 删除会话时的递归删除可能穿过链接目录                                 | P3     | 无                  | 否                   | 已完成 |
 | [ISSUE-41](ISSUE-41-same-chat-late-message.md)                           | 同一聊天内晚入库的消息仍不处理                                       | P2     | 无                  | 否                   | 已完成 |
-| [ISSUE-42](ISSUE-42-feishu-retry-followup.md)                            | 飞书入库重试可能使追问被处理两次                                     | P3     | 无                  | 否                   | 待领取 |
+| [ISSUE-42](ISSUE-42-feishu-retry-followup.md)                            | 飞书入库重试可能使追问被处理两次                                     | P3     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
