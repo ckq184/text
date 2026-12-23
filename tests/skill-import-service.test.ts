@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   importSkillsFromGit,
   importSkillsFromZip,
@@ -34,6 +34,35 @@ function createSkillArchive(skills: Record<string, string>): Buffer {
     );
   }
   return zip.toBuffer();
+}
+
+const MB = 1024 * 1024;
+
+/** 返回中央目录各记录的起始偏移（测试包无注释，签名扫描即可）。 */
+function centralRecords(zip: Buffer): number[] {
+  const offsets: number[] = [];
+  const signature = Buffer.from('504b0102', 'hex');
+  for (let at = zip.indexOf(signature); at >= 0; ) {
+    offsets.push(at);
+    at = zip.indexOf(signature, at + 4);
+  }
+  return offsets;
+}
+
+/** 导入并返回期间经 fs.writeSync 落盘的总字节数（adm-zip 解压走这里）。 */
+function importExpectingRejection(archive: Buffer, message: RegExp): number {
+  const spy = vi.spyOn(fs, 'writeSync');
+  try {
+    expect(() =>
+      importSkillsFromZip({ archive, archiveName: 'lie.zip', targetRoot }),
+    ).toThrow(message);
+    return spy.mock.calls.reduce(
+      (total, call) => total + (call[1] as Uint8Array).byteLength,
+      0,
+    );
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 describe('skill import service', () => {
@@ -128,6 +157,41 @@ describe('skill import service', () => {
         pollIntervalMs: 10,
       }),
     ).rejects.toThrow('size limit');
+  });
+
+  test.each([0, 16])(
+    'rejects a compressed entry that declares %i bytes but expands past the limit',
+    (declared) => {
+      const zip = new AdmZip();
+      zip.addFile('lie/big.bin', Buffer.alloc(26 * MB));
+      const archive = zip.toBuffer();
+      expect(archive.byteLength).toBeLessThan(MB);
+      // 未压缩大小：本地头偏移 22，中央目录记录偏移 24。
+      archive.writeUInt32LE(declared, 22);
+      archive.writeUInt32LE(declared, centralRecords(archive)[0] + 24);
+
+      expect(importExpectingRejection(archive, /larger than/)).toBe(0);
+      expect(fs.existsSync(targetRoot)).toBe(false);
+    },
+  );
+
+  test('counts stored entry bytes even when the declared size is zero', () => {
+    const zip = new AdmZip();
+    for (const name of ['a', 'b', 'c']) {
+      zip.addFile(`lie/${name}`, Buffer.alloc(name === 'a' ? 9 * MB : 1, 1));
+      zip.getEntry(`lie/${name}`)!.header.method = 0;
+    }
+    const archive = zip.toBuffer();
+    const [first, ...rest] = centralRecords(archive);
+    archive.writeUInt32LE(0, first + 24);
+    // 其余记录复用第一项的数据：压缩包低于上传上限，解出的总量却超限。
+    for (const record of rest) {
+      archive.copy(archive, record + 16, first + 16, first + 28);
+      archive.copy(archive, record + 42, first + 42, first + 46);
+    }
+
+    expect(importExpectingRejection(archive, /too large/)).toBe(0);
+    expect(fs.existsSync(targetRoot)).toBe(false);
   });
 
   test('rejects path traversal and unsafe Git URLs before writing files', async () => {
