@@ -47,8 +47,9 @@ export function notifyNewImMessage(chatJid: string, messageId: string): void {
  * Add notified chats the global-cursor query did not return: IM messages carry
  * the platform send time and are stored after their downloads, so they can land
  * behind that cursor. A chat is added only when a notified message is itself
- * still pending, so a steered, queued or already consumed one never replays
- * the batch that is still being processed.
+ * still pending, so a steered, queued or already consumed one adds nothing.
+ * A pending late message brings the whole uncommitted batch with it, as any
+ * new message does (ISSUE-41).
  */
 export function mergeNotifiedChats<T extends { id: string }>(
   batches: Map<string, T[]>,
