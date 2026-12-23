@@ -12,8 +12,10 @@ import { DATA_DIR } from '../config.js';
 import { logger } from '../logger.js';
 
 /** A real directory at exactly this place under data/ipc. */
-export function isRealIpcDir(dir: string): boolean {
-  const base = path.join(DATA_DIR, 'ipc');
+export function isRealIpcDir(
+  dir: string,
+  base: string = path.join(DATA_DIR, 'ipc'),
+): boolean {
   try {
     const relative = path.relative(base, dir);
     if (

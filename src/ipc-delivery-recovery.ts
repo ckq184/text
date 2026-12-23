@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { IpcDeliveryReceipt } from './group-queue.js';
+import { isRealIpcDir } from './ipc/safe-ipc-fs.js';
 
 function parseTypedDeliveryFile(filepath: string): IpcDeliveryReceipt | null {
   try {
@@ -63,14 +64,17 @@ function parseTypedDeliveryFile(filepath: string): IpcDeliveryReceipt | null {
 }
 
 function scanInputDir(
+  ipcRoot: string,
   inputDir: string,
   recovered: Array<{ filepath: string; receipt: IpcDeliveryReceipt }>,
 ): void {
   let filenames: string[];
   try {
+    if (!isRealIpcDir(inputDir, ipcRoot)) return;
     filenames = fs
-      .readdirSync(inputDir)
-      .filter((name) => name.endsWith('.json'));
+      .readdirSync(inputDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => entry.name);
   } catch {
     return;
   }
@@ -99,18 +103,20 @@ export function discardStartupTypedIpcDeliveries(
   for (const folder of folders) {
     if (!folder.isDirectory()) continue;
     const folderRoot = path.join(ipcRoot, folder.name);
-    scanInputDir(path.join(folderRoot, 'input'), recovered);
+    scanInputDir(ipcRoot, path.join(folderRoot, 'input'), recovered);
 
     const agentsRoot = path.join(folderRoot, 'agents');
     let agents: fs.Dirent[];
     try {
+      if (!isRealIpcDir(agentsRoot, ipcRoot)) continue;
       agents = fs.readdirSync(agentsRoot, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const agent of agents) {
       if (!agent.isDirectory()) continue;
-      scanInputDir(path.join(agentsRoot, agent.name, 'input'), recovered);
+      const inputDir = path.join(agentsRoot, agent.name, 'input');
+      scanInputDir(ipcRoot, inputDir, recovered);
     }
   }
   const receipts = recovered.map((item) => item.receipt);

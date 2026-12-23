@@ -118,3 +118,43 @@ describe('IPC receipts', () => {
     expect(fs.readFileSync(ok, 'utf8')).toBe('{"success":true}');
   });
 });
+
+describe('startup recovery and continuation requests', () => {
+  const receipt = JSON.stringify({
+    type: 'message',
+    receipt: {
+      deliveryId: 'd',
+      chatJid: 'web:x',
+      cursor: { timestamp: 't', id: 'i' },
+    },
+  });
+
+  test('neither reads nor deletes through links', async () => {
+    const { discardStartupTypedIpcDeliveries } =
+      await import('../src/ipc-delivery-recovery.js');
+    const outside = path.join(root, 'recovery-outside');
+    const victims = [
+      file(outside, 'input', 'v.json'),
+      file(outside, 'agents', 'x', 'input', 'v.json'),
+      file(outside, 'leaf', 'v.json'),
+    ];
+    for (const victim of victims) fs.writeFileSync(victim, receipt);
+    const base = path.join(root, 'recovery-ipc');
+    link(path.join(outside, 'input'), base, 'a', 'input');
+    link(path.join(outside, 'agents'), base, 'b', 'agents');
+    link(victims[2], base, 'c', 'input', 'l.json');
+
+    expect(discardStartupTypedIpcDeliveries(base)).toEqual([]);
+    expect(victims.filter((p) => !fs.existsSync(p))).toEqual([]);
+  });
+
+  test('ignores a continuation request that is a link', async () => {
+    const { readContinuationRequest, TASK_CONTINUATION_FILE } =
+      await import('../src/task-continuation.js');
+    const target = path.join(root, 'secret.json');
+    fs.writeFileSync(target, JSON.stringify({ reason: 'secret' }));
+    link(target, root, 'run', TASK_CONTINUATION_FILE);
+
+    expect(readContinuationRequest(path.join(root, 'run'))).toBeNull();
+  });
+});

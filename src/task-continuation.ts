@@ -57,7 +57,10 @@ export function readContinuationRequest(
 ): TaskContinuationRequest | null {
   let raw: string;
   try {
-    raw = fs.readFileSync(path.join(runIpcDir, TASK_CONTINUATION_FILE), 'utf8');
+    const file = path.join(runIpcDir, TASK_CONTINUATION_FILE);
+    // The container owns this directory; a link could point anywhere.
+    if (!fs.lstatSync(file).isFile()) return null;
+    raw = fs.readFileSync(file, 'utf8');
   } catch {
     return null;
   }

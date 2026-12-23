@@ -16,6 +16,8 @@
     "src/task-acl.ts",
     "src/ipc/**",
     "src/index.ts",
+    "src/ipc-delivery-recovery.ts",
+    "src/task-continuation.ts",
     "src/routes/auth.ts",
     "src/routes/files.ts",
     "src/http-upload-policy.ts",
