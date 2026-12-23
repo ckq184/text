@@ -105,6 +105,7 @@ Owner Profile 的 HTTP 路由已删除，不再提供 HTTP 入口。Runtime 侧�
 #### 1.5.6 定时任务与 MCP 的可达性
 
 - 定时任务的 IPC/MCP 与 REST 对同一行给出同一结论：目标工作区存在即可达，`registered_groups.created_by` 不参与判断。
+- 例外（ISSUE-28）：非 Home 来源不能经 IPC 创建、更新、恢复、立即运行或还原**其他 host 工作区**的任务（主服务侧判定，`canIpcActorExecuteTask`）；本工作区任务与 Home 来源不受限。暂停、删除、停止运行与只读查询不触发执行，不受此限。
 - `src/task-acl.ts` 覆盖 `schedule_task`、`pause_task`、`resume_task`、`cancel_task`、`update_task`、`run_task_now`、`stop_task_run`、`restore_task`、`list_task_runs` 与 `list_tasks` 的可见性过滤；`schedule_task` 的目标必须是已登记的工作区；管理已有任务时，允许“任务属于 Agent 自身工作区目录”或“任务绑定的会话存在”两条路径。
 - `isHome` 只保留为能力判定（Script 任务、Host 执行模式、跨组投递），不参与工作区范围判定。
 - Agent MCP 调用没有 Cookie，但必须携带主进程创建的运行上下文（Workspace/Session 身份、IPC 目录、当前 Turn 路由）；不能根据模型参数自行扩大范围。

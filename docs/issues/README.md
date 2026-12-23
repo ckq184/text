@@ -65,7 +65,7 @@
 | [ISSUE-25](ISSUE-25-legacy-scheduler-lease-retirement.md)                | 旧调度租约簇退役：enqueueIsolatedScheduledTask 与 running_until 列   | P3     | 无                  | **是**               | 已完成 |
 | [ISSUE-26](ISSUE-26-scheduler-legacy-finalize-and-manual-reservation.md) | 调度器旧收尾残留：finalizeRecurringRun 恒早退与 pendingManualTaskIds | P3     | 25                  | **是**               | 已完成 |
 | [ISSUE-27](ISSUE-27-first-setup-lan-exposure.md)                         | 首次注册接口默认暴露在局域网                                         | P0     | 无                  | 否                   | 已完成 |
-| [ISSUE-28](ISSUE-28-ipc-task-host-escalation.md)                         | 非 Home 来源可经 IPC 让任务在宿主机工作区执行                        | P0     | 无                  | 否                   | 进行中 |
+| [ISSUE-28](ISSUE-28-ipc-task-host-escalation.md)                         | 非 Home 来源可经 IPC 让任务在宿主机工作区执行                        | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-29](ISSUE-29-ipc-symlink-follow.md)                               | IPC 扫描跟随符号链接，可能删除 IPC 目录外的文件                      | P0     | 无                  | 否                   | 进行中 |
 | [ISSUE-30](ISSUE-30-request-body-limit.md)                               | 登录、注册与文件上传没有请求体大小上限                               | P1     | 无                  | 否                   | 进行中 |
 | [ISSUE-31](ISSUE-31-late-message-skipped.md)                             | 晚入库的聊天消息不被处理                                             | P1     | 无                  | 否                   | 待领取 |

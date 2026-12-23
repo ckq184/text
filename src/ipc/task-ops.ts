@@ -35,6 +35,7 @@ import {
   MAX_TASK_PROMPT_LENGTH,
   MAX_TASK_SCRIPT_COMMAND_LENGTH,
 } from '../schemas.js';
+import { canIpcActorExecuteTask } from '../task-acl.js';
 import { getWebDeps } from '../web-context.js';
 
 // ISSUE-12 波 4 单元 4.6：任务生命周期十 case（schedule/pause/resume/
@@ -145,6 +146,31 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
     isAdminHostOnlyPolicyActive,
     SAFE_REQUEST_ID_RE,
   } = input;
+
+  const HOST_TARGET_ERROR =
+    'Only the Home workspace can schedule, change or run tasks of another host workspace.';
+  const canExecute = (task: {
+    group_folder: string;
+    chat_jid: string;
+    execution_mode?: string | null;
+  }): boolean =>
+    canIpcActorExecuteTask(
+      { sourceFolder: sourceGroup, isHome },
+      task,
+      getRegisteredGroups(),
+    );
+  const rejectHostTarget = (
+    type: string,
+    task: Parameters<typeof canExecute>[0],
+  ): boolean => {
+    if (canExecute(task)) return false;
+    logger.warn({ sourceGroup, type }, 'Rejected host-workspace task request');
+    writeTaskResult(tasksDir, type, data.requestId, {
+      success: false,
+      error: HOST_TARGET_ERROR,
+    });
+    return true;
+  };
 
   const rejectMissingExpectedRevision = (type: string): boolean => {
     if (Number.isInteger(data.expectedRevision)) return false;
@@ -320,6 +346,16 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
           failSchedule(SCRIPT_TASK_HOST_REQUIRED_ERROR);
           break;
         }
+        if (
+          !canExecute({
+            group_folder: targetFolder,
+            chat_jid: targetJid,
+            execution_mode: executionMode,
+          })
+        ) {
+          failSchedule(HOST_TARGET_ERROR);
+          break;
+        }
         // 幂等去重：仅对 agent 任务生效。#564 的递归增殖只发生在 agent 触发回放路径；
         // 而 script 任务真正承载工作的是 script_command（prompt 常为空），prompt/schedule
         // 相同但命令不同的多个 script 任务是合法的，按 prompt 去重会静默丢任务。agent
@@ -438,6 +474,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
       if (data.taskId) {
         const task = getTaskById(data.taskId);
         if (task && ipcActorCanManageTask(task)) {
+          if (rejectHostTarget('resume_task', task)) break;
           if (task.status === 'parsing') {
             writeTaskResult(tasksDir, 'resume_task', data.requestId, {
               success: false,
@@ -602,6 +639,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         failUpdate('Not authorized to update this task.');
         break;
       }
+      if (rejectHostTarget('update_task', task)) break;
       const targetGroup =
         getRegisteredGroups()[task.chat_jid] ??
         getRegisteredGroup(task.chat_jid);
@@ -761,6 +799,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         });
         break;
       }
+      if (rejectHostTarget('run_task_now', task)) break;
       const runPolicyError = getScriptTaskHostExecutionError(
         task,
         getRegisteredGroups(),
@@ -871,6 +910,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         });
         break;
       }
+      if (rejectHostTarget('restore_task', task)) break;
       const restorePolicyError = getScriptTaskHostExecutionError(
         task,
         getRegisteredGroups(),

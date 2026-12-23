@@ -9,12 +9,10 @@ import type { RegisteredGroup } from './types.js';
  * per-account ownership — a single-account install has one owner for every
  * row — and `registered_groups.created_by` is not consulted.
  *
- * `isHome` intentionally does not appear here. A Home workspace Agent is an
- * LLM exposed to untrusted content, and a schedule's `prompt` is replayed on a
- * timer under the Bot's identity in the target chat. The Home-only privileges
- * (script tasks, cross-group delivery) are capability boundaries, not
- * workspace scope: they stay at the call sites and gate *what* may be
- * scheduled, not *which* existing workspace it lands in.
+ * Reachability ignores `isHome`; execution does not. Making a prompt run on
+ * the host in another workspace is a Home-only privilege (ISSUE-28), checked
+ * by `canIpcActorExecuteTask` on top of reachability, because a container can
+ * write IPC requests directly and bypass the runner-side checks.
  */
 
 export interface TaskAclDeps {
@@ -42,4 +40,30 @@ export function canIpcActorManageTask(
 ): boolean {
   if (task.group_folder === sourceFolder) return true;
   return canIpcActorAccessGroup(task.chat_jid, deps);
+}
+
+/**
+ * Whether the actor may create, change or trigger this task's execution.
+ * Non-Home actors may not reach host execution outside their own workspace.
+ * A workspace is host when any of its rows is: IM rows sharing the Home folder
+ * inherit its mode.
+ */
+export function canIpcActorExecuteTask(
+  actor: { sourceFolder: string; isHome: boolean },
+  task: {
+    group_folder: string;
+    chat_jid: string;
+    execution_mode?: string | null;
+  },
+  groups: Record<string, RegisteredGroup>,
+): boolean {
+  if (actor.isHome) return true;
+  const folders = [task.group_folder, groups[task.chat_jid]?.folder].filter(
+    (folder) => folder && folder !== actor.sourceFolder,
+  );
+  if (folders.length === 0) return true;
+  if (task.execution_mode === 'host') return false;
+  return !Object.values(groups).some(
+    (group) => group.executionMode === 'host' && folders.includes(group.folder),
+  );
 }
