@@ -1,27 +1,19 @@
 {
-  "task": "审计安全修复 ISSUE-27～30",
-  "base": "c63a6a0c5d9bc0f70a499bcd56eab680c367256c",
+  "task": "IPC 信任边界修复 ISSUE-38、39",
+  "base": "fa6c909",
   "allow": [
     ".gatescope.json",
     "docs/issues/**",
-    "docs/issue27-audit-security-fixes-plan.md",
+    "docs/issue38-39-ipc-trust-boundary-plan.md",
     "docs/审查记录.md",
-    "docs/ACL-MATRIX.md",
-    "README.md",
-    "CLAUDE.md",
-    "src/config.ts",
-    "src/web.ts",
-    "web/vite.config.ts",
-    "web/package.json",
-    "src/task-acl.ts",
-    "src/ipc/**",
-    "src/index.ts",
     "src/isolated-task-ipc.ts",
-    "src/ipc-delivery-recovery.ts",
-    "src/task-continuation.ts",
-    "src/routes/auth.ts",
-    "src/routes/files.ts",
-    "src/http-upload-policy.ts",
-    "tests/audit-*.test.ts"
+    "src/ipc/safe-ipc-fs.ts",
+    "src/ipc/watcher.ts",
+    "src/group-queue.ts",
+    "src/group-queue-support.ts",
+    "src/container-runner.ts",
+    "src/utils.ts",
+    "tests/audit-*.test.ts",
+    "tests/isolated-task-ipc.test.ts"
   ]
 }
