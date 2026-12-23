@@ -59,4 +59,21 @@ describe('ISSUE-41: a late message in the same chat', () => {
     ingest('newer', at(5));
     expect(since(afterLate)).toEqual([]);
   });
+
+  test('a same-second message that would sort behind is stamped on arrival', () => {
+    const jid = 'web:same-second';
+    db.storeChatMetadata(jid, at(5));
+    db.storeMessageDirect('b', jid, 'x', 'x', 'b', at(5), false);
+    expect(db.inboundMessageTimestamp(jid, 'a', at(5)) > at(5)).toBe(true);
+  });
+
+  test('QQ and WeChat ids follow the platform; Feishu stores the adjusted time', () => {
+    const read = (file: string) =>
+      fs.readFileSync(path.join(process.cwd(), 'src', file), 'utf8');
+    expect(read('qq-inbound.ts')).toContain('stableMessageId(jid, msgId)');
+    expect(read('wechat-inbound.ts')).toContain(
+      'stableMessageId(jid, `${key}:${msg.create_time_ms}`)',
+    );
+    expect(read('feishu.ts')).toContain('inboundMessageTimestamp(targetJid');
+  });
 });

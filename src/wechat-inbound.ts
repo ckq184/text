@@ -405,7 +405,7 @@ export function createWeChatInboundProcessor(deps: WeChatInboundDeps) {
 
       // Route was resolved before registration and media download.
       // Stable across redelivery so it is not answered twice.
-      const id = stableMessageId(jid, key);
+      const id = stableMessageId(jid, `${key}:${msg.create_time_ms}`);
       const timestamp = msg.create_time_ms
         ? new Date(msg.create_time_ms).toISOString()
         : nowIso;
