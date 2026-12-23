@@ -1,11 +1,24 @@
 {
-  "task": "对话型 Agent 路径容器环境失败立即告知",
-  "base": "3673e919a5b9e093d3174f584081b33ae6c78f7f",
+  "task": "审计安全修复 ISSUE-27～30",
+  "base": "c63a6a0c5d9bc0f70a499bcd56eab680c367256c",
   "allow": [
     ".gatescope.json",
-    "docs/agent-path-container-env-plan.md",
+    "docs/issues/**",
+    "docs/issue27-audit-security-fixes-plan.md",
     "docs/审查记录.md",
+    "docs/ACL-MATRIX.md",
+    "README.md",
+    "CLAUDE.md",
+    "src/config.ts",
+    "src/web.ts",
+    "web/vite.config.ts",
+    "web/package.json",
+    "src/task-acl.ts",
+    "src/ipc/**",
     "src/index.ts",
-    "tests/container-image-unavailable-wiring.test.ts"
+    "src/routes/auth.ts",
+    "src/routes/files.ts",
+    "src/http-upload-policy.ts",
+    "tests/audit-*.test.ts"
   ]
 }
