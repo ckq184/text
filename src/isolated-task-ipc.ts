@@ -13,7 +13,7 @@ import { isRealIpcDir } from './ipc/safe-ipc-fs.js';
 export const ISOLATED_TASK_RUN_COMPLETE_MARKER = '.run-complete';
 
 /** The marker lives beside (not inside) the run's own mount. The workspace's
- * main container can still write there (ISSUE-39). */
+ * main container can still write there, so only its existence is trusted. */
 export function getIsolatedTaskRunCompletionMarker(runDir: string): string {
   return path.join(
     path.dirname(runDir),
@@ -88,19 +88,30 @@ function hasPendingJsonFiles(dir: string): boolean {
   }
 }
 
+/** Namespaces are directory names a container can create. */
+const SAFE_NAMESPACE_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
 /**
  * Remove a completed run only after its outbound message and task queues are
  * empty.  The host watcher unlinks/archives each source file only after the
  * corresponding side effect finishes, so "empty" is the durable ACK.  If the
  * process crashes before that point, the marker and files survive and the
  * startup scan resumes delivery before calling this helper again.
+ *
+ * The marker only signals "producer finished": its content is container
+ * writable and is never read. `beforeRemove` must derive its own targets and
+ * throws to keep the namespace.
  */
 export function tryCleanupCompletedIsolatedTaskRunIpc(
   runDir: string,
-  beforeRemove?: (completion: IsolatedTaskRunCompletion) => void,
+  beforeRemove?: () => void,
 ): boolean {
   const markerPath = getIsolatedTaskRunCompletionMarker(runDir);
-  if (!isRealTasksRunDir(runDir) || !fs.existsSync(markerPath)) {
+  if (
+    !SAFE_NAMESPACE_RE.test(path.basename(runDir)) ||
+    !isRealTasksRunDir(runDir) ||
+    !fs.existsSync(markerPath)
+  ) {
     return false;
   }
   if (
@@ -109,20 +120,7 @@ export function tryCleanupCompletedIsolatedTaskRunIpc(
   ) {
     return false;
   }
-  const completion = JSON.parse(
-    fs.readFileSync(markerPath, 'utf-8'),
-  ) as IsolatedTaskRunCompletion;
-  if (
-    !completion ||
-    typeof completion.workspaceFolder !== 'string' ||
-    typeof completion.virtualChatJid !== 'string' ||
-    typeof completion.sessionAgentId !== 'string' ||
-    (completion.durableRunId !== undefined &&
-      typeof completion.durableRunId !== 'string')
-  ) {
-    throw new Error(`Invalid isolated task completion marker: ${markerPath}`);
-  }
-  beforeRemove?.(completion);
+  beforeRemove?.();
   fs.rmSync(runDir, { recursive: true, force: true });
   fs.rmSync(markerPath, { force: true });
   return true;

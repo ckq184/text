@@ -8,6 +8,7 @@ import {
   deleteSession,
   finalizeTaskRunNotificationIfPending,
   getHomeGroup,
+  getTaskRunById,
 } from '../db.js';
 import { resolveBroadcastFolder } from '../task-routing.js';
 import {
@@ -313,6 +314,35 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     settleAndRecordTaskIpcDeliveries,
     resolveIpcOutputRuntimeChatJid,
     resolveIpcOutputWorkspaceJid,
+  };
+
+  const cleanupTaskRun = (sourceGroup: string, namespace: string): void => {
+    const runId = extractDurableTaskRunIdFromNamespace(namespace);
+    const run = runId ? getTaskRunById(runId) : undefined;
+    if (run && run.definition_snapshot.group_folder !== sourceGroup) {
+      throw new Error('Task run belongs to another workspace');
+    }
+    const active =
+      !!run && ['queued', 'running', 'retry_wait'].includes(run.status);
+    if (
+      run?.status === 'running' &&
+      namespace.endsWith(`-attempt-${run.attempt}`)
+    ) {
+      throw new Error('Task run attempt is still running');
+    }
+    if (runId && !active) finalizeTaskRunNotificationIfPending(runId);
+    const sessionAgentId = `task-${namespace}`;
+    deleteSession(sourceGroup, sessionAgentId);
+    for (const [jid, group] of Object.entries(getRegisteredGroups())) {
+      if (group.folder === sourceGroup) {
+        deleteMessagesForChatJid(`${jid}#task:${namespace}`);
+      }
+    }
+    fs.rmSync(
+      path.join(DATA_DIR, 'sessions', sourceGroup, 'agents', sessionAgentId),
+      { recursive: true, force: true },
+    );
+    cleanupContainerTaskRuntimeEnvDirs(sourceGroup, namespace);
   };
 
   const processGroupIpc = async (sourceGroup: string) => {
@@ -690,33 +720,10 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
       if (ipcTaskId) {
         try {
           if (
-            tryCleanupCompletedIsolatedTaskRunIpc(ipcRoot, (completion) => {
-              if (
-                completion.taskRunId !== ipcTaskId ||
-                completion.workspaceFolder !== sourceGroup
-              ) {
-                throw new Error(
-                  'Isolated task completion marker does not match its IPC namespace',
-                );
-              }
-              const completedDurableRunId =
-                completion.durableRunId ?? durableTaskRunId;
-              if (completedDurableRunId) {
-                finalizeTaskRunNotificationIfPending(completedDurableRunId);
-              }
-              deleteSession(sourceGroup, completion.sessionAgentId);
-              deleteMessagesForChatJid(completion.virtualChatJid);
-              fs.rmSync(
-                path.join(
-                  DATA_DIR,
-                  'sessions',
-                  sourceGroup,
-                  'agents',
-                  completion.sessionAgentId,
-                ),
-                { recursive: true, force: true },
-              );
-              cleanupContainerTaskRuntimeEnvDirs(sourceGroup, ipcTaskId);
+            tryCleanupCompletedIsolatedTaskRunIpc(ipcRoot, () => {
+              // Every target comes from the namespace, the workspace folder
+              // and the database, never from the marker (ISSUE-39).
+              cleanupTaskRun(sourceGroup, ipcTaskId);
             })
           ) {
             logger.debug(

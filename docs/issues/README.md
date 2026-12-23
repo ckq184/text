@@ -76,7 +76,7 @@
 | [ISSUE-36](ISSUE-36-duplicated-turn-processing.md)                       | 两套回合处理函数大量重复                                             | P3     | 无                  | 否                   | 待领取 |
 | [ISSUE-37](ISSUE-37-script-output-mojibake.md)                           | 脚本输出的多字节字符被分块切断                                       | P3     | 无                  | 否                   | 待领取 |
 | [ISSUE-38](ISSUE-38-ipc-input-write-symlink.md)                          | 主服务写 IPC input 目录时跟随符号链接                                | P1     | 29                  | 否                   | 待领取 |
-| [ISSUE-39](ISSUE-39-task-run-marker-trust.md)                            | 隔离任务清理信任容器可写的完成标记                                   | P0     | 无                  | 否                   | 待领取 |
+| [ISSUE-39](ISSUE-39-task-run-marker-trust.md)                            | 隔离任务清理信任容器可写的完成标记                                   | P0     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
