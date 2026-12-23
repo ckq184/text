@@ -17,10 +17,7 @@ import {
   tryCleanupCompletedIsolatedTaskRunIpc,
 } from '../isolated-task-ipc.js';
 import { cleanupContainerTaskRuntimeEnvDirs } from '../container-runner.js';
-import {
-  type IpcDeliveryDeps,
-  type IpcSendImageDeps,
-} from './delivery-deps.js';
+import { type IpcDeliveryDeps } from './delivery-deps.js';
 import { processIpcSendMessage } from './message-delivery.js';
 import { processIpcSendImage } from './image-delivery.js';
 import { isRealIpcDir } from './safe-ipc-fs.js';
@@ -244,24 +241,6 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     processTaskIpc,
     writeTaskResult,
     writeIpcMessageResult,
-    REPLY_LIMIT_REACHED_ERROR,
-    activeImReplyRoutes,
-    canSendCrossGroupMessage,
-    getIpcDeliveryTargetGroup,
-    isRetryDuplicateIpcSend,
-    recordSuccessfulIpcSend,
-    taskRunAcceptsLateIpcOutput,
-    resolveImRoute,
-    extractFeishuCardText,
-    extractLocalImImagePaths,
-    channelOutboxRefForInput,
-    sendImWithRetry,
-    sendTaskImageWithRetry,
-    broadcastToOwnerIMChannels,
-    settleAndRecordTaskIpcDeliveries,
-    resolveIpcOutputRuntimeChatJid,
-    resolveIpcOutputWorkspaceJid,
-    sendMessageWithOutcome,
   } = deps;
   if (ipcWatcherRunning) {
     logger.debug('IPC watcher already running, skipping duplicate start');
@@ -273,48 +252,6 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
   fs.mkdirSync(ipcBaseDir, { recursive: true });
 
   const fsp = fs.promises;
-
-  // ISSUE-12 波 4 单元 4.3：messages 侧投递分支的 index.ts 本地依赖注入
-  // 对象（防 src/ipc/message-delivery.ts ↔ index.ts import 环）。运行期
-  // 构造，函数声明提升使下方定义先于构造求值无碍。
-  const ipcMessageDeliveryDeps: IpcDeliveryDeps = {
-    REPLY_LIMIT_REACHED_ERROR,
-    activeImReplyRoutes,
-    canSendCrossGroupMessage,
-    getIpcDeliveryTargetGroup,
-    writeIpcMessageResult,
-    isRetryDuplicateIpcSend,
-    recordSuccessfulIpcSend,
-    taskRunAcceptsLateIpcOutput,
-    resolveImRoute,
-    extractFeishuCardText,
-    extractLocalImImagePaths,
-    channelOutboxRefForInput,
-    sendImWithRetry,
-    sendTaskImageWithRetry,
-    broadcastToOwnerIMChannels,
-    settleAndRecordTaskIpcDeliveries,
-    resolveIpcOutputRuntimeChatJid,
-    resolveIpcOutputWorkspaceJid,
-    sendMessageWithOutcome,
-  };
-
-  // ISSUE-12 波 4 单元 4.4：send_image 分支的 index.ts 本地依赖注入
-  // 对象（防 src/ipc/image-delivery.ts ↔ index.ts import 环，4.3 同款）。
-  const ipcImageDeliveryDeps: IpcSendImageDeps = {
-    REPLY_LIMIT_REACHED_ERROR,
-    canSendCrossGroupMessage,
-    getIpcDeliveryTargetGroup,
-    writeIpcMessageResult,
-    taskRunAcceptsLateIpcOutput,
-    resolveImRoute,
-    channelOutboxRefForInput,
-    sendTaskImageWithRetry,
-    broadcastToOwnerIMChannels,
-    settleAndRecordTaskIpcDeliveries,
-    resolveIpcOutputRuntimeChatJid,
-    resolveIpcOutputWorkspaceJid,
-  };
 
   const cleanupTaskRun = (sourceGroup: string, namespace: string): void => {
     const runId = extractDurableTaskRunIdFromNamespace(namespace);
@@ -514,7 +451,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
                 durableTaskRunId,
                 isHome,
                 broadcastFolder,
-                ...ipcMessageDeliveryDeps,
+                ...deps,
               });
               if (sendOutcome.skippedFile) continue;
               messageResultWritten = sendOutcome.messageResultWritten;
@@ -536,7 +473,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
                 durableTaskRunId,
                 isHome,
                 broadcastFolder,
-                ...ipcImageDeliveryDeps,
+                ...deps,
               });
               if (imageOutcome.skippedFile) continue;
               messageResultWritten = imageOutcome.messageResultWritten;

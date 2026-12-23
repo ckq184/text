@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import { shouldRecoverStaleWaiting, useChatStore } from '../../stores/chat';
 import { useAuthStore } from '../../stores/auth';
@@ -654,6 +654,28 @@ interface StreamingDisplayProps {
 
 const EMPTY_AGENTS: AgentInfo[] = [];
 
+function ThinkingDots({ className }: { className: string }) {
+  return (
+    <span className={`flex gap-0.5 ${className}`}>
+      <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
+      <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
+      <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce" />
+    </span>
+  );
+}
+
+function PreparingReply() {
+  return (
+    <div role="status" aria-live="polite" className="flex items-center gap-2">
+      <Loader2
+        aria-hidden="true"
+        className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
+      />
+      <span className="text-sm text-muted-foreground">正在准备回复…</span>
+    </div>
+  );
+}
+
 export function StreamingDisplay({
   groupJid,
   isWaiting,
@@ -892,134 +914,11 @@ export function StreamingDisplay({
   // 仅在既不等待也无冻结数据时才隐藏
   if (!isWaiting && !hasStreamData) return null;
 
-  // Waiting but no stream data: show an accessible loading indicator
-  if (isWaiting && !hasStreamData) {
-    if (isCompact) {
-      return (
-        <div className="mb-2 border-b border-border pb-2">
-          <div className="flex items-center gap-1.5 mb-1">
-            <span className="text-xs font-semibold text-primary">
-              {senderName}
-            </span>
-          </div>
-          <div
-            role="status"
-            aria-live="polite"
-            className="flex items-center gap-2"
-          >
-            <Loader2
-              aria-hidden="true"
-              className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
-            />
-            <span className="text-sm text-muted-foreground">正在准备回复…</span>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="max-w-4xl mx-auto w-full px-4 py-3">
-        {/* Mobile: compact avatar + name row */}
-        <div className="flex items-center gap-2 mb-1.5 lg:hidden">
-          <EmojiAvatar
-            imageUrl={agentIdentity.imageUrl}
-            emoji={agentIdentity.emoji}
-            color={agentIdentity.color}
-            fallbackChar={agentIdentity.fallbackChar}
-            size="sm"
-          />
-          <span className="text-xs text-muted-foreground font-medium">
-            {senderName}
-          </span>
-        </div>
-
-        <div className="lg:flex lg:gap-3">
-          <div className="hidden lg:block flex-shrink-0">
-            <EmojiAvatar
-              imageUrl={agentIdentity.imageUrl}
-              emoji={agentIdentity.emoji}
-              color={agentIdentity.color}
-              fallbackChar={agentIdentity.fallbackChar}
-              size="md"
-            />
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="hidden lg:flex items-center gap-2 mb-1">
-              <span className="text-xs text-muted-foreground font-medium">
-                {senderName}
-              </span>
-            </div>
-            <div className="bg-surface rounded-xl border border-border/60 px-5 py-4 font-serif shadow-card">
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex items-center gap-2"
-              >
-                <Loader2
-                  aria-hidden="true"
-                  className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
-                />
-                <span className="text-sm text-muted-foreground">
-                  正在准备回复…
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!streaming && !hasTaskAgents) return null;
-
-  // ── Compact mode streaming ──
-  if (isCompact) {
-    return (
-      <div className="mb-2 border-b border-border pb-2">
-        {/* Sender line */}
-        <div className="flex items-center gap-1.5 mb-1">
-          <span className="text-xs font-semibold text-primary">
-            {senderName}
-          </span>
-          {streaming?.isThinking && (
-            <span className="flex gap-0.5 ml-0.5">
-              <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-              <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-              <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce" />
-            </span>
-          )}
-        </div>
-
-        {/* Content — flat, no card wrapper */}
-        <div className="min-w-0 overflow-hidden">
-          {/* Shared streaming content */}
-          {streaming && (
-            <StreamingContent
-              streaming={streaming}
-              localElapsed={localElapsed}
-              groupJid={groupJid}
-              thinkingExpanded={thinkingExpanded}
-              setThinkingExpanded={(v) => {
-                setThinkingExpanded(v);
-                userToggledThinkingRef.current = true;
-                if (v) userScrolledRef.current = false;
-              }}
-              thinkingRef={thinkingRef}
-              handleThinkingScroll={handleThinkingScroll}
-              showPartialText={showPartialText}
-            />
-          )}
-
-          {/* Task agent blocks */}
-          {taskAgents.map((agent) => (
-            <TaskAgentBlock key={agent.id} agent={agent} groupJid={groupJid} />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  // ── Chat mode streaming (default) ──
-  return (
+  const renderChatCard = (
+    body: ReactNode,
+    thinking = false,
+    cardClassName = '',
+  ) => (
     <div className="max-w-4xl mx-auto w-full px-4 py-3">
       {/* Mobile: compact avatar + name row */}
       <div className="flex items-center gap-2 mb-1.5 lg:hidden">
@@ -1033,13 +932,7 @@ export function StreamingDisplay({
         <span className="text-xs text-muted-foreground font-medium">
           {senderName}
         </span>
-        {streaming?.isThinking && (
-          <span className="flex gap-0.5 ml-1">
-            <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-            <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-            <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce" />
-          </span>
-        )}
+        {thinking && <ThinkingDots className="ml-1" />}
       </div>
 
       <div className="lg:flex lg:gap-3">
@@ -1058,44 +951,82 @@ export function StreamingDisplay({
             <span className="text-xs text-muted-foreground font-medium">
               {senderName}
             </span>
-            {streaming?.isThinking && (
-              <span className="flex gap-0.5 ml-1">
-                <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                <span className="w-1 h-1 bg-brand-400 rounded-full animate-bounce" />
-              </span>
-            )}
+            {thinking && <ThinkingDots className="ml-1" />}
           </div>
 
-          <div className="bg-surface rounded-xl border border-border/60 px-5 py-4 overflow-hidden font-serif shadow-card">
-            {streaming && (
-              <StreamingContent
-                streaming={streaming}
-                localElapsed={localElapsed}
-                groupJid={groupJid}
-                thinkingExpanded={thinkingExpanded}
-                setThinkingExpanded={(v) => {
-                  setThinkingExpanded(v);
-                  userToggledThinkingRef.current = true;
-                  if (v) userScrolledRef.current = false;
-                }}
-                thinkingRef={thinkingRef}
-                handleThinkingScroll={handleThinkingScroll}
-                showPartialText={showPartialText}
-              />
-            )}
-
-            {/* Task agent blocks */}
-            {taskAgents.map((agent) => (
-              <TaskAgentBlock
-                key={agent.id}
-                agent={agent}
-                groupJid={groupJid}
-              />
-            ))}
+          <div
+            className={`bg-surface rounded-xl border border-border/60 px-5 py-4 font-serif shadow-card ${cardClassName}`}
+          >
+            {body}
           </div>
         </div>
       </div>
     </div>
   );
+
+  // Waiting but no stream data: show an accessible loading indicator
+  if (isWaiting && !hasStreamData) {
+    if (isCompact) {
+      return (
+        <div className="mb-2 border-b border-border pb-2">
+          <div className="flex items-center gap-1.5 mb-1">
+            <span className="text-xs font-semibold text-primary">
+              {senderName}
+            </span>
+          </div>
+          <PreparingReply />
+        </div>
+      );
+    }
+    return renderChatCard(<PreparingReply />);
+  }
+
+  if (!streaming && !hasTaskAgents) return null;
+
+  const content = (
+    <>
+      {streaming && (
+        <StreamingContent
+          streaming={streaming}
+          localElapsed={localElapsed}
+          groupJid={groupJid}
+          thinkingExpanded={thinkingExpanded}
+          setThinkingExpanded={(v) => {
+            setThinkingExpanded(v);
+            userToggledThinkingRef.current = true;
+            if (v) userScrolledRef.current = false;
+          }}
+          thinkingRef={thinkingRef}
+          handleThinkingScroll={handleThinkingScroll}
+          showPartialText={showPartialText}
+        />
+      )}
+
+      {/* Task agent blocks */}
+      {taskAgents.map((agent) => (
+        <TaskAgentBlock key={agent.id} agent={agent} groupJid={groupJid} />
+      ))}
+    </>
+  );
+
+  // ── Compact mode streaming ──
+  if (isCompact) {
+    return (
+      <div className="mb-2 border-b border-border pb-2">
+        {/* Sender line */}
+        <div className="flex items-center gap-1.5 mb-1">
+          <span className="text-xs font-semibold text-primary">
+            {senderName}
+          </span>
+          {streaming?.isThinking && <ThinkingDots className="ml-0.5" />}
+        </div>
+
+        {/* Content — flat, no card wrapper */}
+        <div className="min-w-0 overflow-hidden">{content}</div>
+      </div>
+    );
+  }
+
+  // ── Chat mode streaming (default) ──
+  return renderChatCard(content, streaming?.isThinking, 'overflow-hidden');
 }

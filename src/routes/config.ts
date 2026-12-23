@@ -22,11 +22,9 @@ import {
   setRouterState,
   deleteRouterState,
   isDatabaseInitialized,
-  VALID_ACTIVATION_MODES,
   countAgentProfilesByModelConfigId,
 } from '../db.js';
 import { isMentionActivationMode } from '../feishu-conversation-policy.js';
-import { normalizeLegacyOwnerMention } from '../im-audience-policy.js';
 import { conversationBindingPolicyError } from '../channel-conversation-kind.js';
 import { authMiddleware } from '../middleware/auth.js';
 import {
@@ -57,7 +55,7 @@ import {
   getContainerEnvConfig,
   saveSystemSettings,
 } from '../runtime-config.js';
-import type { AudienceMode, AuthUser, RegisteredGroup } from '../types.js';
+import type { AuthUser, RegisteredGroup } from '../types.js';
 import { logger } from '../logger.js';
 import {
   buildSessionMountUpdate,
@@ -73,6 +71,8 @@ import {
   markNativeContextWorkspace,
   refreshAgentLastImJid,
   restoreDefaultChannelMount,
+  mountChannelOnWorkspace,
+  parseBindingPolicy,
 } from '../channel-mount-service.js';
 import { providerPool } from '../provider-pool.js';
 import {
@@ -1013,11 +1013,6 @@ configRoutes.get('/claude/providers/health', authMiddleware, (c) => {
 
 // ─── Helpers ────────────────────────────────────────────────────
 
-/** Persist a RegisteredGroup update and sync to the in-memory cache. */
-function applyBindingUpdate(imJid: string, updated: RegisteredGroup): void {
-  commitChannelMountUpdate(imJid, updated);
-}
-
 // Group-binding helpers (applyRegisteredGroupUpdate /
 // resolveWorkspaceForBinding / markNativeContextWorkspace /
 // detachThreadMapWorkspaceIfLast / hasConsistentChannelAccount /
@@ -1557,10 +1552,8 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
         replyPolicy,
       },
     );
-    applyBindingUpdate(imJid, updated);
-    if (freshImGroup.binding_mode === 'thread_map') {
-      detachThreadMapWorkspaceIfLast(freshImGroup, imJid);
-    }
+    commitChannelMountUpdate(imJid, updated);
+    detachThreadMapWorkspaceIfLast(freshImGroup, imJid);
     logger.info(
       { imJid, sessionId, userId: user.id },
       'IM group bound to workspace session (bindings page)',
@@ -1568,36 +1561,8 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     return c.json({ success: true });
   }
 
-  // Parse activation_mode for activation-only update
-  const rawActivationMode = body.activation_mode;
-  let activationMode =
-    typeof rawActivationMode === 'string' &&
-    VALID_ACTIVATION_MODES.has(rawActivationMode)
-      ? (rawActivationMode as
-          | (typeof rawActivationMode & 'auto')
-          | 'always'
-          | 'when_mentioned'
-          | 'owner_mentioned'
-          | 'disabled')
-      : undefined;
-  let audienceMode: AudienceMode | undefined =
-    body.audience_mode === 'everyone' || body.audience_mode === 'owner_only'
-      ? body.audience_mode
-      : undefined;
-  if (channelType === 'feishu') {
-    const normalized = normalizeLegacyOwnerMention({
-      activationMode,
-      audienceMode,
-    });
-    activationMode = normalized.activationMode;
-    audienceMode = normalized.audienceMode;
-  }
-
-  // Parse owner_im_id for owner_mentioned mode
-  const ownerImId =
-    typeof body.owner_im_id === 'string' && body.owner_im_id.trim()
-      ? body.owner_im_id.trim()
-      : undefined;
+  const policy = parseBindingPolicy(imJid, body);
+  const { activationMode, audienceMode, ownerImId } = policy;
 
   // Bind to workspace main conversation
   if (typeof body.target_main_jid === 'string' && body.target_main_jid.trim()) {
@@ -1658,35 +1623,14 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
     if (hasConflict && !force) {
       return c.json({ error: 'IM group is already bound elsewhere' }, 409);
     }
-    const updated: RegisteredGroup = {
-      ...buildWorkspaceMountUpdate(
-        freshImGroup,
-        targetMainJid,
-        threadCapable ? 'thread_map' : 'single_session',
-        {
-          replyPolicy,
-          ...(activationMode !== undefined ? { activationMode } : {}),
-          ...(audienceMode !== undefined ? { audienceMode } : {}),
-          ...(ownerImId !== undefined ? { ownerImId } : {}),
-        },
-      ),
-      feishu_chat_mode: chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode,
-      feishu_group_message_type:
-        chatInfo?.group_message_type ?? freshImGroup.feishu_group_message_type,
-      ...(ownerImId !== undefined
-        ? { owner_claim_source: 'configured' as const }
-        : {}),
-    };
-    applyBindingUpdate(imJid, updated);
-    if (freshImGroup.binding_mode === 'thread_map') {
-      detachThreadMapWorkspaceIfLast(
-        freshImGroup,
-        imJid,
-        targetMainJid,
-        threadCapable ? 'thread_map' : 'single_session',
-      );
-    }
-    if (threadCapable) markNativeContextWorkspace(targetMainJid);
+    mountChannelOnWorkspace(
+      imJid,
+      freshImGroup,
+      targetMainJid,
+      threadCapable ? 'thread_map' : 'single_session',
+      chatInfo,
+      { ...policy, replyPolicy },
+    );
     logger.info(
       { imJid, targetMainJid, threadCapable, userId: user.id },
       'IM group bound to workspace (bindings page)',
@@ -1745,7 +1689,7 @@ configRoutes.put('/user-im/bindings/:imJid', authMiddleware, async (c) => {
           },
         )
       : candidate;
-    applyBindingUpdate(imJid, updated);
+    commitChannelMountUpdate(imJid, updated);
     if (imGroup.binding_mode === 'thread_map' && !threadCapable) {
       detachThreadMapWorkspaceIfLast(imGroup, imJid);
     }
@@ -1802,7 +1746,7 @@ configRoutes.post(
       sender_allowlist: undefined,
       audience_mode: 'everyone',
     };
-    applyBindingUpdate(imJid, updated);
+    commitChannelMountUpdate(imJid, updated);
 
     logger.info(
       { imJid, userId: user.id },

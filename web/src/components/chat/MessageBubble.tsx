@@ -207,6 +207,47 @@ export const MessageBubble = memo(
       setContextMenu({ x: rect.left, y: rect.bottom + 4 });
     };
 
+    const renderImages = (
+      className: string,
+      borderClass = 'border border-border',
+    ) =>
+      images.length > 0 && (
+        <div className={`flex flex-wrap gap-2 ${className}`}>
+          {images.map((img, i) => (
+            <img
+              key={i}
+              src={allImageSrcs[i]}
+              alt={img.name || `图片 ${i + 1}`}
+              className={`max-w-48 max-h-48 rounded-lg object-cover cursor-pointer ${borderClass} hover:border-primary transition-colors`}
+              onClick={() =>
+                setLightboxState({ images: allImageSrcs, index: i })
+              }
+            />
+          ))}
+        </div>
+      );
+
+    const overlays = (
+      <>
+        {lightboxState && (
+          <ImageLightbox
+            images={lightboxState.images}
+            initialIndex={lightboxState.index}
+            onClose={() => setLightboxState(null)}
+          />
+        )}
+        {contextMenu && (
+          <MessageContextMenu
+            content={presentedContent}
+            position={contextMenu}
+            onClose={() => setContextMenu(null)}
+            chatJid={message.chat_jid}
+            messageId={message.id}
+          />
+        )}
+      </>
+    );
+
     // Context overflow system message
     if (
       message.sender === '__system__' &&
@@ -281,21 +322,7 @@ export const MessageBubble = memo(
           )}
 
           {/* Images */}
-          {images.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-2">
-              {images.map((img, i) => (
-                <img
-                  key={i}
-                  src={`data:${img.mimeType || 'image/png'};base64,${img.data}`}
-                  alt={img.name || `图片 ${i + 1}`}
-                  className="max-w-48 max-h-48 rounded-lg object-cover cursor-pointer border border-border hover:border-primary transition-colors"
-                  onClick={() =>
-                    setLightboxState({ images: allImageSrcs, index: i })
-                  }
-                />
-              ))}
-            </div>
-          )}
+          {renderImages('mb-2')}
 
           {/* Content — strip first-child top margin for consistent spacing */}
           {!hasOnlyImages && (
@@ -319,22 +346,7 @@ export const MessageBubble = memo(
             <ReplyDuration tokenUsageJson={message.token_usage} />
           )}
 
-          {lightboxState && (
-            <ImageLightbox
-              images={lightboxState.images}
-              initialIndex={lightboxState.index}
-              onClose={() => setLightboxState(null)}
-            />
-          )}
-          {contextMenu && (
-            <MessageContextMenu
-              content={presentedContent}
-              position={contextMenu}
-              onClose={() => setContextMenu(null)}
-              chatJid={message.chat_jid}
-              messageId={message.id}
-            />
-          )}
+          {overlays}
         </div>
       );
     }
@@ -347,21 +359,7 @@ export const MessageBubble = memo(
           <div className="flex flex-col items-end min-w-0 max-w-[75%]">
             <div className="relative">
               {/* Image attachments */}
-              {images.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-2 justify-end">
-                  {images.map((img, i) => (
-                    <img
-                      key={i}
-                      src={`data:${img.mimeType || 'image/png'};base64,${img.data}`}
-                      alt={img.name || `图片 ${i + 1}`}
-                      className="max-w-48 max-h-48 rounded-lg object-cover cursor-pointer border-2 border-primary hover:border-primary transition-colors"
-                      onClick={() =>
-                        setLightboxState({ images: allImageSrcs, index: i })
-                      }
-                    />
-                  ))}
-                </div>
-              )}
+              {renderImages('mb-2 justify-end', 'border-2 border-primary')}
               {!hasOnlyImages && (
                 <div className="bg-muted text-foreground px-4 py-2.5 rounded-2xl rounded-tr-sm">
                   <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">
@@ -387,22 +385,7 @@ export const MessageBubble = memo(
             )}
           </div>
 
-          {lightboxState && (
-            <ImageLightbox
-              images={lightboxState.images}
-              initialIndex={lightboxState.index}
-              onClose={() => setLightboxState(null)}
-            />
-          )}
-          {contextMenu && (
-            <MessageContextMenu
-              content={presentedContent}
-              position={contextMenu}
-              onClose={() => setContextMenu(null)}
-              chatJid={message.chat_jid}
-              messageId={message.id}
-            />
-          )}
+          {overlays}
         </div>
       );
     }
@@ -461,21 +444,7 @@ export const MessageBubble = memo(
               )}
 
               {/* Image attachments */}
-              {images.length > 0 && (
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {images.map((img, i) => (
-                    <img
-                      key={i}
-                      src={`data:${img.mimeType || 'image/png'};base64,${img.data}`}
-                      alt={img.name || `图片 ${i + 1}`}
-                      className="max-w-48 max-h-48 rounded-lg object-cover cursor-pointer border border-border hover:border-primary transition-colors"
-                      onClick={() =>
-                        setLightboxState({ images: allImageSrcs, index: i })
-                      }
-                    />
-                  ))}
-                </div>
-              )}
+              {renderImages('mb-3')}
 
               {/* Content */}
               {!hasOnlyImages && (
@@ -520,22 +489,7 @@ export const MessageBubble = memo(
           </div>
         </div>
 
-        {lightboxState && (
-          <ImageLightbox
-            images={lightboxState.images}
-            initialIndex={lightboxState.index}
-            onClose={() => setLightboxState(null)}
-          />
-        )}
-        {contextMenu && (
-          <MessageContextMenu
-            content={presentedContent}
-            position={contextMenu}
-            onClose={() => setContextMenu(null)}
-            chatJid={message.chat_jid}
-            messageId={message.id}
-          />
-        )}
+        {overlays}
       </div>
     );
   },

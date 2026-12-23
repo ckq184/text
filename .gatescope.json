@@ -1,16 +1,23 @@
 {
-  "task": "修复 ISSUE-43 压缩包内存耗尽、ISSUE-44 依赖漏洞",
-  "base": "29a9083",
+  "task": "第二轮精简：合并渠道绑定、任务队列、聊天界面等重复代码",
+  "base": "c764108",
   "allow": [
     ".gatescope.json",
-    "container/agent-runner/package-lock.json",
-    "container/agent-runner/package.json",
-    "docs/issues/**",
     "docs/审查记录.md",
-    "package-lock.json",
-    "package.json",
-    "src/skill-import-service.ts",
-    "tests/skill-import-service.test.ts",
-    "web/package-lock.json"
+    "src/capability-runtime-mutation.ts",
+    "src/channel-mount-service.ts",
+    "src/feishu-card-backends.ts",
+    "src/group-queue.ts",
+    "src/ipc/watcher.ts",
+    "src/memory-store.ts",
+    "src/routes/agents.ts",
+    "src/routes/config.ts",
+    "src/routes/mcp-servers.ts",
+    "src/routes/skills.ts",
+    "src/web.ts",
+    "web/src/components/chat/ImBindingDialog.tsx",
+    "web/src/components/chat/MessageBubble.tsx",
+    "web/src/components/chat/StreamingDisplay.tsx",
+    "web/src/stores/chat-stream.ts"
   ]
 }

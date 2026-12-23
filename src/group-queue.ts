@@ -1633,19 +1633,7 @@ export class GroupQueue extends GroupQueueSupport {
       const isStopRequested =
         state.stopRequested ||
         (exitFolder ? this.isRecentlyStopped(exitFolder) : false);
-      if (state.groupFolder) {
-        try {
-          this.cleanupIpcSentinels(
-            state.groupFolder,
-            state.agentId,
-            state.taskRunId,
-          );
-        } catch (err) {
-          logger.warn({ groupJid, err }, 'Failed to clean up IPC sentinels');
-        }
-        this.recoverUnacknowledgedIpcDeliveries(groupJid, state);
-        this.recoverUnconsumedIpc(groupJid, state, 'agent exit');
-      }
+      this.settleIpcOnExit(groupJid, state, 'agent exit');
       // If messages were IPC-injected during this run, always mark pending
       // so drainGroup triggers a fresh processGroupMessages.  If the agent
       // already replied to them, processGroupMessages will find 0 new messages
@@ -1672,46 +1660,8 @@ export class GroupQueue extends GroupQueueSupport {
           'Stop requested recently, skipping pendingMessages re-arm',
         );
       }
-      const unfinishedQueryId = state.queryId;
-      state.active = false;
-      state.drainSentinelWritten = false;
       state.hasIpcInjectedMessages = false;
-      state.ipcOwedSinceAt = null;
-      state.lastActivityAt = null;
-      state.queryInFlight = false;
-      state.queryId = null;
-      state.queryStartedAt = null;
-      state.announcedQueryId = null;
-      if (unfinishedQueryId) {
-        this.announceQueryFinish(
-          groupJid,
-          unfinishedQueryId,
-          isStopRequested ? 'stopped' : 'runner_exit',
-        );
-      }
-      state.process = null;
-      state.containerName = null;
-      state.displayName = null;
-      state.groupFolder = null;
-      state.agentId = null;
-      state.taskRunId = null;
-      state.runnerRuntime = null;
-      this.activeCount--;
-      if (isHostMode) {
-        this.activeHostProcessCount--;
-      } else {
-        this.activeContainerCount--;
-      }
-      try {
-        this.onRunnerStateChangeFn?.(groupJid, 'idle');
-      } catch (err) {
-        logger.error({ groupJid, err }, 'onRunnerStateChange(idle) failed');
-      }
-      try {
-        this.onContainerExitFn?.(groupJid);
-      } catch (err) {
-        logger.error({ groupJid, err }, 'onContainerExit callback failed');
-      }
+      this.releaseRunner(groupJid, state, isHostMode, isStopRequested);
       // Skip auto-drain when a stop was just requested — drainGroup would
       // start a fresh runForGroup if any pending* slipped through.
       if (state.restarting) {
@@ -1818,60 +1768,10 @@ export class GroupQueue extends GroupQueueSupport {
       logger.error({ groupJid, taskId: task.id, err }, 'Error running task');
     } finally {
       // Clean up stale sentinel files before clearing groupFolder/agentId
-      if (state.groupFolder) {
-        try {
-          this.cleanupIpcSentinels(
-            state.groupFolder,
-            state.agentId,
-            state.taskRunId,
-          );
-        } catch (err) {
-          logger.warn({ groupJid, err }, 'Failed to clean up IPC sentinels');
-        }
-        this.recoverUnacknowledgedIpcDeliveries(groupJid, state);
-        this.recoverUnconsumedIpc(groupJid, state, 'task exit');
-      }
-      const unfinishedQueryId = state.queryId;
-      state.active = false;
+      this.settleIpcOnExit(groupJid, state, 'task exit');
       state.activeRunnerIsTask = false;
       state.activeTask = null;
-      state.drainSentinelWritten = false;
-      state.lastActivityAt = null;
-      state.ipcOwedSinceAt = null;
-      state.queryInFlight = false;
-      state.queryId = null;
-      state.queryStartedAt = null;
-      state.announcedQueryId = null;
-      if (unfinishedQueryId) {
-        this.announceQueryFinish(
-          groupJid,
-          unfinishedQueryId,
-          state.stopRequested ? 'stopped' : 'runner_exit',
-        );
-      }
-      state.process = null;
-      state.containerName = null;
-      state.displayName = null;
-      state.groupFolder = null;
-      state.agentId = null;
-      state.taskRunId = null;
-      state.runnerRuntime = null;
-      this.activeCount--;
-      if (isHostMode) {
-        this.activeHostProcessCount--;
-      } else {
-        this.activeContainerCount--;
-      }
-      try {
-        this.onRunnerStateChangeFn?.(groupJid, 'idle');
-      } catch (err) {
-        logger.error({ groupJid, err }, 'onRunnerStateChange(idle) failed');
-      }
-      try {
-        this.onContainerExitFn?.(groupJid);
-      } catch (err) {
-        logger.error({ groupJid, err }, 'onContainerExit callback failed');
-      }
+      this.releaseRunner(groupJid, state, isHostMode, state.stopRequested);
       if (!state.stopRequested) {
         try {
           this.drainGroup(groupJid);
@@ -1880,6 +1780,74 @@ export class GroupQueue extends GroupQueueSupport {
         }
       }
       this.resolveRunnerTeardownWaiters(state);
+    }
+  }
+
+  /** Clean stale sentinels and recover undelivered IPC before the folder/agent identity is cleared. */
+  private settleIpcOnExit(
+    groupJid: string,
+    state: GroupState,
+    reason: string,
+  ): void {
+    if (!state.groupFolder) return;
+    try {
+      this.cleanupIpcSentinels(
+        state.groupFolder,
+        state.agentId,
+        state.taskRunId,
+      );
+    } catch (err) {
+      logger.warn({ groupJid, err }, 'Failed to clean up IPC sentinels');
+    }
+    this.recoverUnacknowledgedIpcDeliveries(groupJid, state);
+    this.recoverUnconsumedIpc(groupJid, state, reason);
+  }
+
+  /** Reset a finished runner's state, free its slot, and notify listeners. */
+  private releaseRunner(
+    groupJid: string,
+    state: GroupState,
+    isHostMode: boolean,
+    isStopRequested: boolean,
+  ): void {
+    const unfinishedQueryId = state.queryId;
+    state.active = false;
+    state.drainSentinelWritten = false;
+    state.ipcOwedSinceAt = null;
+    state.lastActivityAt = null;
+    state.queryInFlight = false;
+    state.queryId = null;
+    state.queryStartedAt = null;
+    state.announcedQueryId = null;
+    if (unfinishedQueryId) {
+      this.announceQueryFinish(
+        groupJid,
+        unfinishedQueryId,
+        isStopRequested ? 'stopped' : 'runner_exit',
+      );
+    }
+    state.process = null;
+    state.containerName = null;
+    state.displayName = null;
+    state.groupFolder = null;
+    state.agentId = null;
+    state.taskRunId = null;
+    state.runnerRuntime = null;
+    this.activeCount--;
+    if (isHostMode) {
+      this.activeHostProcessCount--;
+    } else {
+      this.activeContainerCount--;
+    }
+    try {
+      this.onRunnerStateChangeFn?.(groupJid, 'idle');
+    } catch (err) {
+      logger.error({ groupJid, err }, 'onRunnerStateChange(idle) failed');
+    }
+    try {
+      this.onContainerExitFn?.(groupJid);
+    } catch (err) {
+      logger.error({ groupJid, err }, 'onContainerExit callback failed');
     }
   }
 

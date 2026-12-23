@@ -15,11 +15,10 @@ import {
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import {
-  CapabilityRuntimeCommitError,
   mutateCapabilityAroundRuntimeQuiesce,
   repairCapabilityRuntimeSafetyBlock,
+  runtimeMutationFailure,
 } from '../capability-runtime-mutation.js';
-import { WorkspaceRuntimeQuiesceError } from '../agent-profile-runtime.js';
 import { getEffectiveExternalDir } from '../runtime-config.js';
 import { validateSafeHttpsUrl } from '../url-safety.js';
 import {
@@ -631,26 +630,6 @@ async function withSkillRuntimeMutation<T>(
   });
 }
 
-function skillRuntimeMutationFailure(error: unknown, action: string) {
-  if (error instanceof WorkspaceRuntimeQuiesceError) {
-    return {
-      error: error.persisted
-        ? `${action} was saved, but runtime cleanup failed; retry the request`
-        : `Failed to stop affected workspaces; ${action} was not saved`,
-      persisted: error.persisted,
-      retryable: true,
-    };
-  }
-  if (error instanceof CapabilityRuntimeCommitError) {
-    return {
-      error: `${action} has an uncertain commit outcome; retry the request to finish fail-closed cleanup`,
-      persisted: 'unknown',
-      retryable: true,
-    };
-  }
-  return null;
-}
-
 // --- Routes ---
 
 skillsRoutes.get('/', authMiddleware, (c) => {
@@ -781,10 +760,7 @@ skillsRoutes.post('/import/git', authMiddleware, async (c) => {
       invalidated_runtime_jids: runtimeResult.invalidatedRuntimeJids,
     });
   } catch (error) {
-    const runtimeFailure = skillRuntimeMutationFailure(
-      error,
-      'Git Skill import',
-    );
+    const runtimeFailure = runtimeMutationFailure(error, 'Git Skill import');
     if (runtimeFailure) return c.json(runtimeFailure, 503);
     const message =
       error instanceof Error ? error.message : 'Git import failed';
@@ -847,10 +823,7 @@ skillsRoutes.post(
         invalidated_runtime_jids: runtimeResult.invalidatedRuntimeJids,
       });
     } catch (error) {
-      const runtimeFailure = skillRuntimeMutationFailure(
-        error,
-        'ZIP Skill import',
-      );
+      const runtimeFailure = runtimeMutationFailure(error, 'ZIP Skill import');
       if (runtimeFailure) return c.json(runtimeFailure, 503);
       const message =
         error instanceof Error ? error.message : 'ZIP import failed';
@@ -964,7 +937,7 @@ skillsRoutes.patch('/:id', authMiddleware, async (c) => {
         invalidated_runtime_jids: result.invalidatedRuntimeJids,
       });
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Skill toggle');
+      const failure = runtimeMutationFailure(error, 'Skill toggle');
       if (failure) return c.json(failure, 503);
       throw error;
     }
@@ -1062,7 +1035,7 @@ async function deleteSkillForUser(skillId: string): Promise<{
         `Skill ${skillId} deletion cleanup`,
       );
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Skill deletion');
+      const failure = runtimeMutationFailure(error, 'Skill deletion');
       return {
         success: false,
         error: failure?.error ?? 'Failed to repair Skill runtime cleanup',
@@ -1114,7 +1087,7 @@ async function deleteSkillForUser(skillId: string): Promise<{
         invalidatedRuntimeJids: result.invalidatedRuntimeJids,
       };
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Skill deletion');
+      const failure = runtimeMutationFailure(error, 'Skill deletion');
       return {
         success: false,
         error: failure?.error ?? 'Failed to delete Skill safely',
@@ -1194,7 +1167,7 @@ skillsRoutes.delete('/user-all', authMiddleware, async (c) => {
         invalidated_runtime_jids: result.invalidatedRuntimeJids,
       });
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Bulk Skill deletion');
+      const failure = runtimeMutationFailure(error, 'Bulk Skill deletion');
       if (failure) return c.json(failure, 503);
       throw error;
     }
@@ -1340,7 +1313,7 @@ async function installSkillForUser(pkg: string): Promise<{
       invalidatedRuntimeJids: result.invalidatedRuntimeJids,
     };
   } catch (error) {
-    const failure = skillRuntimeMutationFailure(error, 'Skill installation');
+    const failure = runtimeMutationFailure(error, 'Skill installation');
     return {
       success: false,
       error: failure?.error ?? 'Failed to install Skill safely',
@@ -1401,7 +1374,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
         `Skill ${id} reinstall cleanup`,
       );
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Skill reinstall');
+      const failure = runtimeMutationFailure(error, 'Skill reinstall');
       if (failure) return c.json(failure, 503);
       throw error;
     }
@@ -1552,7 +1525,7 @@ skillsRoutes.post('/:id/reinstall', authMiddleware, async (c) => {
         invalidated_runtime_jids: runtimeResult.invalidatedRuntimeJids,
       });
     } catch (error) {
-      const failure = skillRuntimeMutationFailure(error, 'Skill reinstall');
+      const failure = runtimeMutationFailure(error, 'Skill reinstall');
       if (failure) return c.json(failure, 503);
       throw error;
     }

@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -36,7 +36,6 @@ import { getChannelType } from '../im-channel.js';
 import { ensureAgentDirectories } from '../utils.js';
 import {
   buildSessionMountUpdate,
-  buildWorkspaceMountUpdate,
   commitChannelMountUpdate,
   detachThreadMapWorkspaceIfLast,
   fetchLiveChatInfo,
@@ -47,12 +46,13 @@ import {
   isNativeContextContainer,
   markNativeContextWorkspace,
   matchesWorkspaceMount,
+  mountChannelOnWorkspace,
+  parseBindingPolicy,
   refreshAgentLastImJid,
   restoreDefaultChannelMount,
   type ChannelChatInfo,
 } from '../channel-mount-service.js';
 import { isMentionActivationMode } from '../feishu-conversation-policy.js';
-import { normalizeLegacyOwnerMention } from '../im-audience-policy.js';
 import {
   conversationBindingPolicyError,
   type ChannelConversationKind,
@@ -708,6 +708,139 @@ router.get('/:jid/im-groups', authMiddleware, async (c) => {
   return c.json({ imGroups: candidates });
 });
 
+type BindingContext = Context<{ Variables: Variables }>;
+
+/** Validate the workspace and IM chat named by a bind request. */
+async function readBindingRequest(c: BindingContext, jid: string) {
+  if (!getRegisteredGroup(jid)) {
+    return c.json({ error: 'Group not found' }, 404);
+  }
+  if (!jid.startsWith('web:')) {
+    return c.json({ error: 'Binding target must be a workspace' }, 400);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const imJid = typeof body.im_jid === 'string' ? body.im_jid.trim() : '';
+  if (!imJid) {
+    return c.json({ error: 'im_jid is required' }, 400);
+  }
+  const imGroup = getRegisteredGroup(imJid);
+  if (!imGroup) {
+    return c.json({ error: 'IM group not found' }, 404);
+  }
+  if (!hasConsistentChannelAccount(imJid, imGroup)) {
+    return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
+  }
+  return { body, imJid };
+}
+
+/** Bind an IM chat to a workspace's main conversation. */
+async function bindWorkspaceMain(
+  c: BindingContext,
+  jid: string,
+  imJid: string,
+  body: any,
+  target: 'workspace' | 'session',
+  replyPolicy: 'source_only' | 'mirror' | undefined,
+) {
+  const { chatInfo } = await fetchLiveChatInfo(imJid);
+  // Re-read after the await — fetchLiveChatInfo yields the event loop on a
+  // live network call, and a concurrent write to this imJid must not be
+  // silently overwritten by a pre-await snapshot.
+  const freshImGroup = getRegisteredGroup(imJid);
+  if (!freshImGroup) {
+    return c.json({ error: 'IM group not found' }, 404);
+  }
+  if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
+    return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
+  }
+  const freshTargetGroup = getRegisteredGroup(jid);
+  if (!freshTargetGroup) {
+    return c.json({ error: 'Group not found' }, 404);
+  }
+  const bindingPolicyError = conversationBindingPolicyError(
+    getConversationKind(imJid, freshImGroup, chatInfo),
+    target,
+  );
+  if (bindingPolicyError) {
+    return c.json({ error: bindingPolicyError }, 400);
+  }
+  const hasConflict = hasWorkspaceMountConflict(
+    freshImGroup,
+    jid,
+    `web:${freshTargetGroup.folder}`,
+  );
+  if (hasConflict && body.force !== true) {
+    return c.json({ error: 'IM group is already bound elsewhere' }, 409);
+  }
+  const policy = parseBindingPolicy(imJid, body);
+  if (
+    getChannelType(imJid) === 'feishu' &&
+    (chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode) === 'p2p' &&
+    isMentionActivationMode(policy.activationMode)
+  ) {
+    return c.json(
+      { error: 'Feishu private chats do not support mention activation' },
+      400,
+    );
+  }
+  const threadCapable = isNativeContextContainer(imJid, freshImGroup, {
+    ...(chatInfo ?? {}),
+    activation_mode: policy.activationMode ?? freshImGroup.activation_mode,
+  });
+  mountChannelOnWorkspace(
+    imJid,
+    freshImGroup,
+    jid,
+    threadCapable ? 'thread_map' : 'single_session',
+    chatInfo,
+    { ...policy, replyPolicy },
+  );
+  logger.info(
+    {
+      imJid,
+      targetMainJid: jid,
+      activationMode: policy.activationMode,
+      threadCapable,
+      userId: c.get('user').id,
+    },
+    'IM group bound to workspace main conversation',
+  );
+  return c.json({ success: true });
+}
+
+/** Restore an IM chat bound to this workspace's main conversation to its account default. */
+async function unbindWorkspaceMain(
+  c: BindingContext,
+  jid: string,
+  imJid: string,
+) {
+  const group = getRegisteredGroup(jid);
+  if (!group) {
+    return c.json({ error: 'Group not found' }, 404);
+  }
+  const imGroup = getRegisteredGroup(imJid);
+  if (!imGroup) {
+    return c.json({ error: 'IM group not found' }, 404);
+  }
+  if (!matchesWorkspaceMount(imGroup, jid, `web:${group.folder}`)) {
+    return c.json({ error: 'IM group is not bound to this workspace' }, 400);
+  }
+  const restored = await restoreBindingDefault(imJid);
+  if (restored.status !== 'resolved') {
+    return c.json({ error: restoreDefaultError(restored) }, 409);
+  }
+  logger.info(
+    {
+      imJid,
+      targetMainJid: jid,
+      defaultWorkspaceJid: restored.workspaceJid,
+      userId: c.get('user').id,
+    },
+    'IM group restored to channel account default workspace',
+  );
+  return c.json({ success: true, target_main_jid: restored.workspaceJid });
+}
+
 // PUT /api/groups/:jid/sessions/:sessionId/im-binding — bind an IM group to a workspace session
 router.put(
   '/:jid/sessions/:sessionId/im-binding',
@@ -717,27 +850,9 @@ router.put(
     const sessionId = c.req.param('sessionId');
     const user = c.get('user');
 
-    const group = getRegisteredGroup(jid);
-    if (!group) {
-      return c.json({ error: 'Group not found' }, 404);
-    }
-    if (!jid.startsWith('web:')) {
-      return c.json({ error: 'Binding target must be a workspace' }, 400);
-    }
-
-    const body = await c.req.json().catch(() => ({}));
-    const imJid = typeof body.im_jid === 'string' ? body.im_jid.trim() : '';
-    if (!imJid) {
-      return c.json({ error: 'im_jid is required' }, 400);
-    }
-
-    const imGroup = getRegisteredGroup(imJid);
-    if (!imGroup) {
-      return c.json({ error: 'IM group not found' }, 404);
-    }
-    if (!hasConsistentChannelAccount(imJid, imGroup)) {
-      return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
-    }
+    const request = await readBindingRequest(c, jid);
+    if (request instanceof Response) return request;
+    const { body, imJid } = request;
 
     const force = body.force === true;
     const replyPolicy =
@@ -820,125 +935,7 @@ router.put(
       return c.json({ success: true });
     }
 
-    const { chatInfo } = await fetchLiveChatInfo(imJid);
-    // Re-read after the await — see the analogous comment in the
-    // session-bind branch above: fetchLiveChatInfo yields the event loop
-    // on a live network call, and a concurrent write to this imJid must
-    // not be silently overwritten by the pre-await snapshot.
-    const freshImGroup = getRegisteredGroup(imJid);
-    if (!freshImGroup) {
-      return c.json({ error: 'IM group not found' }, 404);
-    }
-    if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
-      return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
-    }
-    const freshTargetGroup = getRegisteredGroup(jid);
-    if (!freshTargetGroup) {
-      return c.json({ error: 'Group not found' }, 404);
-    }
-    const bindingPolicyError = conversationBindingPolicyError(
-      getConversationKind(imJid, freshImGroup, chatInfo),
-      'session',
-    );
-    if (bindingPolicyError) {
-      return c.json({ error: bindingPolicyError }, 400);
-    }
-    // Compute against freshImGroup, not the pre-await snapshot — see
-    // fetchLiveChatInfo's doc comment.
-    let threadCapable = isNativeContextContainer(
-      imJid,
-      freshImGroup,
-      chatInfo ?? {},
-    );
-    const targetMainJid = jid;
-    const legacyMainJid = `web:${freshTargetGroup.folder}`;
-    const hasConflict = hasWorkspaceMountConflict(
-      freshImGroup,
-      targetMainJid,
-      legacyMainJid,
-    );
-    if (hasConflict && !force) {
-      return c.json({ error: 'IM group is already bound elsewhere' }, 409);
-    }
-    const validActivationModes = [
-      'always',
-      'when_mentioned',
-      'owner_mentioned',
-      'auto',
-      'disabled',
-    ] as const;
-    const rawActivationMode = body.activation_mode;
-    let activationMode =
-      typeof rawActivationMode === 'string' &&
-      validActivationModes.includes(
-        rawActivationMode as (typeof validActivationModes)[number],
-      )
-        ? (rawActivationMode as (typeof validActivationModes)[number])
-        : undefined;
-    let audienceMode: AudienceMode | undefined =
-      body.audience_mode === 'everyone' || body.audience_mode === 'owner_only'
-        ? body.audience_mode
-        : undefined;
-    if (getChannelType(imJid) === 'feishu') {
-      const normalized = normalizeLegacyOwnerMention({
-        activationMode,
-        audienceMode,
-      });
-      activationMode = normalized.activationMode;
-      audienceMode = normalized.audienceMode;
-    }
-    if (
-      getChannelType(imJid) === 'feishu' &&
-      (chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode) === 'p2p' &&
-      isMentionActivationMode(activationMode)
-    ) {
-      return c.json(
-        { error: 'Feishu private chats do not support mention activation' },
-        400,
-      );
-    }
-    threadCapable = isNativeContextContainer(imJid, freshImGroup, {
-      ...(chatInfo ?? {}),
-      activation_mode: activationMode ?? freshImGroup.activation_mode,
-    });
-    const ownerImId =
-      typeof body.owner_im_id === 'string' && body.owner_im_id.trim()
-        ? body.owner_im_id.trim()
-        : undefined;
-
-    const updated: RegisteredGroup = {
-      ...buildWorkspaceMountUpdate(
-        freshImGroup,
-        targetMainJid,
-        threadCapable ? 'thread_map' : 'single_session',
-        {
-          replyPolicy,
-          ...(activationMode !== undefined ? { activationMode } : {}),
-          ...(audienceMode !== undefined ? { audienceMode } : {}),
-          ...(ownerImId !== undefined ? { ownerImId } : {}),
-        },
-      ),
-      feishu_chat_mode: chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode,
-      feishu_group_message_type:
-        chatInfo?.group_message_type ?? freshImGroup.feishu_group_message_type,
-      ...(ownerImId !== undefined
-        ? { owner_claim_source: 'configured' as const }
-        : {}),
-    };
-    commitChannelMountUpdate(imJid, updated);
-    detachThreadMapWorkspaceIfLast(
-      freshImGroup,
-      imJid,
-      targetMainJid,
-      threadCapable ? 'thread_map' : 'single_session',
-    );
-    if (threadCapable) markNativeContextWorkspace(jid);
-
-    logger.info(
-      { imJid, targetMainJid, threadCapable, userId: user.id },
-      'IM group bound to workspace main session',
-    );
-    return c.json({ success: true });
+    return bindWorkspaceMain(c, jid, imJid, body, 'session', replyPolicy);
   },
 );
 
@@ -950,6 +947,7 @@ router.delete(
     const jid = decodeURIComponent(c.req.param('jid'));
     const sessionId = c.req.param('sessionId');
     const imJid = decodeURIComponent(c.req.param('imJid'));
+    if (sessionId === 'main') return unbindWorkspaceMain(c, jid, imJid);
     const user = c.get('user');
 
     const group = getRegisteredGroup(jid);
@@ -962,49 +960,26 @@ router.delete(
       return c.json({ error: 'IM group not found' }, 404);
     }
 
-    if (sessionId !== 'main') {
-      const session = getAgent(sessionId);
-      if (
-        !session ||
-        session.chat_jid !== jid ||
-        session.kind !== 'conversation'
-      ) {
-        return c.json({ error: 'Session not found' }, 404);
-      }
-      if (imGroup.target_agent_id !== sessionId) {
-        return c.json({ error: 'IM group is not bound to this session' }, 400);
-      }
-      const restored = await restoreBindingDefault(imJid);
-      if (restored.status !== 'resolved') {
-        return c.json({ error: restoreDefaultError(restored) }, 409);
-      }
-      refreshAgentLastImJid(sessionId);
-      logger.info(
-        {
-          imJid,
-          sessionId,
-          defaultWorkspaceJid: restored.workspaceJid,
-          userId: user.id,
-        },
-        'IM group restored to channel account default workspace',
-      );
-      return c.json({ success: true, target_main_jid: restored.workspaceJid });
+    const session = getAgent(sessionId);
+    if (
+      !session ||
+      session.chat_jid !== jid ||
+      session.kind !== 'conversation'
+    ) {
+      return c.json({ error: 'Session not found' }, 404);
     }
-
-    const targetMainJid = jid;
-    const legacyMainJid = `web:${group.folder}`;
-    if (!matchesWorkspaceMount(imGroup, targetMainJid, legacyMainJid)) {
-      return c.json({ error: 'IM group is not bound to this workspace' }, 400);
+    if (imGroup.target_agent_id !== sessionId) {
+      return c.json({ error: 'IM group is not bound to this session' }, 400);
     }
     const restored = await restoreBindingDefault(imJid);
     if (restored.status !== 'resolved') {
       return c.json({ error: restoreDefaultError(restored) }, 409);
     }
-
+    refreshAgentLastImJid(sessionId);
     logger.info(
       {
         imJid,
-        targetMainJid,
+        sessionId,
         defaultWorkspaceJid: restored.workspaceJid,
         userId: user.id,
       },
@@ -1017,203 +992,24 @@ router.delete(
 // PUT /api/groups/:jid/im-binding — bind an IM group to this workspace's main conversation
 router.put('/:jid/im-binding', authMiddleware, async (c) => {
   const jid = decodeURIComponent(c.req.param('jid'));
-  const user = c.get('user');
-
-  const group = getRegisteredGroup(jid);
-  if (!group) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-  if (!jid.startsWith('web:')) {
-    return c.json({ error: 'Binding target must be a workspace' }, 400);
-  }
-  const body = await c.req.json().catch(() => ({}));
-  const imJid = typeof body.im_jid === 'string' ? body.im_jid.trim() : '';
-  if (!imJid) {
-    return c.json({ error: 'im_jid is required' }, 400);
-  }
-
-  const imGroup = getRegisteredGroup(imJid);
-  if (!imGroup) {
-    return c.json({ error: 'IM group not found' }, 404);
-  }
-  if (!hasConsistentChannelAccount(imJid, imGroup)) {
-    return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
-  }
-  const { chatInfo } = await fetchLiveChatInfo(imJid);
-  // Re-read after the await — fetchLiveChatInfo yields the event loop on a
-  // live network call, and a concurrent write to this imJid must not be
-  // silently overwritten by the pre-await snapshot below.
-  const freshImGroup = getRegisteredGroup(imJid);
-  if (!freshImGroup) {
-    return c.json({ error: 'IM group not found' }, 404);
-  }
-  if (!hasConsistentChannelAccount(imJid, freshImGroup)) {
-    return c.json({ error: 'Invalid or inaccessible channel account' }, 400);
-  }
-  const freshTargetGroup = getRegisteredGroup(jid);
-  if (!freshTargetGroup) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-  const bindingPolicyError = conversationBindingPolicyError(
-    getConversationKind(imJid, freshImGroup, chatInfo),
-    'workspace',
-  );
-  if (bindingPolicyError) {
-    return c.json({ error: bindingPolicyError }, 400);
-  }
-  // Compute against freshImGroup, not the pre-await snapshot — see
-  // fetchLiveChatInfo's doc comment.
-  let threadCapable = isNativeContextContainer(
-    imJid,
-    freshImGroup,
-    chatInfo ?? {},
-  );
-  const targetMainJid = jid; // Use actual registered JID (not folder-based)
-  const legacyMainJid = `web:${freshTargetGroup.folder}`;
-  const force = body.force === true;
-  // Only update reply_policy if explicitly provided; otherwise preserve existing value
+  const request = await readBindingRequest(c, jid);
+  if (request instanceof Response) return request;
+  const { body, imJid } = request;
+  // Only update reply_policy if explicitly provided; otherwise preserve it.
   const replyPolicy =
-    body.reply_policy === 'mirror'
-      ? 'mirror'
-      : body.reply_policy === 'source_only'
-        ? 'source_only'
-        : undefined;
-  const hasConflict = hasWorkspaceMountConflict(
-    freshImGroup,
-    targetMainJid,
-    legacyMainJid,
-  );
-  if (hasConflict && !force) {
-    return c.json({ error: 'IM group is already bound elsewhere' }, 409);
-  }
-  // Parse activation_mode from request body
-  const validActivationModes = [
-    'always',
-    'when_mentioned',
-    'owner_mentioned',
-    'auto',
-    'disabled',
-  ] as const;
-  const rawActivationMode = body.activation_mode;
-  let activationMode =
-    typeof rawActivationMode === 'string' &&
-    validActivationModes.includes(
-      rawActivationMode as (typeof validActivationModes)[number],
-    )
-      ? (rawActivationMode as (typeof validActivationModes)[number])
+    body.reply_policy === 'mirror' || body.reply_policy === 'source_only'
+      ? body.reply_policy
       : undefined;
-  let audienceMode: AudienceMode | undefined =
-    body.audience_mode === 'everyone' || body.audience_mode === 'owner_only'
-      ? body.audience_mode
-      : undefined;
-  if (getChannelType(imJid) === 'feishu') {
-    const normalized = normalizeLegacyOwnerMention({
-      activationMode,
-      audienceMode,
-    });
-    activationMode = normalized.activationMode;
-    audienceMode = normalized.audienceMode;
-  }
-  if (
-    getChannelType(imJid) === 'feishu' &&
-    (chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode) === 'p2p' &&
-    isMentionActivationMode(activationMode)
-  ) {
-    return c.json(
-      { error: 'Feishu private chats do not support mention activation' },
-      400,
-    );
-  }
-  threadCapable = isNativeContextContainer(imJid, freshImGroup, {
-    ...(chatInfo ?? {}),
-    activation_mode: activationMode ?? freshImGroup.activation_mode,
-  });
-
-  // Parse owner_im_id for owner_mentioned mode
-  // 如果前端传了 owner_im_id 就用，否则 owner_mentioned 模式下自动设为空（后续首条消息自动学习）
-  const ownerImId =
-    typeof body.owner_im_id === 'string' && body.owner_im_id.trim()
-      ? body.owner_im_id.trim()
-      : undefined;
-
-  // Update DB + in-memory cache — clear target_agent_id to avoid conflicts
-  const updated: RegisteredGroup = {
-    ...buildWorkspaceMountUpdate(
-      freshImGroup,
-      targetMainJid,
-      threadCapable ? 'thread_map' : 'single_session',
-      {
-        ...(replyPolicy !== undefined ? { replyPolicy } : {}),
-        ...(activationMode !== undefined ? { activationMode } : {}),
-        ...(audienceMode !== undefined ? { audienceMode } : {}),
-        ...(ownerImId !== undefined ? { ownerImId } : {}),
-      },
-    ),
-    feishu_chat_mode: chatInfo?.chat_mode ?? freshImGroup.feishu_chat_mode,
-    feishu_group_message_type:
-      chatInfo?.group_message_type ?? freshImGroup.feishu_group_message_type,
-    ...(ownerImId !== undefined
-      ? { owner_claim_source: 'configured' as const }
-      : {}),
-  };
-  commitChannelMountUpdate(imJid, updated);
-  detachThreadMapWorkspaceIfLast(
-    freshImGroup,
-    imJid,
-    targetMainJid,
-    threadCapable ? 'thread_map' : 'single_session',
-  );
-  if (threadCapable) markNativeContextWorkspace(jid);
-
-  logger.info(
-    {
-      imJid,
-      targetMainJid,
-      activationMode,
-      threadCapable,
-      userId: user.id,
-    },
-    'IM group bound to workspace main conversation',
-  );
-  return c.json({ success: true });
+  return bindWorkspaceMain(c, jid, imJid, body, 'workspace', replyPolicy);
 });
 
 // DELETE /api/groups/:jid/im-binding/:imJid — unbind an IM group from this workspace's main conversation
-router.delete('/:jid/im-binding/:imJid', authMiddleware, async (c) => {
-  const jid = decodeURIComponent(c.req.param('jid'));
-  const imJid = decodeURIComponent(c.req.param('imJid'));
-  const user = c.get('user');
-
-  const group = getRegisteredGroup(jid);
-  if (!group) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const imGroup = getRegisteredGroup(imJid);
-  if (!imGroup) {
-    return c.json({ error: 'IM group not found' }, 404);
-  }
-  const targetMainJid = jid; // Use actual registered JID (not folder-based)
-  const legacyMainJid = `web:${group.folder}`;
-  if (!matchesWorkspaceMount(imGroup, targetMainJid, legacyMainJid)) {
-    return c.json({ error: 'IM group is not bound to this workspace' }, 400);
-  }
-
-  const restored = await restoreBindingDefault(imJid);
-  if (restored.status !== 'resolved') {
-    return c.json({ error: restoreDefaultError(restored) }, 409);
-  }
-
-  logger.info(
-    {
-      imJid,
-      targetMainJid,
-      defaultWorkspaceJid: restored.workspaceJid,
-      userId: user.id,
-    },
-    'IM group restored to channel account default workspace',
-  );
-  return c.json({ success: true, target_main_jid: restored.workspaceJid });
-});
+router.delete('/:jid/im-binding/:imJid', authMiddleware, (c) =>
+  unbindWorkspaceMain(
+    c,
+    decodeURIComponent(c.req.param('jid')),
+    decodeURIComponent(c.req.param('imJid')),
+  ),
+);
 
 export default router;

@@ -867,6 +867,98 @@ export function ImBindingDialog({
                     effectiveMode,
                   );
 
+                  // Bound chats save on change; unbound chats keep the choice until 绑定.
+                  const policyFields = (
+                    <>
+                      {supportsAudience && (
+                        <>
+                          <label
+                            htmlFor={`audience-${group.jid}`}
+                            className="mb-1 block text-[10px] font-medium text-muted-foreground"
+                          >
+                            响应对象
+                          </label>
+                          <select
+                            id={`audience-${group.jid}`}
+                            value={effectiveAudience}
+                            onChange={(e) => {
+                              const mode = e.target.value as
+                                | 'everyone'
+                                | 'owner_only';
+                              if (boundToThis) {
+                                handleAudienceModeChange(group.jid, mode);
+                              } else {
+                                setAudienceModes((prev) => ({
+                                  ...prev,
+                                  [group.jid]: mode,
+                                }));
+                              }
+                            }}
+                            aria-label={
+                              boundToThis
+                                ? `${group.name} 的响应对象`
+                                : undefined
+                            }
+                            className="mb-2 h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          >
+                            {AUDIENCE_MODE_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      )}
+                      <label
+                        htmlFor={`activation-${group.jid}`}
+                        className="mb-1 block text-[10px] font-medium text-muted-foreground"
+                      >
+                        触发方式
+                      </label>
+                      <select
+                        id={`activation-${group.jid}`}
+                        value={effectiveMode}
+                        onChange={(e) => {
+                          const mode = e.target.value;
+                          if (boundToThis) {
+                            handleActivationModeChange(group.jid, mode);
+                          } else {
+                            setActivationModes((prev) => ({
+                              ...prev,
+                              [group.jid]: mode,
+                            }));
+                          }
+                        }}
+                        aria-label={
+                          boundToThis
+                            ? `${group.name} 的消息触发策略`
+                            : undefined
+                        }
+                        className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        {activationOptions.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.value === 'auto'
+                              ? `${o.label}（当前：${group.require_mention ? '仅 @机器人' : '所有允许成员'}）`
+                              : o.label}
+                          </option>
+                        ))}
+                      </select>
+                      {effectiveAudience === 'owner_only' &&
+                        !group.owner_im_id && (
+                          <span className="mt-1 flex items-start gap-1 text-[10px] leading-4 text-amber-700 dark:text-amber-300">
+                            <Info className="mt-0.5 size-3 shrink-0" />
+                            请先私聊机器人，让系统识别主人身份
+                          </span>
+                        )}
+                      {modeDescription && (
+                        <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
+                          {modeDescription}
+                        </span>
+                      )}
+                    </>
+                  );
+
                   return (
                     <article
                       key={group.jid}
@@ -934,77 +1026,7 @@ export function ImBindingDialog({
                       {supportsActivation && !boundToThis && !boundToOther && (
                         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:min-w-64">
                           <div className="grid gap-2 min-[460px]:grid-cols-[minmax(0,1fr)_auto]">
-                            <div className="min-w-0">
-                              {supportsAudience && (
-                                <>
-                                  <label
-                                    htmlFor={`audience-${group.jid}`}
-                                    className="mb-1 block text-[10px] font-medium text-muted-foreground"
-                                  >
-                                    响应对象
-                                  </label>
-                                  <select
-                                    id={`audience-${group.jid}`}
-                                    value={effectiveAudience}
-                                    onChange={(e) =>
-                                      setAudienceModes((prev) => ({
-                                        ...prev,
-                                        [group.jid]: e.target.value as
-                                          | 'everyone'
-                                          | 'owner_only',
-                                      }))
-                                    }
-                                    className="mb-2 h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                                  >
-                                    {AUDIENCE_MODE_OPTIONS.map((option) => (
-                                      <option
-                                        key={option.value}
-                                        value={option.value}
-                                      >
-                                        {option.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </>
-                              )}
-                              <label
-                                htmlFor={`activation-${group.jid}`}
-                                className="mb-1 block text-[10px] font-medium text-muted-foreground"
-                              >
-                                触发方式
-                              </label>
-                              <select
-                                id={`activation-${group.jid}`}
-                                value={effectiveMode}
-                                onChange={(e) =>
-                                  setActivationModes((prev) => ({
-                                    ...prev,
-                                    [group.jid]: e.target.value,
-                                  }))
-                                }
-                                className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                              >
-                                {activationOptions.map((o) => (
-                                  <option key={o.value} value={o.value}>
-                                    {o.value === 'auto'
-                                      ? `${o.label}（当前：${group.require_mention ? '仅 @机器人' : '所有允许成员'}）`
-                                      : o.label}
-                                  </option>
-                                ))}
-                              </select>
-                              {effectiveAudience === 'owner_only' &&
-                                !group.owner_im_id && (
-                                  <span className="mt-1 flex items-start gap-1 text-[10px] leading-4 text-amber-700 dark:text-amber-300">
-                                    <Info className="mt-0.5 size-3 shrink-0" />
-                                    请先私聊机器人，让系统识别主人身份
-                                  </span>
-                                )}
-                              {modeDescription && (
-                                <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
-                                  {modeDescription}
-                                </span>
-                              )}
-                            </div>
+                            <div className="min-w-0">{policyFields}</div>
                             <Button
                               onClick={() => handleBind(group.jid)}
                               disabled={isActioning}
@@ -1025,79 +1047,7 @@ export function ImBindingDialog({
                       {boundToThis ? (
                         <div className="col-span-2 flex w-full flex-col items-stretch gap-2 min-[460px]:flex-row min-[460px]:items-start sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:w-auto sm:min-w-64">
                           {supportsActivation && (
-                            <div className="min-w-0 flex-1">
-                              {supportsAudience && (
-                                <>
-                                  <label
-                                    htmlFor={`audience-${group.jid}`}
-                                    className="mb-1 block text-[10px] font-medium text-muted-foreground"
-                                  >
-                                    响应对象
-                                  </label>
-                                  <select
-                                    id={`audience-${group.jid}`}
-                                    value={effectiveAudience}
-                                    onChange={(e) =>
-                                      handleAudienceModeChange(
-                                        group.jid,
-                                        e.target.value as
-                                          | 'everyone'
-                                          | 'owner_only',
-                                      )
-                                    }
-                                    aria-label={`${group.name} 的响应对象`}
-                                    className="mb-2 h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                                  >
-                                    {AUDIENCE_MODE_OPTIONS.map((option) => (
-                                      <option
-                                        key={option.value}
-                                        value={option.value}
-                                      >
-                                        {option.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </>
-                              )}
-                              <label
-                                htmlFor={`activation-${group.jid}`}
-                                className="mb-1 block text-[10px] font-medium text-muted-foreground"
-                              >
-                                触发方式
-                              </label>
-                              <select
-                                id={`activation-${group.jid}`}
-                                value={effectiveMode}
-                                onChange={(e) =>
-                                  handleActivationModeChange(
-                                    group.jid,
-                                    e.target.value,
-                                  )
-                                }
-                                aria-label={`${group.name} 的消息触发策略`}
-                                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                              >
-                                {activationOptions.map((o) => (
-                                  <option key={o.value} value={o.value}>
-                                    {o.value === 'auto'
-                                      ? `${o.label}（当前：${group.require_mention ? '仅 @机器人' : '所有允许成员'}）`
-                                      : o.label}
-                                  </option>
-                                ))}
-                              </select>
-                              {effectiveAudience === 'owner_only' &&
-                                !group.owner_im_id && (
-                                  <span className="mt-1 flex items-start gap-1 text-[10px] leading-4 text-amber-700 dark:text-amber-300">
-                                    <Info className="mt-0.5 size-3 shrink-0" />
-                                    请先私聊机器人，让系统识别主人身份
-                                  </span>
-                                )}
-                              {modeDescription && (
-                                <span className="mt-1 block text-[10px] leading-4 text-muted-foreground">
-                                  {modeDescription}
-                                </span>
-                              )}
-                            </div>
+                            <div className="min-w-0 flex-1">{policyFields}</div>
                           )}
                           <Button
                             variant="outline"

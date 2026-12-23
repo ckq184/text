@@ -23,12 +23,11 @@ import {
   withCapabilityScopeLocks,
 } from '../capability-lock.js';
 import {
-  CapabilityRuntimeCommitError,
   mutateCapabilityAroundRuntimeQuiesce,
   repairCapabilityRuntimeSafetyBlock,
   type CapabilityMutationImpact,
+  runtimeMutationFailure,
 } from '../capability-runtime-mutation.js';
-import { WorkspaceRuntimeQuiesceError } from '../agent-profile-runtime.js';
 
 // --- Types ---
 
@@ -178,26 +177,6 @@ function removedScopeFieldError(body: Record<string, unknown>): string | null {
 
 function mcpMutationImpact(ids?: string[]): CapabilityMutationImpact {
   return { kind: 'mcp', ids };
-}
-
-function runtimeMutationFailure(error: unknown, action: string) {
-  if (error instanceof WorkspaceRuntimeQuiesceError) {
-    return {
-      error: error.persisted
-        ? `${action} was saved, but runtime cleanup failed; retry the request`
-        : `Failed to stop affected workspaces; ${action} was not saved`,
-      persisted: error.persisted,
-      retryable: true,
-    };
-  }
-  if (error instanceof CapabilityRuntimeCommitError) {
-    return {
-      error: `${action} has an uncertain commit outcome; retry the request to finish fail-closed cleanup`,
-      persisted: 'unknown',
-      retryable: true,
-    };
-  }
-  return null;
 }
 
 async function repairPreviousMcpCleanup(

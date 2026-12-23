@@ -1,4 +1,5 @@
 import type {
+  AudienceMode,
   ChannelAccount,
   ChannelProvider,
   ChannelMount,
@@ -25,7 +26,9 @@ import {
   getHomeGroup,
   setRegisteredGroup,
   updateAgentLastImJid,
+  VALID_ACTIVATION_MODES,
 } from './db.js';
+import { normalizeLegacyOwnerMention } from './im-audience-policy.js';
 import { getWebDeps } from './web-context.js';
 import {
   resolveChannelConversationKind,
@@ -721,6 +724,59 @@ export function detachThreadMapWorkspaceIfLast(
     buildDetachedWorkspaceUpdate(workspace.group),
     deps,
   );
+}
+
+/** Response-policy fields a binding request may carry; invalid values are ignored. */
+export function parseBindingPolicy(
+  imJid: string,
+  body: Record<string, unknown>,
+): {
+  activationMode?: RegisteredGroup['activation_mode'];
+  audienceMode?: AudienceMode;
+  ownerImId?: string;
+} {
+  const policy = {
+    activationMode:
+      typeof body.activation_mode === 'string' &&
+      VALID_ACTIVATION_MODES.has(body.activation_mode)
+        ? (body.activation_mode as RegisteredGroup['activation_mode'])
+        : undefined,
+    audienceMode:
+      body.audience_mode === 'everyone' || body.audience_mode === 'owner_only'
+        ? (body.audience_mode as AudienceMode)
+        : undefined,
+  };
+  return {
+    ...(getChannelType(imJid) === 'feishu'
+      ? normalizeLegacyOwnerMention(policy)
+      : policy),
+    ownerImId:
+      typeof body.owner_im_id === 'string'
+        ? body.owner_im_id.trim() || undefined
+        : undefined,
+  };
+}
+
+/** Commit a workspace binding and settle both the old and new thread-map workspaces. */
+export function mountChannelOnWorkspace(
+  imJid: string,
+  group: RegisteredGroup,
+  workspaceJid: string,
+  routingMode: ChannelRoutingMode,
+  chatInfo: ChannelChatInfo | null | undefined,
+  options: ChannelMountUpdateOptions,
+): void {
+  commitChannelMountUpdate(imJid, {
+    ...buildWorkspaceMountUpdate(group, workspaceJid, routingMode, options),
+    feishu_chat_mode: chatInfo?.chat_mode ?? group.feishu_chat_mode,
+    feishu_group_message_type:
+      chatInfo?.group_message_type ?? group.feishu_group_message_type,
+    ...(options.ownerImId !== undefined
+      ? { owner_claim_source: 'configured' as const }
+      : {}),
+  });
+  detachThreadMapWorkspaceIfLast(group, imJid, workspaceJid, routingMode);
+  if (routingMode === 'thread_map') markNativeContextWorkspace(workspaceJid);
 }
 
 /** Provider-neutral classification of a channel chat (group/direct/unknown). */

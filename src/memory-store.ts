@@ -1178,14 +1178,10 @@ export function mutateCkqclawOwnerAddressMemory(input: {
         CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
       );
     if (result.changes !== 1) {
-      const latest = requireItem(initialStore, current.id);
-      throw new WorkspaceMemoryStoreError(
-        'revision_conflict',
+      throwRevisionConflict(
+        initialStore,
+        current.id,
         'CKQClaw Owner Profile revision conflict',
-        {
-          currentRevision: latest.revision,
-          storeRevision: requireStore(input.workspaceJid).revision,
-        },
       );
     }
     const store = bumpStore(initialStore.id, at);
@@ -1350,6 +1346,18 @@ function replayMemoryMutation(input: {
   return { ...response, replayed: true };
 }
 
+/** Report a lost write race with the revisions the caller needs to retry. */
+function throwRevisionConflict(
+  store: WorkspaceMemoryStore,
+  itemId: string,
+  message: string,
+): never {
+  throw new WorkspaceMemoryStoreError('revision_conflict', message, {
+    currentRevision: requireItem(store, itemId).revision,
+    storeRevision: requireStore(store.workspaceJid).revision,
+  });
+}
+
 function assertMemoryRevision(
   store: WorkspaceMemoryStore,
   current: WorkspaceMemoryItem,
@@ -1490,14 +1498,10 @@ export function updateWorkspaceMemoryItem(input: {
         input.expectedRevision,
       );
     if (result.changes !== 1) {
-      const latest = requireItem(initialStore, current.id);
-      throw new WorkspaceMemoryStoreError(
-        'revision_conflict',
+      throwRevisionConflict(
+        initialStore,
+        current.id,
         'Workspace memory item revision conflict',
-        {
-          currentRevision: latest.revision,
-          storeRevision: requireStore(input.workspaceJid).revision,
-        },
       );
     }
     const { store, item } = finalizeMemoryMutation({
@@ -1558,14 +1562,10 @@ export function forgetWorkspaceMemoryItem(input: {
         input.expectedRevision,
       );
     if (result.changes !== 1) {
-      const latest = requireItem(initialStore, current.id);
-      throw new WorkspaceMemoryStoreError(
-        'revision_conflict',
+      throwRevisionConflict(
+        initialStore,
+        current.id,
         'Workspace memory item revision conflict',
-        {
-          currentRevision: latest.revision,
-          storeRevision: requireStore(input.workspaceJid).revision,
-        },
       );
     }
     const { store, item } = finalizeMemoryMutation({

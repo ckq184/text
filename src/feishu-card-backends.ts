@@ -34,26 +34,28 @@ import type { AuxiliaryState } from './feishu-card-shared.js';
 
 // ─── CardKit Backend ──────────────────────────────────────────
 
-export class CardKitBackend {
-  private cardId: string | null = null;
-  private _messageId: string | null = null;
-  private sequence = 0;
-  private acknowledgedSequence = 0;
-  private lastContentHash = '';
-  private readonly client: lark.Client;
+/** Card identity, sequence and request ordering shared by both backends. */
+abstract class CardKitCard {
+  protected cardId: string | null = null;
+  protected _messageId: string | null = null;
+  protected sequence = 0;
+  /** Highest provider-acknowledged sequence exposed to durable lifecycle. */
+  protected acknowledgedSequence = 0;
+  protected readonly client: lark.Client;
   /**
-   * Serializes update requests for this card. Flush controllers can overlap
-   * (a slow request still in flight when the next flush fires); without
-   * serialization the later sequence can land first and Feishu rejects the
-   * stale one, inflating patch failure counts with phantom errors.
+   * Serializes all CardKit calls for this card. Flush controllers (text
+   * 300-600ms, aux 800-1500ms) fire independently and can overlap; without a
+   * single in-flight chain a later sequence can land first and Feishu rejects
+   * the stale one — phantom failures that push patchFailCount toward
+   * degradation even though nothing is wrong.
    */
-  private chain: Promise<unknown> = Promise.resolve();
+  protected chain: Promise<unknown> = Promise.resolve();
 
   constructor(client: lark.Client) {
     this.client = client;
   }
 
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
+  protected enqueue<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.chain.then(fn, fn);
     this.chain = run.then(
       () => undefined,
@@ -73,6 +75,10 @@ export class CardKitBackend {
   getSequence(): number {
     return this.acknowledgedSequence;
   }
+}
+
+export class CardKitBackend extends CardKitCard {
+  private lastContentHash = '';
 
   /**
    * Create a CardKit card instance.
@@ -190,48 +196,9 @@ export class CardKitBackend {
 
 // ─── Streaming Mode Backend ───────────────────────────────────
 
-export class StreamingModeBackend {
-  private cardId: string | null = null;
-  private _messageId: string | null = null;
-  private sequence = 0;
-  /** Highest provider-acknowledged sequence exposed to durable lifecycle. */
-  private acknowledgedSequence = 0;
+export class StreamingModeBackend extends CardKitCard {
   private lastMainHash = '';
   private readonly richSlotHashes = new Map<string, string>();
-  private readonly client: lark.Client;
-  /**
-   * Serializes all CardKit calls for this card. The text flush (300-600ms) and
-   * aux flush (800-1500ms) controllers fire independently; without a single
-   * in-flight chain their requests can reach Feishu out of sequence order and
-   * the stale sequence gets rejected — phantom failures that push
-   * patchFailCount toward degradation even though nothing is wrong.
-   */
-  private chain: Promise<unknown> = Promise.resolve();
-
-  constructor(client: lark.Client) {
-    this.client = client;
-  }
-
-  private enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.chain.then(fn, fn);
-    this.chain = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  }
-
-  get messageId(): string | null {
-    return this._messageId;
-  }
-
-  getCardId(): string | null {
-    return this.cardId;
-  }
-
-  getSequence(): number {
-    return this.acknowledgedSequence;
-  }
 
   private nextSequence(): number {
     return ++this.sequence;

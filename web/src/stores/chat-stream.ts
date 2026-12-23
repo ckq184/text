@@ -256,6 +256,33 @@ function cancelPendingDeltaForRuntime(runtimeJid: string): void {
   }
 }
 
+function appendDeltas(
+  prev: StreamingState,
+  text: string,
+  thinking: string,
+): StreamingState {
+  const next = { ...prev };
+  if (text) {
+    const combined = prev.partialText + text;
+    next.partialText =
+      combined.length > MAX_STREAMING_TEXT
+        ? combined.slice(-MAX_STREAMING_TEXT)
+        : combined;
+    next.isThinking = false;
+    markThinkingEnded(prev, next);
+  }
+  if (thinking) {
+    const combined = prev.thinkingText + thinking;
+    next.thinkingText =
+      combined.length > MAX_THINKING_TEXT
+        ? combined.slice(-MAX_THINKING_TEXT)
+        : combined;
+    next.isThinking = true;
+    markThinkingStarted(prev, next);
+  }
+  return next;
+}
+
 function flushPendingDelta(
   key: string,
   chatJid: string,
@@ -283,25 +310,7 @@ function flushPendingDelta(
       if (!s.agentStreaming[agentId] && s.agentWaiting[agentId] === false)
         return s;
       const prev = s.agentStreaming[agentId] || { ...DEFAULT_STREAMING_STATE };
-      const next = { ...prev };
-      if (mergedText) {
-        const combined = prev.partialText + mergedText;
-        next.partialText =
-          combined.length > MAX_STREAMING_TEXT
-            ? combined.slice(-MAX_STREAMING_TEXT)
-            : combined;
-        next.isThinking = false;
-        markThinkingEnded(prev, next);
-      }
-      if (mergedThinking) {
-        const combined = prev.thinkingText + mergedThinking;
-        next.thinkingText =
-          combined.length > MAX_THINKING_TEXT
-            ? combined.slice(-MAX_THINKING_TEXT)
-            : combined;
-        next.isThinking = true;
-        markThinkingStarted(prev, next);
-      }
+      const next = appendDeltas(prev, mergedText, mergedThinking);
       return { agentStreaming: { ...s.agentStreaming, [agentId]: next } };
     });
   } else {
@@ -318,25 +327,7 @@ function flushPendingDelta(
       if (!s.streaming[chatJid] && s.waiting[chatJid] === false) return s;
       if (s.streaming[chatJid]?.interrupted) return s;
       const prev = s.streaming[chatJid] || { ...DEFAULT_STREAMING_STATE };
-      const next = { ...prev };
-      if (mergedText) {
-        const combined = prev.partialText + mergedText;
-        next.partialText =
-          combined.length > MAX_STREAMING_TEXT
-            ? combined.slice(-MAX_STREAMING_TEXT)
-            : combined;
-        next.isThinking = false;
-        markThinkingEnded(prev, next);
-      }
-      if (mergedThinking) {
-        const combined = prev.thinkingText + mergedThinking;
-        next.thinkingText =
-          combined.length > MAX_THINKING_TEXT
-            ? combined.slice(-MAX_THINKING_TEXT)
-            : combined;
-        next.isThinking = true;
-        markThinkingStarted(prev, next);
-      }
+      const next = appendDeltas(prev, mergedText, mergedThinking);
       saveStreamingToSession(chatJid, next);
       return {
         waiting: { ...s.waiting, [chatJid]: true },

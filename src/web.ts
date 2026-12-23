@@ -457,11 +457,9 @@ async function handleWebUserMessage(
       ? JSON.stringify(normalizedAttachments)
       : undefined;
   const activeRunId = deps.queue.getActiveQueryId(chatJid);
-  const effectiveFollowUpBehavior: FollowUpMode = followUpBehavior;
   // Both queue and steer remain durable until the active query reaches idle.
   // A steer requests a controlled interrupt below; it must not be released
   // early and injected into Claude as a best-effort queued_command attachment.
-  const queueForLater = !!activeRunId;
   const deliveryStatus = activeRunId ? 'queued' : null;
   storeMessageDirect(
     messageId,
@@ -475,7 +473,7 @@ async function handleWebUserMessage(
       attachments: attachmentsStr,
       meta: activeRunId
         ? {
-            deliveryMode: effectiveFollowUpBehavior,
+            deliveryMode: followUpBehavior,
             deliveryStatus,
             deliveryRunId: activeRunId,
             deliveryUpdatedAt: timestamp,
@@ -493,34 +491,23 @@ async function handleWebUserMessage(
     timestamp,
     is_from_me: false,
     attachments: attachmentsStr,
-    delivery_mode: activeRunId ? effectiveFollowUpBehavior : null,
+    delivery_mode: activeRunId ? followUpBehavior : null,
     delivery_status: deliveryStatus,
     delivery_run_id: activeRunId,
     delivery_updated_at: activeRunId ? timestamp : null,
   });
 
-  if (queueForLater) {
+  if (activeRunId) {
     broadcastFollowUpUpdate(chatJid);
     deps.advanceGlobalCursor({ timestamp, id: messageId });
-    if (effectiveFollowUpBehavior === 'steer') {
-      const steerResult = await deps.promoteFollowUp?.(
-        chatJid,
-        messageId,
-        activeRunId!,
-      );
-      return {
-        ok: true,
-        messageId,
-        timestamp,
-        disposition: steerResult?.ok ? 'steered' : 'queued',
-        runId: activeRunId!,
-      };
-    }
+    const steered =
+      followUpBehavior === 'steer' &&
+      (await deps.promoteFollowUp?.(chatJid, messageId, activeRunId))?.ok;
     return {
       ok: true,
       messageId,
       timestamp,
-      disposition: 'queued',
+      disposition: steered ? 'steered' : 'queued',
       runId: activeRunId,
     };
   }
@@ -676,10 +663,8 @@ async function handleAgentConversationMessage(
       ? JSON.stringify(normalizedAttachments)
       : undefined;
   const activeRunId = deps.queue.getActiveQueryId(virtualChatJid);
-  const effectiveFollowUpBehavior: FollowUpMode = followUpBehavior;
   // Keep steering durable across the SDK interrupt boundary, exactly like the
   // workspace chat path above.
-  const queueForLater = !!activeRunId;
   const deliveryStatus = activeRunId ? 'queued' : null;
 
   ensureChatExists(virtualChatJid);
@@ -695,7 +680,7 @@ async function handleAgentConversationMessage(
       attachments: attachmentsStr,
       meta: activeRunId
         ? {
-            deliveryMode: effectiveFollowUpBehavior,
+            deliveryMode: followUpBehavior,
             deliveryStatus,
             deliveryRunId: activeRunId,
             deliveryUpdatedAt: timestamp,
@@ -735,7 +720,7 @@ async function handleAgentConversationMessage(
       timestamp,
       is_from_me: false,
       attachments: attachmentsStr,
-      delivery_mode: activeRunId ? effectiveFollowUpBehavior : null,
+      delivery_mode: activeRunId ? followUpBehavior : null,
       delivery_status: deliveryStatus,
       delivery_run_id: activeRunId,
       delivery_updated_at: activeRunId ? timestamp : null,
@@ -743,27 +728,17 @@ async function handleAgentConversationMessage(
     agentId,
   );
 
-  if (queueForLater) {
+  if (activeRunId) {
     broadcastFollowUpUpdate(virtualChatJid);
-    if (effectiveFollowUpBehavior === 'steer') {
-      const steerResult = await deps.promoteFollowUp?.(
-        virtualChatJid,
-        messageId,
-        activeRunId!,
-      );
-      return {
-        ok: true,
-        messageId,
-        timestamp,
-        disposition: steerResult?.ok ? 'steered' : 'queued',
-        runId: activeRunId!,
-      };
-    }
+    const steered =
+      followUpBehavior === 'steer' &&
+      (await deps.promoteFollowUp?.(virtualChatJid, messageId, activeRunId))
+        ?.ok;
     return {
       ok: true,
       messageId,
       timestamp,
-      disposition: 'queued',
+      disposition: steered ? 'steered' : 'queued',
       runId: activeRunId,
     };
   }
