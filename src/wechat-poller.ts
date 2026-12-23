@@ -41,13 +41,15 @@
  *   - 留守状态访问器：get/set 成对（读点活读语义保持；`+=` 与构造赋值
  *     用局部 const 捕获 + setX，qq-ws 三类机械替换语法同款）。
  *
- * 类型镜像：WeChatConnectionErrorCode / WeChatConnectionState 为
- * src/wechat.ts 同名定义的逐字节结构镜像（2.17 wechat-api 同款）；
- * WeChatPollerUpdates 为 getUpdates 返回面的最小结构声明（仅收 pollLoop
- * 实际消费的字段，msgs 元素经 any 透传）。
+ * 类型：连接状态共用 ./wechat-types.ts；WeChatPollerUpdates 为 getUpdates
+ * 返回面的最小结构声明（仅收 pollLoop 实际消费的字段，msgs 元素经 any 透传）。
  */
 import { type Dispatcher } from 'undici';
 import { logger } from './logger.js';
+import type {
+  WeChatConnectionErrorCode,
+  WeChatConnectionState,
+} from './wechat-types.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -60,32 +62,6 @@ const REPEATED_ERROR_LOG_INTERVAL_MS = 5 * 60 * 1000;
 const ERRCODE_SESSION_EXPIRED = -14;
 
 // ─── Types ──────────────────────────────────────────────────────
-
-// src/wechat.ts 的 WeChatConnectionErrorCode（未导出）的逐字节结构镜像。
-type WeChatConnectionErrorCode =
-  | 'connect_timeout'
-  | 'request_timeout'
-  | 'connection_reset'
-  | 'tls_error'
-  | 'api_error'
-  | 'network_error'
-  | 'unknown';
-
-// src/wechat.ts 的 WeChatConnectionState（已导出，外层门面约束不动）的
-// 逐字节结构镜像——publishState / getConnectionState 注入参数的类型载体。
-interface WeChatConnectionState {
-  status:
-    | 'connecting'
-    | 'connected'
-    | 'reconnecting'
-    | 'expired'
-    | 'disconnected';
-  error?: string;
-  errorCode?: WeChatConnectionErrorCode;
-  consecutiveFailures?: number;
-  nextRetryMs?: number;
-  lastConnectedAt?: string;
-}
 
 // getUpdates（2.17 返回面）返回值的最小结构声明——仅收 pollLoop 实际消费
 // 的字段；msgs 元素经 any 透传给注入的 processMessage（运行时值即完整

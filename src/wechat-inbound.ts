@@ -4,9 +4,9 @@
  * bot 自身跳过 + dedup + 时效过滤、/pair 共享解析、未授权拒绝冷却 +
  * resolveAdmittedChannelRoute 准入、斜杠指令、媒体循环、store / broadcast /
  * notify / onAgentMessage），及仅该段消费的模块级素材——extractTextContent /
- * dedupKey 助手、WeixinMessage / MessageItem / CDNMedia 类型声明、db 三写
+ * dedupKey 助手（消息类型共用 ./wechat-types.ts）、db 三写
  * 函数 / notifyNewImMessage / broadcastNewMessage / markdownToPlainText /
- * channel-admission 两解析 / crypto 共六组 import——ISSUE-12 单元 2.20
+ * channel-admission 两解析共五组 import——ISSUE-12 单元 2.20
  * 原文搬运）。
  *
  * 搬运体保真：processMessage 函数体零机械替换——全部闭包标识符经 deps
@@ -31,7 +31,6 @@
  * processImageItem）与 channel-pairing-uniform 的 /pair 接线断言随本单元
  * 等强改锚本模块，断言文本逐字不变（2.15 体例）。
  */
-import crypto from 'crypto';
 import { storeChatMetadata, updateChatName } from './db.js';
 import { logger } from './logger.js';
 import { markdownToPlainText } from './im-utils.js';
@@ -53,40 +52,9 @@ import {
   MESSAGE_ITEM_TYPE_TEXT,
   MESSAGE_TYPE_BOT,
 } from './wechat-outbound.js';
+import type { MessageItem, WeixinMessage } from './wechat-types.js';
 
 // ─── Types ──────────────────────────────────────────────────────
-
-// 原 src/wechat.ts 的 WeixinMessage / MessageItem / CDNMedia（均未导出，
-// 消费面全数随本段迁移）随段迁移为本模块原定义，字段逐字节一致；
-// wechat-api / wechat-media 的既有结构镜像经结构化类型继续互通。
-interface WeixinMessage {
-  seq?: number;
-  message_id?: number;
-  from_user_id?: string;
-  to_user_id?: string;
-  client_id?: string;
-  create_time_ms?: number;
-  session_id?: string;
-  message_type?: number;
-  message_state?: number;
-  item_list?: MessageItem[];
-  context_token?: string;
-}
-
-interface MessageItem {
-  type?: number;
-  text_item?: { text?: string };
-  image_item?: { media?: CDNMedia; aeskey?: string; url?: string };
-  voice_item?: { media?: CDNMedia; text?: string };
-  file_item?: { media?: CDNMedia; file_name?: string };
-  video_item?: { media?: CDNMedia };
-  ref_msg?: { message_item?: MessageItem; title?: string };
-}
-
-interface CDNMedia {
-  encrypt_query_param?: string;
-  aes_key?: string;
-}
 
 // src/wechat.ts 的 WeChatConnectOpts（已导出，外层门面约束不动）的结构
 // 子集——仅收 processMessage 实际消费的九个字段；activeOpts 的完整

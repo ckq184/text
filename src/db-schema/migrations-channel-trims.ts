@@ -77,7 +77,7 @@ export function trimRetiredSchemas(ctx: DbMigrationContext): void {
     const retiredLike = retiredPrefixes.map((p) => `${p}%`);
     const retiredSet = new Set(['telegram', 'discord', 'whatsapp']);
     const like3 = (col: string) =>
-      retiredLike.map((p) => `${col} LIKE ?`).join(' OR ');
+      retiredLike.map(() => `${col} LIKE ?`).join(' OR ');
     const isRetiredJid = (value: unknown): value is string =>
       typeof value === 'string' &&
       retiredPrefixes.some((prefix) => value.startsWith(prefix));

@@ -38,16 +38,14 @@
  *     `parseWeChatApiResponse<T>(res, endpoint)` 逐字节不变（2.12
  *     validateQQGatewayUrl 同款）。
  *
- * 类型镜像：WeChatConnectionErrorCode / WeChatConnectionState /
- * WeixinMessage / MessageItem / CDNMedia 为 src/wechat.ts 同名定义的逐字节
- * 结构镜像（本模块不回环 import 原文件；两侧经结构化类型双向互通，
- * wechat.ts 原定义与其导出面不动）；GetUpdatesResponse 仅 getUpdates
- * 消费，随段迁移为本模块原定义。
+ * 类型：连接状态与消息结构共用 ./wechat-types.ts；GetUpdatesResponse 仅
+ * getUpdates 消费，为本模块定义。
  */
 import crypto from 'crypto';
 import { fetch as undiciFetch, type Dispatcher } from 'undici';
 import { weChatIlinkHeaders } from './wechat-onboarding.js';
 import { createWeChatHttpDispatcher } from './wechat-http.js';
+import type { WeChatConnectionState, WeixinMessage } from './wechat-types.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -62,64 +60,6 @@ const LONGPOLL_EXTRA_TIMEOUT_MS = 5000;
 const CHANNEL_VERSION = '1.0.0';
 
 // ─── Types ──────────────────────────────────────────────────────
-
-// src/wechat.ts 的 WeChatConnectionErrorCode（未导出）的逐字节结构镜像。
-type WeChatConnectionErrorCode =
-  | 'connect_timeout'
-  | 'request_timeout'
-  | 'connection_reset'
-  | 'tls_error'
-  | 'api_error'
-  | 'network_error'
-  | 'unknown';
-
-// src/wechat.ts 的 WeChatConnectionState（已导出，外层门面约束不动）的
-// 逐字节结构镜像。
-interface WeChatConnectionState {
-  status:
-    | 'connecting'
-    | 'connected'
-    | 'reconnecting'
-    | 'expired'
-    | 'disconnected';
-  error?: string;
-  errorCode?: WeChatConnectionErrorCode;
-  consecutiveFailures?: number;
-  nextRetryMs?: number;
-  lastConnectedAt?: string;
-}
-
-// src/wechat.ts 的 WeixinMessage / MessageItem / CDNMedia（均未导出）的
-// 逐字节结构镜像——GetUpdatesResponse.msgs 引用链所需；wechat.ts 留守的
-// W4/W5 入站管线继续使用原定义，两侧经结构化类型双向互通。
-interface WeixinMessage {
-  seq?: number;
-  message_id?: number;
-  from_user_id?: string;
-  to_user_id?: string;
-  client_id?: string;
-  create_time_ms?: number;
-  session_id?: string;
-  message_type?: number;
-  message_state?: number;
-  item_list?: MessageItem[];
-  context_token?: string;
-}
-
-interface MessageItem {
-  type?: number;
-  text_item?: { text?: string };
-  image_item?: { media?: CDNMedia; aeskey?: string; url?: string };
-  voice_item?: { media?: CDNMedia; text?: string };
-  file_item?: { media?: CDNMedia; file_name?: string };
-  video_item?: { media?: CDNMedia };
-  ref_msg?: { message_item?: MessageItem; title?: string };
-}
-
-interface CDNMedia {
-  encrypt_query_param?: string;
-  aes_key?: string;
-}
 
 // 原 wechat.ts:268-275 的 GetUpdatesResponse（仅 getUpdates 消费）随段迁移，
 // 字段逐字节一致。

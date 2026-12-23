@@ -45,7 +45,7 @@ import {
   parseChannelAddress,
   scopeChannelJid,
 } from './channel-address.js';
-import type { FeishuConversationPlan } from './feishu-conversation-policy.js';
+import type { IMChannelConnectOpts } from './im-channel.js';
 import {
   executeFeishuCapability,
   type FeishuCapabilityRequest,
@@ -71,10 +71,6 @@ import type {
   ChannelReferencedMessage,
   ChannelTurnContext,
   FeishuMessageMeta,
-  FollowUpAction,
-  FollowUpActionResult,
-  FollowUpDisposition,
-  FollowUpMode,
 } from './types.js';
 
 // 飞书媒体下载纯函数（readFeishuResourceBuffer / withFeishuHardTimeout 等）已抽至
@@ -97,8 +93,15 @@ interface FeishuFileInfo {
   filename: string;
 }
 
-interface ConnectOptions {
-  onReady: () => void;
+interface ConnectOptions extends Omit<
+  IMChannelConnectOpts,
+  | 'onNewChat'
+  | 'onCommand'
+  | 'ignoreMessagesBefore'
+  | 'isChatAuthorized'
+  | 'onPairAttempt'
+  | 'onWeChatConnectionStateChange'
+> {
   /** 收到消息后调用，让调用方自动注册未知的飞书聊天 */
   onNewChat?: (chatJid: string, chatName: string) => void;
   /** 斜杠指令回调（如 /clear），返回回复文本或 null；mentions 仅飞书渠道传入，用于 /allow 等命令 */
@@ -108,62 +111,6 @@ interface ConnectOptions {
     senderImId?: string,
     mentions?: FeishuMentionLike[],
   ) => Promise<string | null>;
-  /** 根据 chatJid 解析群组 folder，用于下载文件/图片到工作区 */
-  resolveGroupFolder?: (chatJid: string) => string | undefined;
-  /** 将 IM chatJid 解析为绑定目标 JID（conversation agent 或工作区主对话） */
-  resolveEffectiveChatJid?: (
-    chatJid: string,
-    messageMeta?: FeishuMessageMeta,
-  ) => {
-    effectiveJid: string;
-    agentId: string | null;
-    sourceJid?: string;
-  } | null;
-  /** 当 IM 消息被路由到 conversation agent 后调用 */
-  onAgentMessage?: (baseChatJid: string, agentId: string) => void;
-  /** Decide whether an inbound message starts now, queues, or steers. */
-  onFollowUpMessage?: (input: {
-    targetJid: string;
-    sourceJid: string;
-    messageId: string;
-    senderImId: string;
-    requestedMode?: FollowUpMode;
-    repliedToActiveCard: boolean;
-  }) => FollowUpDisposition;
-  /** Handle buttons on the compact queued-message card. */
-  onFollowUpCardAction?: (input: {
-    sourceJid: string;
-    targetJid: string;
-    messageId: string;
-    action: FollowUpAction;
-    expectedRunId: string;
-    operatorImId: string;
-  }) => Promise<FollowUpActionResult> | FollowUpActionResult;
-  /** Bot 被添加到群聊时调用（自动注册群组） */
-  onBotAddedToGroup?: (chatJid: string, chatName: string) => void;
-  /** Bot 被移出群聊或群被解散时调用（自动解绑 IM 绑定） */
-  onBotRemovedFromGroup?: (chatJid: string) => void;
-  /** 群聊消息过滤：bot 未被 @mention 时调用，返回 true 则处理，false 则丢弃 */
-  shouldProcessGroupMessage?: (chatJid: string, senderImId?: string) => boolean;
-  /** Resolve durable Feishu topic presence and the session-routing plan. */
-  resolveFeishuConversationPlan?: (
-    chatJid: string,
-    messageMeta: FeishuMessageMeta,
-  ) => FeishuConversationPlan;
-  /** owner_mentioned 模式下检查发送者是否为 owner */
-  isGroupOwnerMessage?: (chatJid: string, senderImId?: string) => boolean;
-  /** 发言者白名单：命令处理之后、mention 门控之前调用；返回 false 则丢弃 */
-  isSenderAllowedInGroup?: (chatJid: string, senderImId?: string) => boolean;
-  /** 飞书流式卡片按钮中断回调 */
-  onCardInterrupt?: (
-    chatJid: string,
-    operatorImId: string,
-  ) => FollowUpActionResult;
-  /** P2P（私聊）消息到达时调用，用于自动检测 bot owner 的 open_id */
-  onP2pSender?: (senderOpenId: string) => void;
-  normalizeIncomingJid?: (jid: string) => string;
-  /** Recovery gate: durable Inbox remains replayable instead of ignored. */
-  shouldDeferInbound?: () => boolean;
 }
 
 interface FeishuChatInfo {

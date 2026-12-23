@@ -21,6 +21,12 @@ import { createWeChatMedia } from './wechat-media.js';
 import { createWeChatInboundProcessor } from './wechat-inbound.js';
 import { createWeChatPoller } from './wechat-poller.js';
 import { ChannelProviderRejection } from './channel-errors.js';
+import type {
+  WeChatConnectionErrorCode,
+  WeChatConnectionState,
+} from './wechat-types.js';
+
+export type { WeChatConnectionState };
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -45,29 +51,6 @@ export interface WeChatConnectionConfig {
     accountId?: string;
     userId?: string;
   };
-}
-
-type WeChatConnectionErrorCode =
-  | 'connect_timeout'
-  | 'request_timeout'
-  | 'connection_reset'
-  | 'tls_error'
-  | 'api_error'
-  | 'network_error'
-  | 'unknown';
-
-export interface WeChatConnectionState {
-  status:
-    | 'connecting'
-    | 'connected'
-    | 'reconnecting'
-    | 'expired'
-    | 'disconnected';
-  error?: string;
-  errorCode?: WeChatConnectionErrorCode;
-  consecutiveFailures?: number;
-  nextRetryMs?: number;
-  lastConnectedAt?: string;
 }
 
 export interface WeChatConnectOpts {
@@ -451,8 +434,7 @@ export function createWeChatConnection(
   // downloadAndDecryptMedia 五个 import 仅本段消费，整体随迁；
   // wechat-crypto 的 buildCdnDownloadUrl 为其模块内私有，W4 无本地包装，
   // URL 构建在 downloadAndDecryptMedia 体内，如实直引。MessageItem /
-  // CDNMedia 为 W5 共享类型，wechat-media 侧逐字节结构镜像（2.17
-  // wechat-api 同款）。im-inbound-file-inline 的微信条目等强改锚
+  // CDNMedia 共用 ./wechat-types.ts。im-inbound-file-inline 的微信条目等强改锚
   // src/wechat-media.ts（断言文本逐字不变，2.9/2.13 体例）。
   const { processImageItem, processFileItem } = createWeChatMedia(
     { ensureDispatcher },
@@ -463,9 +445,8 @@ export function createWeChatConnection(
   // 入站管线 processMessage（原 558-808，约 250 行：bot 自身跳过 + dedup +
   // 时效过滤、/pair 共享解析、未授权拒绝冷却 + resolveAdmittedChannelRoute
   // 准入、斜杠指令、媒体循环、store / broadcast / notify / onAgentMessage）
-  // 及其专属模块级素材——extractTextContent / dedupKey 助手、WeixinMessage
-  // / MessageItem / CDNMedia 类型声明（消费面全数随迁，wechat-api /
-  // wechat-media 的既有结构镜像继续互通）、db 三写函数 /
+  // 及其专属模块级素材——extractTextContent / dedupKey 助手（消息类型共用
+  // ./wechat-types.ts）、db 三写函数 /
   // notifyNewImMessage / broadcastNewMessage / markdownToPlainText /
   // channel-admission 两解析 / crypto(randomUUID) 六组 import——已抽至
   // ./wechat-inbound.ts（ISSUE-12 单元 2.20 原文搬运；processMessage 体零

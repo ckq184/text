@@ -24,9 +24,7 @@
  * 包装，本模块如实直引 downloadAndDecryptMedia（encrypt_query_param /
  * aes_key / cdnBaseUrl / dispatcher 四参原样）。
  *
- * 类型镜像：MessageItem / CDNMedia 为 src/wechat.ts 同名定义（未导出）的
- * 逐字节结构镜像（2.17 wechat-api 同款；W5 processMessage /
- * extractTextContent 继续使用原定义，两侧经结构化类型双向互通）。
+ * 类型：MessageItem / CDNMedia 共用 ./wechat-types.ts。
  *
  * 锚点：im-inbound-file-inline 的微信条目（im-downloader import /
  * (groupFolder, result.savedPath) 调用形 / ?? 回退模板）随本单元等强改锚
@@ -43,6 +41,7 @@ import { detectImageMimeType } from './image-detector.js';
 import { imageExtensionForMime } from './image-mime.js';
 import { downloadAndDecryptMedia } from './wechat-crypto.js';
 import { DEFAULT_CDN_BASE_URL } from './wechat-outbound.js';
+import type { CDNMedia, MessageItem } from './wechat-types.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -50,24 +49,6 @@ import { DEFAULT_CDN_BASE_URL } from './wechat-outbound.js';
 const IMAGE_MAX_BASE64_SIZE = 5 * 1024 * 1024; // 5 MB for inline base64
 
 // ─── Types ──────────────────────────────────────────────────────
-
-// src/wechat.ts 的 MessageItem / CDNMedia（均未导出）的逐字节结构镜像——
-// 2.17 wechat-api 同款；W5 processMessage / extractTextContent 继续使用
-// 原定义，两侧经结构化类型双向互通。
-interface MessageItem {
-  type?: number;
-  text_item?: { text?: string };
-  image_item?: { media?: CDNMedia; aeskey?: string; url?: string };
-  voice_item?: { media?: CDNMedia; text?: string };
-  file_item?: { media?: CDNMedia; file_name?: string };
-  video_item?: { media?: CDNMedia };
-  ref_msg?: { message_item?: MessageItem; title?: string };
-}
-
-interface CDNMedia {
-  encrypt_query_param?: string;
-  aes_key?: string;
-}
 
 // 2.17 src/wechat-api.ts 的 createWeChatApiClient 返回面的结构子集——仅收
 // 媒体段实际消费的 ensureDispatcher；完整返回面经结构化类型自然满足。

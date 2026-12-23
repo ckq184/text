@@ -14,7 +14,7 @@ import {
   createQQChannel,
   createWeChatChannel,
 } from './im-channel.js';
-import type { FeishuConversationPlan } from './feishu-conversation-policy.js';
+import type { FeishuMentionLike } from './feishu-inbox.js';
 import type { WeChatConnectionState } from './wechat.js';
 import crypto from 'node:crypto';
 import type { StreamingSession } from './im-channel.js';
@@ -27,14 +27,7 @@ import {
   isDatabaseInitialized,
 } from './db.js';
 import { logger } from './logger.js';
-import type {
-  ChannelMessageMeta,
-  ChannelTurnContext,
-  FollowUpAction,
-  FollowUpActionResult,
-  FollowUpDisposition,
-  FollowUpMode,
-} from './types.js';
+import type { ChannelMessageMeta, ChannelTurnContext } from './types.js';
 import type {
   FeishuCapabilityRequest,
   FeishuCapabilityResult,
@@ -72,59 +65,26 @@ export interface WeChatConnectConfig {
   enabled?: boolean;
 }
 
-interface ConnectFeishuOptions {
+interface ConnectFeishuOptions extends Omit<
+  IMChannelConnectOpts,
+  | 'onReady'
+  | 'onNewChat'
+  | 'onCommand'
+  | 'ignoreMessagesBefore'
+  | 'isChatAuthorized'
+  | 'onPairAttempt'
+  | 'normalizeIncomingJid'
+  | 'shouldDeferInbound'
+  | 'onWeChatConnectionStateChange'
+> {
   accountId?: string;
   scopeIncomingJids?: boolean;
   onCommand?: (
     chatJid: string,
     command: string,
     senderImId?: string,
-    mentions?: Array<{
-      key?: string;
-      name?: string;
-      id?: { open_id?: string };
-    }>,
+    mentions?: FeishuMentionLike[],
   ) => Promise<string | null>;
-  resolveGroupFolder?: (chatJid: string) => string | undefined;
-  resolveEffectiveChatJid?: (
-    chatJid: string,
-    messageMeta?: ChannelMessageMeta,
-  ) => {
-    effectiveJid: string;
-    agentId: string | null;
-    sourceJid?: string;
-  } | null;
-  onAgentMessage?: (baseChatJid: string, agentId: string) => void;
-  onFollowUpMessage?: (input: {
-    targetJid: string;
-    sourceJid: string;
-    messageId: string;
-    senderImId: string;
-    requestedMode?: FollowUpMode;
-    repliedToActiveCard: boolean;
-  }) => FollowUpDisposition;
-  onFollowUpCardAction?: (input: {
-    sourceJid: string;
-    targetJid: string;
-    messageId: string;
-    action: FollowUpAction;
-    expectedRunId: string;
-    operatorImId: string;
-  }) => Promise<FollowUpActionResult> | FollowUpActionResult;
-  onBotAddedToGroup?: (chatJid: string, chatName: string) => void;
-  onBotRemovedFromGroup?: (chatJid: string) => void;
-  shouldProcessGroupMessage?: (chatJid: string, senderImId?: string) => boolean;
-  resolveFeishuConversationPlan?: (
-    chatJid: string,
-    messageMeta: ChannelMessageMeta,
-  ) => FeishuConversationPlan;
-  isGroupOwnerMessage?: (chatJid: string, senderImId?: string) => boolean;
-  isSenderAllowedInGroup?: (chatJid: string, senderImId?: string) => boolean;
-  onCardInterrupt?: (
-    chatJid: string,
-    operatorImId: string,
-  ) => FollowUpActionResult;
-  onP2pSender?: (senderOpenId: string) => void;
 }
 
 export class IMConnectionManager {

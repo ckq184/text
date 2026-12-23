@@ -4,7 +4,6 @@ import type {
   StreamEvent,
 } from '../../types.js';
 import { extractSkillName, summarizeToolInput } from '../../utils.js';
-import type { McpContext } from '../../mcp-tools.js';
 import {
   IpcTurnDeliveryTracker,
   latestIpcDeliveryId,
@@ -16,7 +15,6 @@ import type {
   RuntimeEvent,
   RuntimeInput,
   RuntimeResult,
-  RuntimeSession,
 } from '../types.js';
 
 type PiQueryRunResult = {
@@ -141,10 +139,7 @@ function toRuntimeInput(
   };
 }
 
-function toStreamEvent(
-  event: RuntimeEvent,
-  containerInput: ContainerInput,
-): StreamEvent | undefined {
+function toStreamEvent(event: RuntimeEvent): StreamEvent | undefined {
   switch (event.type) {
     case 'message_boundary':
       // Contract-equivalent rebirth of the deleted Claude stream-processor's
@@ -325,7 +320,7 @@ function emitRuntimeEvent(
       `Pi subagent ${event.agentId ?? 'unknown'} auth failure: ${event.error.slice(0, SUBAGENT_RAW_ERROR_LOG_LIMIT)}`,
     );
   }
-  const streamEvent = toStreamEvent(event, options.containerInput);
+  const streamEvent = toStreamEvent(event);
   if (streamEvent) {
     options.emit({ status: 'stream', result: null, streamEvent });
   }

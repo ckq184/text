@@ -3,7 +3,7 @@
 import { zodBadRequest } from '../validation-response.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { avatarUploadBodyLimit } from '../http-upload-policy.js';
 import { reapAvatarFiles, storeAvatarUpload } from '../avatar-upload.js';
 import type { Variables } from '../web-context.js';
@@ -38,6 +38,7 @@ import {
   UnifiedProviderSecretsSchema,
 } from '../schemas.js';
 import {
+  type UnifiedProvider,
   appendClaudeConfigAudit,
   getProviders,
   getEnabledProviders,
@@ -274,6 +275,24 @@ function restorePendingProviderRuntimeSafetyBlocks(): void {
 interface ClaudeMutationResult<T> {
   value?: T;
   applied: ClaudeApplyResultPayload;
+}
+
+function providerMutationResponse(
+  c: Context,
+  { value, applied }: ClaudeMutationResult<UnifiedProvider>,
+  extra: Record<string, unknown> = {},
+) {
+  if (!applied.success) {
+    return c.json(
+      {
+        error: applied.error,
+        applied,
+        ...(value ? { provider: toPublicProvider(value) } : {}),
+      },
+      503,
+    );
+  }
+  return c.json({ provider: toPublicProvider(value!), ...extra, applied });
 }
 
 function appendClaudeConfigAuditBestEffort(
@@ -612,22 +631,8 @@ configRoutes.put('/claude/default', authMiddleware, async (c) => {
           return provider;
         },
       );
-      if (!mutation.applied.success) {
-        return c.json(
-          {
-            error: mutation.applied.error,
-            applied: mutation.applied,
-            ...(mutation.value
-              ? { provider: toPublicProvider(mutation.value) }
-              : {}),
-          },
-          503,
-        );
-      }
-      return c.json({
-        provider: toPublicProvider(mutation.value!),
-        defaultProviderId: mutation.value!.id,
-        applied: mutation.applied,
+      return providerMutationResponse(c, mutation, {
+        defaultProviderId: mutation.value?.id,
       });
     });
   } catch (err) {
@@ -793,22 +798,7 @@ configRoutes.patch('/claude/providers/:id', authMiddleware, async (c) => {
         };
       }
 
-      if (!mutation.applied.success) {
-        return c.json(
-          {
-            error: mutation.applied.error,
-            applied: mutation.applied,
-            ...(mutation.value
-              ? { provider: toPublicProvider(mutation.value) }
-              : {}),
-          },
-          503,
-        );
-      }
-      return c.json({
-        provider: toPublicProvider(mutation.value!),
-        applied: mutation.applied,
-      });
+      return providerMutationResponse(c, mutation);
     });
   } catch (err) {
     const message =
@@ -904,22 +894,7 @@ configRoutes.put('/claude/providers/:id/secrets', authMiddleware, async (c) => {
             } satisfies ClaudeApplyResultPayload,
           };
 
-      if (!mutation.applied.success) {
-        return c.json(
-          {
-            error: mutation.applied.error,
-            applied: mutation.applied,
-            ...(mutation.value
-              ? { provider: toPublicProvider(mutation.value) }
-              : {}),
-          },
-          503,
-        );
-      }
-      return c.json({
-        provider: toPublicProvider(mutation.value!),
-        applied: mutation.applied,
-      });
+      return providerMutationResponse(c, mutation);
     });
   } catch (err) {
     const message =
@@ -1010,22 +985,7 @@ configRoutes.post('/claude/providers/:id/toggle', authMiddleware, async (c) => {
           return updated;
         },
       );
-      if (!mutation.applied.success) {
-        return c.json(
-          {
-            error: mutation.applied.error,
-            applied: mutation.applied,
-            ...(mutation.value
-              ? { provider: toPublicProvider(mutation.value) }
-              : {}),
-          },
-          503,
-        );
-      }
-      return c.json({
-        provider: toPublicProvider(mutation.value!),
-        applied: mutation.applied,
-      });
+      return providerMutationResponse(c, mutation);
     });
   } catch (err) {
     const message =

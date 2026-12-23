@@ -22,7 +22,6 @@
  * 入口：handleC2CMessage / handleGroupMessage 原名沿用（2.14 qq-ws 的
  * onC2CMessage / onGroupMessage 接线行零改动），内部转发 kind。
  */
-import crypto from 'crypto';
 import { getRegisteredGroup, storeChatMetadata, updateChatName } from './db.js';
 import {
   parseChannelPairingCode,

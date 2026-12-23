@@ -293,7 +293,7 @@ interface StoredClaudeProviderConfigV5 {
 }
 
 /** 解密后的统一供应商运行时结构 */
-interface UnifiedProvider {
+export interface UnifiedProvider {
   id: string;
   name: string;
   type: 'official' | 'third_party';

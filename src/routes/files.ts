@@ -189,6 +189,56 @@ function parseSingleRange(
   return { start, end: Math.min(parsedEnd, fileSize - 1) };
 }
 
+/** 流式返回完整文件，避免大文件占满内存。 */
+function fileResponse(
+  absolutePath: string,
+  fileSize: number,
+  headers: Record<string, string>,
+): Response {
+  const stream = Readable.toWeb(
+    fs.createReadStream(absolutePath),
+  ) as ReadableStream<Uint8Array>;
+  return new Response(stream, {
+    status: 200,
+    headers: { ...headers, 'Content-Length': String(fileSize) },
+  });
+}
+
+/** 单区间请求返回 206/416；其余返回 null，由调用方回退为完整响应。 */
+function rangeResponse(
+  rangeHeader: string | undefined,
+  absolutePath: string,
+  fileSize: number,
+  headers: Record<string, string>,
+): Response | null {
+  const range = rangeHeader?.trim();
+  // 多区间请求当前未实现 multipart/byteranges
+  if (!range?.toLowerCase().startsWith('bytes=') || range.includes(',')) {
+    return null;
+  }
+  const parsedRange = parseSingleRange(range, fileSize);
+  if (!parsedRange) {
+    return new Response(null, {
+      status: 416,
+      headers: { ...headers, 'Content-Range': `bytes */${fileSize}` },
+    });
+  }
+
+  const { start, end } = parsedRange;
+  const stream = Readable.toWeb(
+    fs.createReadStream(absolutePath, { start, end }),
+  ) as ReadableStream<Uint8Array>;
+  return new Response(stream, {
+    status: 206,
+    headers: {
+      ...headers,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(end - start + 1),
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+    },
+  });
+}
+
 async function openDirectoryInFileManager(targetDir: string): Promise<void> {
   const attempts: Array<{ cmd: string; args: string[] }> = (() => {
     if (process.platform === 'darwin') {
@@ -445,50 +495,14 @@ fileRoutes.get('/:jid/files/download/:path', authMiddleware, (c) => {
       'Accept-Ranges': 'bytes',
     };
 
-    const rangeHeader = c.req.header('range');
-    if (rangeHeader) {
-      const normalizedRange = rangeHeader.trim();
-      const isBytesRange = normalizedRange.toLowerCase().startsWith('bytes=');
-      const isMultiRange = isBytesRange && normalizedRange.includes(',');
-
-      // 多区间请求当前未实现 multipart/byteranges，回退为完整下载响应
-      if (isBytesRange && !isMultiRange) {
-        const parsedRange = parseSingleRange(normalizedRange, fileSize);
-        if (!parsedRange) {
-          return new Response(null, {
-            status: 416,
-            headers: {
-              ...commonHeaders,
-              'Content-Range': `bytes */${fileSize}`,
-            },
-          });
-        }
-
-        const { start, end } = parsedRange;
-        const stream = Readable.toWeb(
-          fs.createReadStream(absolutePath, { start, end }),
-        ) as ReadableStream<Uint8Array>;
-        return new Response(stream, {
-          status: 206,
-          headers: {
-            ...commonHeaders,
-            'Content-Length': String(end - start + 1),
-            'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          },
-        });
-      }
-    }
-
-    const stream = Readable.toWeb(
-      fs.createReadStream(absolutePath),
-    ) as ReadableStream<Uint8Array>;
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        ...commonHeaders,
-        'Content-Length': String(fileSize),
-      },
-    });
+    return (
+      rangeResponse(
+        c.req.header('range'),
+        absolutePath,
+        fileSize,
+        commonHeaders,
+      ) ?? fileResponse(absolutePath, fileSize, commonHeaders)
+    );
   } catch (error) {
     logger.error({ err: error }, `Failed to download file for ${jid}`);
     return c.json({ error: 'Failed to download file' }, 500);
@@ -554,65 +568,21 @@ fileRoutes.get('/:jid/files/preview/:path', authMiddleware, (c) => {
 
     // 流媒体类型：支持 Range 请求（浏览器 <video>/<audio> seek 依赖此机制）
     if (isStreamable) {
-      const rangeHeader = c.req.header('range');
-      if (rangeHeader) {
-        const normalizedRange = rangeHeader.trim();
-        const isBytesRange = normalizedRange.toLowerCase().startsWith('bytes=');
-        const isMultiRange = isBytesRange && normalizedRange.includes(',');
-
-        if (isBytesRange && !isMultiRange) {
-          const parsedRange = parseSingleRange(normalizedRange, fileSize);
-          if (!parsedRange) {
-            return new Response(null, {
-              status: 416,
-              headers: {
-                ...commonHeaders,
-                'Content-Range': `bytes */${fileSize}`,
-              },
-            });
-          }
-
-          const { start, end } = parsedRange;
-          const stream = Readable.toWeb(
-            fs.createReadStream(absolutePath, { start, end }),
-          ) as ReadableStream<Uint8Array>;
-          return new Response(stream, {
-            status: 206,
-            headers: {
-              ...commonHeaders,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(end - start + 1),
-              'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-            },
-          });
-        }
-      }
-
-      // 无 Range 或多区间回退：流式返回完整文件
-      const stream = Readable.toWeb(
-        fs.createReadStream(absolutePath),
-      ) as ReadableStream<Uint8Array>;
-      return new Response(stream, {
-        status: 200,
-        headers: {
+      return (
+        rangeResponse(
+          c.req.header('range'),
+          absolutePath,
+          fileSize,
+          commonHeaders,
+        ) ??
+        fileResponse(absolutePath, fileSize, {
           ...commonHeaders,
           'Accept-Ranges': 'bytes',
-          'Content-Length': String(fileSize),
-        },
-      });
+        })
+      );
     }
 
-    // 非流媒体类型：也使用流式响应避免大文件占满内存
-    const stream = Readable.toWeb(
-      fs.createReadStream(absolutePath),
-    ) as ReadableStream<Uint8Array>;
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        ...commonHeaders,
-        'Content-Length': String(fileSize),
-      },
-    });
+    return fileResponse(absolutePath, fileSize, commonHeaders);
   } catch (error) {
     logger.error({ err: error }, `Failed to preview file for ${jid}`);
     return c.json({ error: 'Failed to preview file' }, 500);
