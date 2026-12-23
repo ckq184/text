@@ -80,6 +80,8 @@
 | [ISSUE-40](ISSUE-40-session-delete-linked-parent.md)                     | 删除会话时的递归删除可能穿过链接目录                                 | P3     | 无                  | 否                   | 已完成 |
 | [ISSUE-41](ISSUE-41-same-chat-late-message.md)                           | 同一聊天内晚入库的消息仍不处理                                       | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-42](ISSUE-42-feishu-retry-followup.md)                            | 飞书入库重试可能使追问被处理两次                                     | P3     | 无                  | 否                   | 已完成 |
+| [ISSUE-43](ISSUE-43-zip-deep-directory-memory.md)                        | 层级极深的技能压缩包会耗尽内存                                       | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-44](ISSUE-44-dependency-advisories.md)                            | 升级有公开漏洞的依赖                                                 | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

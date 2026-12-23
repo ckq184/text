@@ -1,27 +1,16 @@
 {
-  "task": "低风险精简：重复类型、无用引用、供应商响应与文件下载",
-  "base": "1494fbc",
+  "task": "修复 ISSUE-43 压缩包内存耗尽、ISSUE-44 依赖漏洞",
+  "base": "29a9083",
   "allow": [
     ".gatescope.json",
-    "container/agent-runner/src/runtime/pi/pi-runner.ts",
-    "container/agent-runner/src/runtime/pi/pi-session.ts",
+    "container/agent-runner/package-lock.json",
+    "container/agent-runner/package.json",
+    "docs/issues/**",
     "docs/审查记录.md",
-    "src/db-schema/migrations-channel-trims.ts",
-    "src/db.ts",
-    "src/feishu.ts",
-    "src/im-manager.ts",
-    "src/ipc/task-ops.ts",
-    "src/qq-inbound.ts",
-    "src/qq-streaming-card.ts",
-    "src/routes/config.ts",
-    "src/routes/files.ts",
-    "src/runtime-config.ts",
-    "src/wechat-api.ts",
-    "src/wechat-inbound.ts",
-    "src/wechat-media.ts",
-    "src/wechat-poller.ts",
-    "src/wechat-types.ts",
-    "src/wechat.ts",
-    "tests/routes-files-range.test.ts"
+    "package-lock.json",
+    "package.json",
+    "src/skill-import-service.ts",
+    "tests/skill-import-service.test.ts",
+    "web/package-lock.json"
   ]
 }
