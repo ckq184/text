@@ -1582,7 +1582,7 @@ export function createFeishuConnection(
         completeClaimedInbound(claim, payload);
         return;
       }
-      notifyNewImMessage(targetJid);
+      notifyNewImMessage(targetJid, messageId);
 
       if (agentRouting && agentRouting.agentId) {
         onAgentMessage?.(chatJid, agentRouting.agentId);

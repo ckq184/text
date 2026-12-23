@@ -12,7 +12,7 @@ type Msg = { id: string };
 
 describe('ISSUE-31: a late message reaches its chat without the global cursor', () => {
   test('adds notified chats with pending messages, once', () => {
-    notifyNewImMessage('web:late');
+    notifyNewImMessage('web:late', 'a');
     const batches = new Map<string, Msg[]>();
     mergeNotifiedChats(batches, ['web:late'], () => [{ id: 'a' }]);
     expect([...batches]).toEqual([['web:late', [{ id: 'a' }]]]);
@@ -23,9 +23,9 @@ describe('ISSUE-31: a late message reaches its chat without the global cursor', 
   });
 
   test('keeps the queried batch, skips unregistered and already consumed chats', () => {
-    notifyNewImMessage('web:queried');
-    notifyNewImMessage('web:unregistered');
-    notifyNewImMessage('web:consumed');
+    notifyNewImMessage('web:queried', 'q');
+    notifyNewImMessage('web:unregistered', 'x');
+    notifyNewImMessage('web:consumed', 'c');
     const batches = new Map<string, Msg[]>([['web:queried', [{ id: 'q' }]]]);
     mergeNotifiedChats(
       batches,
@@ -36,13 +36,25 @@ describe('ISSUE-31: a late message reaches its chat without the global cursor', 
   });
 });
 
+describe('ISSUE-31: a notification never replays other messages', () => {
+  test('skips the chat when the notified row is not pending (steer, retry)', () => {
+    notifyNewImMessage('web:busy', 'steer');
+    const batches = new Map<string, Msg[]>();
+    mergeNotifiedChats(batches, ['web:busy'], () => [{ id: 'in-flight' }]);
+    expect(batches.size).toBe(0);
+  });
+});
+
 describe('ISSUE-31: ingestion entry points name the stored chat', () => {
   test('shared and Feishu ingestion pass the target chat; the loop merges it', () => {
     const read = (file: string) =>
       fs.readFileSync(path.join(process.cwd(), 'src', file), 'utf8');
     for (const file of ['im-inbound-pipeline.ts', 'feishu.ts']) {
-      expect(read(file)).toContain('notifyNewImMessage(targetJid)');
+      expect(read(file)).toMatch(
+        /notifyNewImMessage\(targetJid, (id|messageId)\)/,
+      );
     }
     expect(read('index.ts')).toContain('mergeNotifiedChats(messagesByGroup,');
+    expect(read('index.ts')).toContain('if (messagesByGroup.size > 0)');
   });
 });

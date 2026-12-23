@@ -105,5 +105,5 @@ export function storeAndBroadcastInboundMessage(input: {
     },
     input.agentId,
   );
-  notifyNewImMessage(targetJid);
+  notifyNewImMessage(targetJid, id);
 }
