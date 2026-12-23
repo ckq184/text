@@ -47,4 +47,13 @@ describe.skipIf(process.platform === 'win32')('script run cancellation', () => {
     });
     expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
+
+  test('decodes a multi-byte character split across chunks', async () => {
+    const { runScript } = await import('../src/script-runner.js');
+    // "中" is e4 b8 ad; the pause forces the two halves into separate chunks.
+    const half = "printf '\\344\\270'; sleep 0.2; printf '\\255'";
+    const result = await runScript(`${half}; { ${half}; } >&2`, 'workspace');
+
+    expect(result).toMatchObject({ stdout: '中', stderr: '中' });
+  });
 });

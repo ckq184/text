@@ -75,11 +75,14 @@ export async function runScript(
       };
       if (options?.signal?.aborted) onAbort();
       else options?.signal?.addEventListener('abort', onAbort, { once: true });
-      child.stdout?.on('data', (chunk: Buffer | string) => {
-        if (stdout.length < MAX_BUFFER) stdout += chunk.toString();
+      // Decode across chunks, so a split multi-byte character stays whole.
+      child.stdout?.setEncoding('utf8');
+      child.stderr?.setEncoding('utf8');
+      child.stdout?.on('data', (chunk: string) => {
+        if (stdout.length < MAX_BUFFER) stdout += chunk;
       });
-      child.stderr?.on('data', (chunk: Buffer | string) => {
-        if (stderr.length < MAX_BUFFER) stderr += chunk.toString();
+      child.stderr?.on('data', (chunk: string) => {
+        if (stderr.length < MAX_BUFFER) stderr += chunk;
       });
       const finish = (
         exitCode: number | null,
