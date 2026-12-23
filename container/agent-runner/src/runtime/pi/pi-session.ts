@@ -343,7 +343,6 @@ export class PiRuntimeSession implements RuntimeSession {
     private readonly session: AgentSession,
     eventBus?: ConstructorParameters<typeof PiSubAgentAdapter>[0],
     lifecycleSink: (line: string) => void = writeLifecycleToStderr,
-    private readonly closeMcp?: () => Promise<void>,
   ) {
     this.unsubscribeFromPi = session.subscribe((event) => {
       const lifecycle = describePiLifecycleEvent(event);
@@ -425,8 +424,13 @@ export class PiRuntimeSession implements RuntimeSession {
     this.disposed = true;
     this.unsubscribeFromPi();
     this.unsubscribeFromSubagents();
+    // AgentSession.dispose() emits no session_shutdown, so extensions would keep
+    // their MCP children, timers and still-running subagents.
+    await this.session.extensionRunner?.emit({
+      type: 'session_shutdown',
+      reason: 'quit',
+    });
     this.session.dispose();
     this.listeners.clear();
-    await this.closeMcp?.();
   }
 }

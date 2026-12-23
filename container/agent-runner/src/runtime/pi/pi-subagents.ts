@@ -20,12 +20,17 @@ import type { RuntimeEventListener } from '../types.js';
  * Pi's built-in catalog (or fail as "model not found"), so it is dropped
  * before pi-subagents reads the arguments. Pi lets `tool_call` handlers
  * rewrite arguments by mutating `event.input` in place.
+ *
+ * Agent calls are also forced into the foreground: the session is released when
+ * the turn ends, so a detached subagent could never report back.
  */
 export function createSubagentInheritModelExtension(): ExtensionFactory {
   return (pi) => {
     pi.on('tool_call', (event) => {
       if (event.toolName !== 'Agent') return;
-      Reflect.deleteProperty(event.input as Record<string, unknown>, 'model');
+      const input = event.input as Record<string, unknown>;
+      Reflect.deleteProperty(input, 'model');
+      input.run_in_background = false;
     });
   };
 }

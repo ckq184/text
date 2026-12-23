@@ -127,7 +127,7 @@ async function loadToolCallHandlers(): Promise<ToolCallHandler[]> {
 }
 
 describe('ISSUE-22 T2 explicit Agent model is dropped under a custom endpoint', () => {
-  test('removes model from Agent calls and keeps every other argument', async () => {
+  test('removes model, forces foreground and keeps every other argument', async () => {
     const handlers = await loadToolCallHandlers();
     expect(handlers).toHaveLength(1);
     const input: Record<string, unknown> = {
@@ -148,7 +148,7 @@ describe('ISSUE-22 T2 explicit Agent model is dropped under a custom endpoint', 
       subagent_type: 'general-purpose',
       prompt: 'p',
       description: 'd',
-      run_in_background: true,
+      run_in_background: false,
     });
   });
 

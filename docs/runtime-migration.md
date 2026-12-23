@@ -51,7 +51,7 @@ consume the existing framed output and delivery receipts.
 | Workspace memory     | Existing Miniclaw MCP handlers, adapted as Pi tools                                                                                                           | Implemented in Pi path                        |
 | MCP/capabilities     | In-process capability handlers, namespaced as Pi tools                                                                                                        | Implemented                                   |
 | Subagents            | `@tintinweb/pi-subagents` extension plus adapter                                                                                                              | Implemented; result/steer are extension tools |
-| Background subagents | `run_in_background` is passed through the extension tool contract                                                                                             | Validation pending                            |
+| Background subagents | Agent calls are forced to the foreground; the session is released each turn                                                                                   | Disabled                                      |
 | Providers            | Pi `ModelRuntime`, including Anthropic-compatible custom endpoints                                                                                            | Implemented                                   |
 | Web search/fetch     | No silent Pi substitute; these Claude-only built-ins are omitted until a Pi capability adapter is selected                                                    | Explicit limitation                           |
 
