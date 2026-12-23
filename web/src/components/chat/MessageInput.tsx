@@ -85,6 +85,51 @@ interface MessageInputProps {
   ) => Promise<boolean> | boolean;
 }
 
+const readFileAsBase64 = (file: File): Promise<string> => {
+  if (file.size > MAX_IMAGE_SIZE_BYTES) {
+    return Promise.reject(
+      new Error(
+        `图片 ${file.name} 超过 5MB 限制 (${(file.size / 1024 / 1024).toFixed(1)}MB)`,
+      ),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result as string;
+      // Remove data URL prefix (e.g., "data:image/png;base64,")
+      const base64 = result.split(',')[1];
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+};
+
+/** Read images for sending inline; files that cannot be read are skipped. */
+async function readPendingImages(
+  files: File[],
+  onSkip?: (err: unknown) => void,
+): Promise<PendingImage[]> {
+  const images: PendingImage[] = [];
+  for (const file of files) {
+    try {
+      const base64 = await readFileAsBase64(file);
+      images.push({
+        name: file.name || `pasted-${Date.now()}.png`,
+        data: base64,
+        mimeType: file.type,
+        preview: URL.createObjectURL(file),
+      });
+    } catch (err) {
+      onSkip?.(err);
+    }
+  }
+  return images;
+}
+
+const isImageFile = (file: File) => file.type.startsWith('image/');
+
 export function MessageInput({
   onSend,
   groupJid,
@@ -420,32 +465,12 @@ export function MessageInput({
       setShowActions(false);
 
       // Separate image files from regular files
-      const imageFiles: File[] = [];
-      const regularFiles: File[] = [];
-      files.forEach((file) => {
-        if (file.type.startsWith('image/')) {
-          imageFiles.push(file);
-        } else {
-          regularFiles.push(file);
-        }
-      });
+      const imageFiles = files.filter(isImageFile);
+      const regularFiles = files.filter((file) => !isImageFile(file));
 
       // Process image files
       if (imageFiles.length > 0) {
-        const newImages: PendingImage[] = [];
-        for (const file of imageFiles) {
-          try {
-            const base64 = await readFileAsBase64(file);
-            newImages.push({
-              name: file.name,
-              data: base64,
-              mimeType: file.type,
-              preview: URL.createObjectURL(file),
-            });
-          } catch {
-            // Skip failed images
-          }
-        }
+        const newImages = await readPendingImages(imageFiles);
         setPendingImages((prev) => [...prev, ...newImages]);
       }
 
@@ -470,47 +495,11 @@ export function MessageInput({
       const files = Array.from(fileList);
       setShowActions(false);
 
-      const newImages: PendingImage[] = [];
-      for (const file of files) {
-        if (file.type.startsWith('image/')) {
-          try {
-            const base64 = await readFileAsBase64(file);
-            newImages.push({
-              name: file.name,
-              data: base64,
-              mimeType: file.type,
-              preview: URL.createObjectURL(file),
-            });
-          } catch {
-            // Skip failed images
-          }
-        }
-      }
+      const newImages = await readPendingImages(files.filter(isImageFile));
       setPendingImages((prev) => [...prev, ...newImages]);
 
       if (imageInputRef.current) imageInputRef.current.value = '';
     }
-  };
-
-  const readFileAsBase64 = (file: File): Promise<string> => {
-    if (file.size > MAX_IMAGE_SIZE_BYTES) {
-      return Promise.reject(
-        new Error(
-          `图片 ${file.name} 超过 5MB 限制 (${(file.size / 1024 / 1024).toFixed(1)}MB)`,
-        ),
-      );
-    }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        // Remove data URL prefix (e.g., "data:image/png;base64,")
-        const base64 = result.split(',')[1];
-        resolve(base64);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
   };
 
   const handlePaste = async (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -530,19 +519,7 @@ export function MessageInput({
 
       for (const item of imageItems) {
         const file = item.getAsFile();
-        if (file) {
-          try {
-            const base64 = await readFileAsBase64(file);
-            newImages.push({
-              name: file.name || `pasted-${Date.now()}.png`,
-              data: base64,
-              mimeType: file.type,
-              preview: URL.createObjectURL(file),
-            });
-          } catch {
-            // Skip failed images
-          }
-        }
+        if (file) newImages.push(...(await readPendingImages([file])));
       }
 
       setPendingImages((prev) => [...prev, ...newImages]);
@@ -690,32 +667,14 @@ export function MessageInput({
       }
 
       // For individual files: split images (inline) from regular files (workspace)
-      const imageFiles: File[] = [];
-      const regularFiles: File[] = [];
-      allFiles.forEach((file) => {
-        if (file.type.startsWith('image/')) {
-          imageFiles.push(file);
-        } else {
-          regularFiles.push(file);
-        }
-      });
+      const imageFiles = allFiles.filter(isImageFile);
+      const regularFiles = allFiles.filter((file) => !isImageFile(file));
 
       // Process images inline (same as handleImageSelect)
       if (imageFiles.length > 0) {
-        const newImages: PendingImage[] = [];
-        for (const file of imageFiles) {
-          try {
-            const base64 = await readFileAsBase64(file);
-            newImages.push({
-              name: file.name,
-              data: base64,
-              mimeType: file.type,
-              preview: URL.createObjectURL(file),
-            });
-          } catch (err) {
-            console.warn('跳过图片:', err instanceof Error ? err.message : err);
-          }
-        }
+        const newImages = await readPendingImages(imageFiles, (err) =>
+          console.warn('跳过图片:', err instanceof Error ? err.message : err),
+        );
         // Verify groupJid hasn't changed during async processing (use ref for live value)
         if (targetGroupJid === groupJidRef.current) {
           setPendingImages((prev) => [...prev, ...newImages]);

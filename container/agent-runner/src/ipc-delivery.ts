@@ -170,18 +170,6 @@ export class IpcTurnDeliveryTracker {
     return [...(this.turns[0] ?? [])];
   }
 
-  /** Durable identity of the SDK input turn that owns output right now.
-   * A later accepted steer does not become current until completeNextTurn()
-   * removes the turn ahead of it. */
-  get currentTurnDeliveryId(): string | undefined {
-    return latestIpcDeliveryId(this.turns[0] ?? []);
-  }
-
-  /** Accepted follow-up turns after the current one, kept in delivery order. */
-  get laterTurnMessages(): IpcInputMessage[] {
-    return this.turns.slice(1).flatMap((turn) => turn);
-  }
-
   /**
    * Intentionally cancel only the input turn currently owned by the aborted
    * SDK query. Later accepted turns remain unacknowledged and can be requeued.

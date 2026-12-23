@@ -166,6 +166,32 @@ interface WorkspaceTaskRebuildPause {
   activeRunIds: string[];
 }
 
+/** Runs that still block a workspace rebuild, oldest first. */
+export function listActiveWorkspaceRunIds(groupFolder: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT tr.id
+             FROM task_runs tr
+             JOIN scheduled_tasks st ON st.id = tr.task_id
+             WHERE st.group_folder = ?
+               AND (
+                 tr.status IN ('queued','running','retry_wait')
+                 OR (
+                   tr.status = 'delivered'
+                   AND json_valid(tr.definition_snapshot)
+                   AND json_extract(
+                     tr.definition_snapshot,
+                     '$.context_mode'
+                   ) = 'group'
+                 )
+               )
+             ORDER BY tr.created_at, tr.id`,
+      )
+      .all(groupFolder) as Array<{ id: string }>
+  ).map((row) => row.id);
+}
+
 /**
  * Freeze every runnable task definition before workspace rebuild performs its
  * first await. Completed tasks cannot run, and genuinely parsing tasks must
@@ -208,28 +234,7 @@ export function pauseWorkspaceTasksForRebuild(
           preparedRevision: task.revision + 1,
         });
       }
-      const activeRunIds = (
-        db
-          .prepare(
-            `SELECT tr.id
-             FROM task_runs tr
-             JOIN scheduled_tasks st ON st.id = tr.task_id
-             WHERE st.group_folder = ?
-               AND (
-                 tr.status IN ('queued','running','retry_wait')
-                 OR (
-                   tr.status = 'delivered'
-                   AND json_valid(tr.definition_snapshot)
-                   AND json_extract(
-                     tr.definition_snapshot,
-                     '$.context_mode'
-                   ) = 'group'
-                 )
-               )
-             ORDER BY tr.created_at, tr.id`,
-          )
-          .all(groupFolder) as Array<{ id: string }>
-      ).map((row) => row.id);
+      const activeRunIds = listActiveWorkspaceRunIds(groupFolder);
       return { groupFolder, tasks: snapshots, activeRunIds };
     })
     .immediate();

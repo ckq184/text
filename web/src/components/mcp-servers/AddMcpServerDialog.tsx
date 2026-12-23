@@ -22,6 +22,74 @@ const ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 
 type ServerType = 'stdio' | 'http' | 'sse';
 
+type KeyValueRow = { key: string; value: string };
+
+function KeyValueRows({
+  rows,
+  onChange,
+  keyPlaceholder,
+  valuePlaceholder,
+  addLabel,
+  disabled,
+}: {
+  rows: KeyValueRow[];
+  onChange: (rows: KeyValueRow[]) => void;
+  keyPlaceholder: string;
+  valuePlaceholder: string;
+  addLabel: string;
+  disabled: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      {rows.map((row, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Input
+            value={row.key}
+            onChange={(e) => {
+              const next = [...rows];
+              next[i] = { ...next[i], key: e.target.value };
+              onChange(next);
+            }}
+            placeholder={keyPlaceholder}
+            disabled={disabled}
+            className="w-2/5 font-mono text-sm"
+          />
+          <Input
+            type="password"
+            value={row.value}
+            onChange={(e) => {
+              const next = [...rows];
+              next[i] = { ...next[i], value: e.target.value };
+              onChange(next);
+            }}
+            placeholder={valuePlaceholder}
+            disabled={disabled}
+            className="flex-1 font-mono text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            disabled={disabled}
+            className="p-1.5 text-muted-foreground hover:text-error transition-colors disabled:opacity-50"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => onChange([...rows, { key: '', value: '' }])}
+        disabled={disabled}
+      >
+        <Plus size={14} />
+        {addLabel}
+      </Button>
+    </div>
+  );
+}
+
 export function AddMcpServerDialog({
   open,
   onClose,
@@ -31,11 +99,9 @@ export function AddMcpServerDialog({
   const [serverType, setServerType] = useState<ServerType>('stdio');
   const [command, setCommand] = useState('');
   const [args, setArgs] = useState<string[]>([]);
-  const [env, setEnv] = useState<Array<{ key: string; value: string }>>([]);
+  const [env, setEnv] = useState<KeyValueRow[]>([]);
   const [url, setUrl] = useState('');
-  const [headers, setHeaders] = useState<Array<{ key: string; value: string }>>(
-    [],
-  );
+  const [headers, setHeaders] = useState<KeyValueRow[]>([]);
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -187,57 +253,14 @@ export function AddMcpServerDialog({
               {/* Headers */}
               <div>
                 <Label className="mb-1">Headers</Label>
-                <div className="space-y-2">
-                  {headers.map((row, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <Input
-                        value={row.key}
-                        onChange={(e) => {
-                          const next = [...headers];
-                          next[i] = { ...next[i], key: e.target.value };
-                          setHeaders(next);
-                        }}
-                        placeholder="Authorization"
-                        disabled={submitting}
-                        className="w-2/5 font-mono text-sm"
-                      />
-                      <Input
-                        type="password"
-                        value={row.value}
-                        onChange={(e) => {
-                          const next = [...headers];
-                          next[i] = { ...next[i], value: e.target.value };
-                          setHeaders(next);
-                        }}
-                        placeholder="Bearer token..."
-                        disabled={submitting}
-                        className="flex-1 font-mono text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setHeaders(headers.filter((_, j) => j !== i))
-                        }
-                        disabled={submitting}
-                        className="p-1.5 text-muted-foreground hover:text-error transition-colors disabled:opacity-50"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setHeaders([...headers, { key: '', value: '' }])
-                    }
-                    disabled={submitting}
-                  >
-                    <Plus size={14} />
-                    添加 Header
-                  </Button>
-                </div>
+                <KeyValueRows
+                  rows={headers}
+                  onChange={setHeaders}
+                  keyPlaceholder="Authorization"
+                  valuePlaceholder="Bearer token..."
+                  addLabel="添加 Header"
+                  disabled={submitting}
+                />
               </div>
             </>
           ) : (
@@ -300,53 +323,14 @@ export function AddMcpServerDialog({
               {/* Env */}
               <div>
                 <Label className="mb-1">环境变量</Label>
-                <div className="space-y-2">
-                  {env.map((row, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <Input
-                        value={row.key}
-                        onChange={(e) => {
-                          const next = [...env];
-                          next[i] = { ...next[i], key: e.target.value };
-                          setEnv(next);
-                        }}
-                        placeholder="KEY"
-                        disabled={submitting}
-                        className="w-2/5 font-mono text-sm"
-                      />
-                      <Input
-                        type="password"
-                        value={row.value}
-                        onChange={(e) => {
-                          const next = [...env];
-                          next[i] = { ...next[i], value: e.target.value };
-                          setEnv(next);
-                        }}
-                        placeholder="value"
-                        disabled={submitting}
-                        className="flex-1 font-mono text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setEnv(env.filter((_, j) => j !== i))}
-                        disabled={submitting}
-                        className="p-1.5 text-muted-foreground hover:text-error transition-colors disabled:opacity-50"
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setEnv([...env, { key: '', value: '' }])}
-                    disabled={submitting}
-                  >
-                    <Plus size={14} />
-                    添加环境变量
-                  </Button>
-                </div>
+                <KeyValueRows
+                  rows={env}
+                  onChange={setEnv}
+                  keyPlaceholder="KEY"
+                  valuePlaceholder="value"
+                  addLabel="添加环境变量"
+                  disabled={submitting}
+                />
               </div>
             </>
           )}

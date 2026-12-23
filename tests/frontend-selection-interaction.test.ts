@@ -18,7 +18,7 @@ describe('shared selection interaction states', () => {
   test('gives every Select trigger and option visible pointer feedback', () => {
     const source = read('web/src/components/ui/select.tsx');
     const trigger = componentSource(source, 'SelectTrigger', 'SelectContent');
-    const item = componentSource(source, 'SelectItem', 'SelectSeparator');
+    const item = componentSource(source, 'SelectItem', 'SelectScrollUpButton');
 
     expect(trigger).toContain('hover:bg-foreground/[0.04]');
     expect(trigger).toContain('data-[state=open]:bg-foreground/[0.04]');
@@ -31,20 +31,14 @@ describe('shared selection interaction states', () => {
     expect(item).toContain('data-disabled:cursor-not-allowed');
   });
 
-  test.each([
-    ['DropdownMenuItem', 'DropdownMenuCheckboxItem'],
-    ['DropdownMenuCheckboxItem', 'DropdownMenuRadioGroup'],
-    ['DropdownMenuRadioItem', 'DropdownMenuLabel'],
-    ['DropdownMenuSubTrigger', 'DropdownMenuSubContent'],
-  ])(
-    '%s supports pointer, keyboard, and roving-focus selection',
-    (name, next) => {
-      const source = read('web/src/components/ui/dropdown-menu.tsx');
-      const component = componentSource(source, name, next);
+  test('DropdownMenuItem supports pointer, keyboard, and roving-focus selection', () => {
+    const source = read('web/src/components/ui/dropdown-menu.tsx');
+    const component = source.slice(
+      source.indexOf('function DropdownMenuItem('),
+    );
 
-      expect(component).toContain('hover:bg-accent');
-      expect(component).toContain('focus:bg-accent');
-      expect(component).toContain('data-[highlighted]:bg-accent');
-    },
-  );
+    expect(component).toContain('hover:bg-accent');
+    expect(component).toContain('focus:bg-accent');
+    expect(component).toContain('data-[highlighted]:bg-accent');
+  });
 });

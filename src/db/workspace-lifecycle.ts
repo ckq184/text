@@ -9,6 +9,7 @@ import { RegisteredGroup } from '../types.js';
 import { ensureChatExists } from '../db/chats.js';
 import { sessionChannelOwnerKey } from '../db/sessions.js';
 import { setRegisteredGroup } from '../db/group-registry.js';
+import { listActiveWorkspaceRunIds } from '../db/tasks.js';
 import {
   deleteWorkspaceMemoryData,
   resetWorkspaceMemoryData,
@@ -94,28 +95,7 @@ export function rebuildWorkspacePersistentState(input: {
         }
       }
 
-      const activeRunIds = (
-        getDatabase()
-          .prepare(
-            `SELECT tr.id
-             FROM task_runs tr
-             JOIN scheduled_tasks st ON st.id = tr.task_id
-             WHERE st.group_folder = ?
-               AND (
-                 tr.status IN ('queued','running','retry_wait')
-                 OR (
-                   tr.status = 'delivered'
-                   AND json_valid(tr.definition_snapshot)
-                   AND json_extract(
-                     tr.definition_snapshot,
-                     '$.context_mode'
-                   ) = 'group'
-                 )
-               )
-             ORDER BY tr.created_at, tr.id`,
-          )
-          .all(input.groupFolder) as Array<{ id: string }>
-      ).map((row) => row.id);
+      const activeRunIds = listActiveWorkspaceRunIds(input.groupFolder);
       if (activeRunIds.length > 0) {
         throw new WorkspaceRebuildPersistentStateError(
           'active_task_runs',

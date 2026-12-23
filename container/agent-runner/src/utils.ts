@@ -176,63 +176,6 @@ export function extractSkillName(
   return raw.replace(/^\/+/, '').trim() || undefined;
 }
 
-/** AssistantTextTracker 处理的 content block 最小形状（SDK assistant 消息的 content 数组元素）。 */
-export interface AssistantContentBlock {
-  type: string;
-  text?: string;
-}
-
-/**
- * Turn 内 assistant 文本按 AssistantMessage 边界分类。
- *
- * 只要一整条 top-level AssistantMessage 含 tool_use，该消息里的所有 text
- * 都是过程旁白——无论 block 顺序是 [text, tool_use]、[tool_use, text]，
- * 或 text/tool 交错。只有整条消息完全不含 top-level tool_use 时，它的完整
- * text 才能成为 SDK Result 缺失时的候选答案。
- */
-export class AssistantTextTracker {
-  private answerCandidate = '';
-
-  /**
-   * 原子处理一整条 top-level AssistantMessage 的 content blocks。
-   * 返回该消息是否含文本（调用方据此更新 canonical uuid）。
-   */
-  addContentBlocks(blocks: AssistantContentBlock[]): boolean {
-    let messageText = '';
-    let hasTopLevelTool = false;
-    for (const block of blocks) {
-      if (
-        block.type === 'text' &&
-        typeof block.text === 'string' &&
-        block.text
-      ) {
-        messageText += block.text;
-      } else if (block.type === 'tool_use') {
-        hasTopLevelTool = true;
-      }
-    }
-    if (!hasTopLevelTool && messageText.trim()) {
-      this.answerCandidate = messageText;
-    }
-    return messageText.length > 0;
-  }
-
-  /**
-   * 非空 SDK Result 是唯一权威。只有 SDK Result 缺失时，才回退到最近一条
-   * 完全不含 top-level tool_use 的 AssistantMessage；过程旁白绝不兜底成
-   * 最终答复。
-   */
-  pickFinalText(sdkResult: string | null | undefined): string | null {
-    if (sdkResult && sdkResult.trim()) return sdkResult;
-    return this.answerCandidate.trim() ? this.answerCandidate : null;
-  }
-
-  /** mid-query follow-up 产生第二条 result 时与 turnId 一起重置。 */
-  reset(): void {
-    this.answerCandidate = '';
-  }
-}
-
 /**
  * 解析当前时区名（IANA）。与主服务 src/config.ts 的 TIMEZONE 同一条 fallback 链
  * （agent-runner 是独立项目，无法 import src/，故在此复刻）。容器模式下 entrypoint

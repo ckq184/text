@@ -35,7 +35,7 @@ import {
   parseFrontmatter,
   validateSkillId,
   validateSkillPath,
-  listFiles,
+  readSkillDefinition,
   scanSkillDirectory,
 } from '../skill-utils.js';
 import { resolveEffectiveSkills } from '../effective-skill-resolver.js';
@@ -224,7 +224,7 @@ function removeFromSkillsManifest(skillId: string): void {
   }
 }
 
-// validateSkillId, validateSkillPath, parseFrontmatter, listFiles, scanSkillDirectory
+// validateSkillId, validateSkillPath, parseFrontmatter, readSkillDefinition, scanSkillDirectory
 // are imported from '../skill-utils.js'
 
 function scanDirectory(rootDir: string, source: 'user' | 'project'): Skill[] {
@@ -346,52 +346,21 @@ function getSkillDetail(
 
     if (!validateSkillPath(rootDir, skillDir)) continue;
 
-    const skillMdPath = path.join(skillDir, 'SKILL.md');
-    const skillMdDisabledPath = path.join(skillDir, 'SKILL.md.disabled');
-
-    let enabled = false;
-    let skillFilePath: string | null = null;
-
-    if (fs.existsSync(skillMdPath)) {
-      enabled = true;
-      skillFilePath = skillMdPath;
-    } else if (fs.existsSync(skillMdDisabledPath)) {
-      enabled = false;
-      skillFilePath = skillMdDisabledPath;
-    } else {
-      continue;
-    }
-
     try {
-      const content = fs.readFileSync(skillFilePath, 'utf-8');
-      const frontmatter = parseFrontmatter(content);
-      const stats = fs.statSync(skillDir);
+      const definition = readSkillDefinition(skillDir, skillId);
+      if (!definition) continue;
 
       const discovered = discoverSkills().find(
         (candidate) => candidate.id === skillId && candidate.source === source,
       );
       const detail: SkillDetail = {
-        id: skillId,
-        name: frontmatter.name || skillId,
-        description: frontmatter.description || '',
+        ...definition,
         source,
         sourceKey: `${source}:${skillId}`,
         conflictSources: discovered?.conflictSources ?? [],
         effectiveSource: discovered?.effectiveSource ?? null,
         effective: discovered?.effective ?? false,
         readonly: source !== 'user',
-        enabled,
-        userInvocable:
-          frontmatter['user-invocable'] === undefined
-            ? true
-            : frontmatter['user-invocable'] !== 'false',
-        allowedTools: frontmatter['allowed-tools']
-          ? frontmatter['allowed-tools'].split(',').map((t) => t.trim())
-          : [],
-        argumentHint: frontmatter['argument-hint'] || null,
-        updatedAt: stats.mtime.toISOString(),
-        files: listFiles(skillDir),
-        content,
       };
 
       if (source === 'user') {

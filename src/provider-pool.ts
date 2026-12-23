@@ -76,11 +76,6 @@ export class ProviderPool {
     }
   }
 
-  /** How many enabled members are currently configured */
-  getEnabledCount(): number {
-    return this.members.filter((m) => m.enabled).length;
-  }
-
   // ─── 选择算法 ────────────────────────────────────────────
 
   /** 选择一个提供商，返回 profileId */

@@ -113,14 +113,14 @@ describe('Agent prompt and capability frontend contract', () => {
     // ISSUE-12 波 5 单元 5.3：hostSkillOptions memo（external 过滤）已随
     // useAgentRuntimePolicy hook 迁 web/src/hooks/useAgentRuntimePolicy.ts
     // （原文搬运），锚随体迁、断言文本不变。
-    expect(read('web/src/hooks/useAgentRuntimePolicy.ts')).toContain(
-      "skill.source === 'external' && skill.enabled",
-    );
+    // 主智能体与档案页共用 useCapabilityOptions。
+    const options = read('web/src/hooks/useAgentRuntimePolicy.ts');
+    expect(options).toContain("skill.source === 'user' && skill.enabled");
+    expect(options).toContain("skill.source === 'external' && skill.enabled");
     expect(skillEditor).toMatch(/不使用[\s\S]*选择部分[\s\S]*全部使用/);
     expect(skillEditor).toContain('来自 ~/.claude/skills，可单独启用');
     expect(main).toContain('<AgentSkillsPolicyEditor');
-    expect(main).toContain("skill.source === 'user' && skill.enabled");
-    expect(main).toContain("skill.source === 'external' && skill.enabled");
+    expect(main).toContain('useCapabilityOptions(');
     expect(system).toContain('宿主机');
   });
 
@@ -234,8 +234,11 @@ describe('Agent prompt and capability frontend contract', () => {
     expect(main).toMatch(
       /runtime_policy:\s*\{[\s\S]*reasoning: \{ effort \}[\s\S]*skills:/,
     );
+    // 档位选项与档案页共用 AGENT_EFFORT_OPTIONS。
+    expect(main).toContain('AGENT_EFFORT_OPTIONS.map(');
+    const options = read('web/src/utils/agent-runtime-policy-form.ts');
     for (const effort of ['inherit', 'low', 'medium', 'high', 'xhigh', 'max']) {
-      expect(main).toContain(`value: '${effort}'`);
+      expect(options).toContain(`value: '${effort}'`);
     }
   });
 });

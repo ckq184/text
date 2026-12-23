@@ -345,47 +345,33 @@ function validatePromptModeCompatibility(
   }
 }
 
+const agentProfileFields = {
+  /** Explicitly disambiguates four-part clients from legacy identity_prompt. */
+  prompt_schema_version: z.literal(2).optional(),
+  identity_prompt: AgentPromptTextSchema.optional(),
+  soul_prompt: AgentPromptTextSchema.optional(),
+  agents_prompt: AgentPromptTextSchema.optional(),
+  tools_prompt: AgentPromptTextSchema.optional(),
+  prompt_mode: AgentPromptModeSchema.optional(),
+  include_claude_preset: z.boolean().optional(),
+  avatar_emoji: z.string().max(8).nullable().optional(),
+  avatar_color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional(),
+  model_config_id: z.string().trim().min(1).max(128).nullable().optional(),
+  runtime_policy: AgentProfileRuntimePolicySchema.optional(),
+};
+
 export const AgentProfileCreateSchema = z
-  .object({
-    name: z.string().trim().min(1).max(80),
-    /** Explicitly disambiguates four-part clients from legacy identity_prompt. */
-    prompt_schema_version: z.literal(2).optional(),
-    identity_prompt: AgentPromptTextSchema.optional(),
-    soul_prompt: AgentPromptTextSchema.optional(),
-    agents_prompt: AgentPromptTextSchema.optional(),
-    tools_prompt: AgentPromptTextSchema.optional(),
-    prompt_mode: AgentPromptModeSchema.optional(),
-    include_claude_preset: z.boolean().optional(),
-    avatar_emoji: z.string().max(8).nullable().optional(),
-    avatar_color: z
-      .string()
-      .regex(/^#[0-9a-fA-F]{6}$/)
-      .nullable()
-      .optional(),
-    model_config_id: z.string().trim().min(1).max(128).nullable().optional(),
-    runtime_policy: AgentProfileRuntimePolicySchema.optional(),
-  })
+  .object({ name: z.string().trim().min(1).max(80), ...agentProfileFields })
   .superRefine(validatePromptModeCompatibility);
 
 export const AgentProfilePatchSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
-    /** Explicitly disambiguates four-part clients from legacy identity_prompt. */
-    prompt_schema_version: z.literal(2).optional(),
-    identity_prompt: AgentPromptTextSchema.optional(),
-    soul_prompt: AgentPromptTextSchema.optional(),
-    agents_prompt: AgentPromptTextSchema.optional(),
-    tools_prompt: AgentPromptTextSchema.optional(),
-    prompt_mode: AgentPromptModeSchema.optional(),
-    include_claude_preset: z.boolean().optional(),
-    avatar_emoji: z.string().max(8).nullable().optional(),
-    avatar_color: z
-      .string()
-      .regex(/^#[0-9a-fA-F]{6}$/)
-      .nullable()
-      .optional(),
-    model_config_id: z.string().trim().min(1).max(128).nullable().optional(),
-    runtime_policy: AgentProfileRuntimePolicySchema.optional(),
+    ...agentProfileFields,
   })
   .superRefine(validatePromptModeCompatibility);
 

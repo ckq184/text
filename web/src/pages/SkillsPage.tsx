@@ -65,6 +65,19 @@ export function SkillsPage() {
     await installSkill(pkg);
   };
 
+  const renderCards = (items: typeof skills) => (
+    <div className="space-y-2">
+      {items.map((skill) => (
+        <SkillCard
+          key={skill.sourceKey}
+          skill={skill}
+          selected={selectedId === skill.sourceKey}
+          onSelect={() => setSelectedId(skill.sourceKey)}
+        />
+      ))}
+    </div>
+  );
+
   return (
     <div className="min-h-full bg-background">
       <div className="max-w-7xl mx-auto">
@@ -199,16 +212,7 @@ export function SkillsPage() {
                           {deletingAll ? '删除中...' : '删除全部用户 Skills'}
                         </button>
                       </div>
-                      <div className="space-y-2">
-                        {userSkills.map((skill) => (
-                          <SkillCard
-                            key={skill.sourceKey}
-                            skill={skill}
-                            selected={selectedId === skill.sourceKey}
-                            onSelect={() => setSelectedId(skill.sourceKey)}
-                          />
-                        ))}
-                      </div>
+                      {renderCards(userSkills)}
                     </div>
                   )}
 
@@ -217,16 +221,7 @@ export function SkillsPage() {
                       <h2 className="text-sm font-semibold text-muted-foreground mb-3">
                         宿主机 Skills ({externalSkills.length})
                       </h2>
-                      <div className="space-y-2">
-                        {externalSkills.map((skill) => (
-                          <SkillCard
-                            key={skill.sourceKey}
-                            skill={skill}
-                            selected={selectedId === skill.sourceKey}
-                            onSelect={() => setSelectedId(skill.sourceKey)}
-                          />
-                        ))}
-                      </div>
+                      {renderCards(externalSkills)}
                     </div>
                   )}
 
@@ -235,16 +230,7 @@ export function SkillsPage() {
                       <h2 className="text-sm font-semibold text-muted-foreground mb-3">
                         CKQClaw 内置 ({projectSkills.length})
                       </h2>
-                      <div className="space-y-2">
-                        {projectSkills.map((skill) => (
-                          <SkillCard
-                            key={skill.sourceKey}
-                            skill={skill}
-                            selected={selectedId === skill.sourceKey}
-                            onSelect={() => setSelectedId(skill.sourceKey)}
-                          />
-                        ))}
-                      </div>
+                      {renderCards(projectSkills)}
                     </div>
                   )}
                 </>

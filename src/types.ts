@@ -453,8 +453,6 @@ export interface FollowUpActionResult {
   state?: 'steered' | 'cancelled' | 'interrupting' | 'queued';
   message: string;
   item?: QueuedFollowUp;
-  /** 审批卡按钮决定专用：卡片响应回传需要知道决定方向（批准/拒绝）。 */
-  approved?: boolean;
 }
 
 export type MessageSourceKind =
@@ -480,12 +478,6 @@ export type MessageFinalizationReason =
   | 'shutdown'
   | 'crash_recovery'
   | 'truncated';
-
-export interface MessageAttachment {
-  type: 'image';
-  data: string; // base64 编码的图片数据
-  mimeType?: string; // 如 'image/png'、'image/jpeg'
-}
 
 export interface MessageCursor {
   timestamp: string;

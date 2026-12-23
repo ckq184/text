@@ -1471,6 +1471,26 @@ export function buildContainerArgs(
   return args;
 }
 
+/** Runs in `finally`, so it also covers failures during setup or spawn. */
+function releaseRunResources(
+  scope: WorkspaceMemoryCapabilityScope,
+  runnerInstanceId: string,
+  providerId: string | null | undefined,
+): void {
+  revokeWorkspaceMemoryWriteCapability(scope, runnerInstanceId);
+  try {
+    releaseCkqclawOwnerIntroductionLease(runnerInstanceId);
+  } catch (err) {
+    logger.warn(
+      { err, runnerInstanceId },
+      'Failed to release Owner Profile introduction lease',
+    );
+  }
+  if (providerId) {
+    providerPool.releaseSession(providerId);
+  }
+}
+
 export async function runContainerAgent(
   group: RegisteredGroup,
   input: ContainerInput,
@@ -1872,22 +1892,11 @@ export async function runContainerAgent(
 
     return result;
   } finally {
-    revokeWorkspaceMemoryWriteCapability(
+    releaseRunResources(
       workspaceMemoryCapabilityScope,
       workspaceMemoryRunnerInstanceId,
+      selectedProfileId,
     );
-    try {
-      releaseCkqclawOwnerIntroductionLease(workspaceMemoryRunnerInstanceId);
-    } catch (err) {
-      logger.warn(
-        { err, runnerInstanceId: workspaceMemoryRunnerInstanceId },
-        'Failed to release Owner Profile introduction lease',
-      );
-    }
-    // Guarantee session release even if buildVolumeMounts/spawn throws
-    if (selectedProfileId) {
-      providerPool.releaseSession(selectedProfileId);
-    }
   }
 }
 
@@ -2690,22 +2699,11 @@ export async function runHostAgent(
 
     return hostResult;
   } finally {
-    revokeWorkspaceMemoryWriteCapability(
+    releaseRunResources(
       workspaceMemoryCapabilityScope,
       workspaceMemoryRunnerInstanceId,
+      hostSelectedProfileId,
     );
-    try {
-      releaseCkqclawOwnerIntroductionLease(workspaceMemoryRunnerInstanceId);
-    } catch (err) {
-      logger.warn(
-        { err, runnerInstanceId: workspaceMemoryRunnerInstanceId },
-        'Failed to release Owner Profile introduction lease',
-      );
-    }
-    // Guarantee session release even if spawn/setup throws
-    if (hostSelectedProfileId) {
-      providerPool.releaseSession(hostSelectedProfileId);
-    }
   }
 }
 

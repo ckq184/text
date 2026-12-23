@@ -286,6 +286,20 @@ const ITEM_SELECT = `
     ON p.item_id = i.id AND p.revision = i.revision
 `;
 
+/** Binds: store id, owner-address canonical key, then `now` three times. */
+const ACTIVE_ITEM_WHERE = `
+  WHERE i.store_id = ?
+    AND i.status = 'active'
+    AND (i.canonical_key IS NULL OR i.canonical_key <> ?)
+    AND NOT EXISTS (
+      SELECT 1 FROM workspace_memory_platform_items mpi
+      WHERE mpi.item_id = i.id
+    )
+    AND (i.valid_from IS NULL OR julianday(i.valid_from) <= julianday(?))
+    AND (i.valid_until IS NULL OR julianday(i.valid_until) > julianday(?))
+    AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday(?))
+`;
+
 function itemRow(storeId: string, itemId: string): MemoryItemRow | null {
   return (
     (requireDatabase(database, 'Workspace memory')
@@ -348,6 +362,39 @@ function rejectReservedMemoryItem(item: WorkspaceMemoryItem): void {
     'reserved_canonical_key',
     'This memory item is owned by the CKQClaw Owner Profile service',
   );
+}
+
+/** Item already created under this idempotency key, or null on first use. */
+function replayMemoryCreate(
+  store: WorkspaceMemoryStore,
+  idempotencyKey: string,
+  requestHash: string | null | undefined,
+  assertReplayable?: (item: WorkspaceMemoryItem) => void,
+): WorkspaceMemoryItem | null {
+  const existing = requireDatabase(database, 'Workspace memory')
+    .prepare(
+      `SELECT id, create_request_hash
+       FROM workspace_memory_items
+       WHERE store_id = ? AND create_idempotency_key = ?`,
+    )
+    .get(store.id, idempotencyKey) as
+    | { id: string; create_request_hash: string | null }
+    | undefined;
+  if (!existing) return null;
+  const item = requireItem(store, existing.id);
+  assertReplayable?.(item);
+  if (
+    existing.create_request_hash &&
+    requestHash &&
+    existing.create_request_hash !== requestHash
+  ) {
+    throw new WorkspaceMemoryStoreError(
+      'idempotency_conflict',
+      'Idempotency key was already used for a different request',
+      { storeRevision: store.revision },
+    );
+  }
+  return item;
 }
 
 function appendVersion(
@@ -1011,30 +1058,15 @@ export function mutateCkqclawOwnerAddressMemory(input: {
         );
       }
       if (idempotencyKey) {
-        const existing = db
-          .prepare(
-            `SELECT id, create_request_hash
-             FROM workspace_memory_items
-             WHERE store_id = ? AND create_idempotency_key = ?`,
-          )
-          .get(initialStore.id, idempotencyKey) as
-          | { id: string; create_request_hash: string | null }
-          | undefined;
-        if (existing) {
-          if (
-            existing.create_request_hash &&
-            input.requestHash &&
-            existing.create_request_hash !== input.requestHash
-          ) {
-            throw new WorkspaceMemoryStoreError(
-              'idempotency_conflict',
-              'Idempotency key was already used for a different request',
-              { storeRevision: initialStore.revision },
-            );
-          }
+        const item = replayMemoryCreate(
+          initialStore,
+          idempotencyKey,
+          input.requestHash,
+        );
+        if (item) {
           return {
             store: requireStore(input.workspaceJid),
-            item: requireItem(initialStore, existing.id),
+            item,
             replayed: true,
             changed: true,
           };
@@ -1231,32 +1263,16 @@ export function createWorkspaceMemoryItem(input: {
     const initialStore = requireStore(input.workspaceJid);
     const idempotencyKey = normalizeNullable(input.idempotencyKey);
     if (idempotencyKey) {
-      const existing = db
-        .prepare(
-          `SELECT id, create_request_hash
-           FROM workspace_memory_items
-           WHERE store_id = ? AND create_idempotency_key = ?`,
-        )
-        .get(initialStore.id, idempotencyKey) as
-        | { id: string; create_request_hash: string | null }
-        | undefined;
-      if (existing) {
-        const existingItem = requireItem(initialStore, existing.id);
-        rejectReservedMemoryItem(existingItem);
-        if (
-          existing.create_request_hash &&
-          input.requestHash &&
-          existing.create_request_hash !== input.requestHash
-        ) {
-          throw new WorkspaceMemoryStoreError(
-            'idempotency_conflict',
-            'Idempotency key was already used for a different request',
-            { storeRevision: initialStore.revision },
-          );
-        }
+      const item = replayMemoryCreate(
+        initialStore,
+        idempotencyKey,
+        input.requestHash,
+        rejectReservedMemoryItem,
+      );
+      if (item) {
         return {
           store: requireStore(input.workspaceJid),
-          item: existingItem,
+          item,
           replayed: true,
         };
       }
@@ -1664,17 +1680,7 @@ export function listRecallableWorkspaceMemoryItems(input: {
   const rows = requireDatabase(database, 'Workspace memory')
     .prepare(
       `${ITEM_SELECT}
-       WHERE i.store_id = ?
-         AND i.status = 'active'
-         AND (i.canonical_key IS NULL OR i.canonical_key <> ?)
-         AND NOT EXISTS (
-           SELECT 1 FROM workspace_memory_platform_items mpi
-           WHERE mpi.item_id = i.id
-         )
-         AND (i.valid_from IS NULL OR julianday(i.valid_from) <= julianday(?))
-         AND (i.valid_until IS NULL OR julianday(i.valid_until) > julianday(?))
-         AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday(?))
-         ${kindClause}
+       ${ACTIVE_ITEM_WHERE} ${kindClause}
        ORDER BY i.importance DESC, i.updated_at DESC, i.id DESC
        LIMIT ?`,
     )
@@ -1724,17 +1730,7 @@ export function searchWorkspaceMemoryItems(input: {
            ON i.id = workspace_memory_fts.item_id
          LEFT JOIN workspace_memory_provenance p
            ON p.item_id = i.id AND p.revision = i.revision
-         WHERE i.store_id = ?
-           AND i.status = 'active'
-           AND (i.canonical_key IS NULL OR i.canonical_key <> ?)
-           AND NOT EXISTS (
-             SELECT 1 FROM workspace_memory_platform_items mpi
-             WHERE mpi.item_id = i.id
-           )
-           AND (i.valid_from IS NULL OR julianday(i.valid_from) <= julianday(?))
-           AND (i.valid_until IS NULL OR julianday(i.valid_until) > julianday(?))
-           AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday(?))
-           ${kindClause}
+         ${ACTIVE_ITEM_WHERE} ${kindClause}
            AND workspace_memory_fts MATCH ?
          ORDER BY search_rank ASC, i.importance DESC, i.updated_at DESC
          LIMIT ?`,
@@ -1752,17 +1748,7 @@ export function searchWorkspaceMemoryItems(input: {
          FROM workspace_memory_items i
          LEFT JOIN workspace_memory_provenance p
            ON p.item_id = i.id AND p.revision = i.revision
-         WHERE i.store_id = ?
-           AND i.status = 'active'
-           AND (i.canonical_key IS NULL OR i.canonical_key <> ?)
-           AND NOT EXISTS (
-             SELECT 1 FROM workspace_memory_platform_items mpi
-             WHERE mpi.item_id = i.id
-           )
-           AND (i.valid_from IS NULL OR julianday(i.valid_from) <= julianday(?))
-           AND (i.valid_until IS NULL OR julianday(i.valid_until) > julianday(?))
-           AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday(?))
-           ${kindClause}
+         ${ACTIVE_ITEM_WHERE} ${kindClause}
            AND (
              i.title LIKE ? ESCAPE '\\'
              OR i.content LIKE ? ESCAPE '\\'

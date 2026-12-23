@@ -482,20 +482,21 @@ export function MessageList({
               const item = flatMessages[virtualItem.index];
               if (!item) return null;
 
+              const rowProps = {
+                ref: virtualizer.measureElement,
+                'data-index': virtualItem.index,
+                style: {
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  width: '100%',
+                  transform: `translateY(${virtualItem.start}px)`,
+                } as const,
+              };
+
               if (item.type === 'date') {
                 return (
-                  <div
-                    key={virtualItem.key}
-                    ref={virtualizer.measureElement}
-                    data-index={virtualItem.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${virtualItem.start}px)`,
-                    }}
-                  >
+                  <div key={virtualItem.key} {...rowProps}>
                     <div className="flex justify-center my-6">
                       <span className="bg-surface px-4 py-1 rounded-full text-xs text-muted-foreground border border-border">
                         {item.content}
@@ -507,18 +508,7 @@ export function MessageList({
 
               if (item.type === 'divider') {
                 return (
-                  <div
-                    key={virtualItem.key}
-                    ref={virtualizer.measureElement}
-                    data-index={virtualItem.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${virtualItem.start}px)`,
-                    }}
-                  >
+                  <div key={virtualItem.key} {...rowProps}>
                     <div className="flex items-center gap-3 my-6 px-4">
                       <div className="flex-1 border-t border-warning/40" />
                       <span className="text-xs text-warning whitespace-pre-wrap">
@@ -532,18 +522,7 @@ export function MessageList({
 
               if (item.type === 'spawn') {
                 return (
-                  <div
-                    key={virtualItem.key}
-                    ref={virtualizer.measureElement}
-                    data-index={virtualItem.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${virtualItem.start}px)`,
-                    }}
-                  >
+                  <div key={virtualItem.key} {...rowProps}>
                     <div className="flex items-center gap-2 my-4 px-4">
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-violet-50 dark:bg-violet-950/40 text-xs text-violet-600 dark:text-violet-400 border border-violet-200 dark:border-violet-800">
                         <span>⚡</span>
@@ -562,18 +541,7 @@ export function MessageList({
 
               if (item.type === 'error') {
                 return (
-                  <div
-                    key={virtualItem.key}
-                    ref={virtualizer.measureElement}
-                    data-index={virtualItem.index}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      left: 0,
-                      width: '100%',
-                      transform: `translateY(${virtualItem.start}px)`,
-                    }}
-                  >
+                  <div key={virtualItem.key} {...rowProps}>
                     <div className="flex items-center gap-3 my-6 px-4">
                       <div className="flex-1 border-t border-error/40" />
                       <span className="text-xs text-error whitespace-pre-wrap flex items-center gap-1">
@@ -590,18 +558,7 @@ export function MessageList({
               const showTime = true;
 
               return (
-                <div
-                  key={virtualItem.key}
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    width: '100%',
-                    transform: `translateY(${virtualItem.start}px)`,
-                  }}
-                  ref={virtualizer.measureElement}
-                  data-index={virtualItem.index}
-                >
+                <div key={virtualItem.key} {...rowProps}>
                   <ErrorBoundary>
                     <MessageBubble
                       message={message}

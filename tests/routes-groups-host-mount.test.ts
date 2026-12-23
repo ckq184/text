@@ -428,3 +428,36 @@ describe('POST /api/groups additional_mounts strict validation', () => {
     expect(groupsNamed(name)).toHaveLength(0);
   });
 });
+
+describe('POST /api/groups custom_cwd and init_source_path', () => {
+  test.each([
+    ['custom_cwd', 'host'],
+    ['init_source_path', 'container'],
+  ])('%s must be an allowed, existing directory', async (field, mode) => {
+    const file = path.join(allowedRoot, uniqueName('file'));
+    fs.writeFileSync(file, '');
+    const blocked = path.join(allowedRoot, 'blocked');
+    fs.mkdirSync(blocked, { recursive: true });
+    const escaping = path.join(allowedRoot, uniqueName('link'));
+    fs.symlinkSync(outsideRoot, escaping);
+
+    for (const [directory, status, error] of [
+      ['relative/dir', 400, 'must be an absolute path'],
+      [path.join(allowedRoot, 'missing'), 400, 'directory does not exist'],
+      [file, 400, 'must be an existing directory'],
+      [outsideRoot, 403, 'must be under an allowed root'],
+      [escaping, 403, 'must be under an allowed root'],
+      [blocked, 403, 'matches blocked pattern "blocked"'],
+    ] as const) {
+      const name = uniqueName(field);
+      const { response, body } = await createWorkspace({
+        name,
+        execution_mode: mode,
+        [field]: directory,
+      });
+      expect([directory, response.status]).toEqual([directory, status]);
+      expect(body.error).toContain(`${field} ${error}`);
+      expect(groupsNamed(name)).toHaveLength(0);
+    }
+  });
+});

@@ -42,6 +42,8 @@ abstract class CardKitCard {
   /** Highest provider-acknowledged sequence exposed to durable lifecycle. */
   protected acknowledgedSequence = 0;
   protected readonly client: lark.Client;
+  protected readonly missingMessageIdError: string =
+    'No message_id in sendCard response';
   /**
    * Serializes all CardKit calls for this card. Flush controllers (text
    * 300-600ms, aux 800-1500ms) fire independently and can overlap; without a
@@ -75,16 +77,12 @@ abstract class CardKitCard {
   getSequence(): number {
     return this.acknowledgedSequence;
   }
-}
 
-export class CardKitBackend extends CardKitCard {
-  private lastContentHash = '';
-
-  /**
-   * Create a CardKit card instance.
-   * Returns the card_id for subsequent updates.
-   */
-  async createCard(cardJson: object): Promise<string> {
+  /** Create the card instance and start its sequence. Returns the card_id. */
+  protected async requestCard(
+    cardJson: object,
+    label: 'CardKit' | 'Streaming',
+  ): Promise<string> {
     const resp = await this.client.cardkit.v1.card.create({
       data: {
         type: 'card_json',
@@ -97,15 +95,13 @@ export class CardKitBackend extends CardKitCard {
       const code = (resp as any)?.code;
       const msg = (resp as any)?.msg;
       throw new Error(
-        `CardKit card.create returned no card_id (code=${code}, msg=${msg})`,
+        `${label} card.create returned no card_id (code=${code}, msg=${msg})`,
       );
     }
 
     this.cardId = cardId;
     this.sequence = 1;
     this.acknowledgedSequence = 1;
-    this.lastContentHash = quickHash(JSON.stringify(cardJson));
-    logger.debug({ cardId }, 'CardKit card created');
     return cardId;
   }
 
@@ -148,11 +144,26 @@ export class CardKitBackend extends CardKitCard {
 
     const messageId = resp?.data?.message_id;
     if (!messageId) {
-      throw new Error('No message_id in sendCard response');
+      throw new Error(this.missingMessageIdError);
     }
 
     this._messageId = messageId;
     return messageId;
+  }
+}
+
+export class CardKitBackend extends CardKitCard {
+  private lastContentHash = '';
+
+  /**
+   * Create a CardKit card instance.
+   * Returns the card_id for subsequent updates.
+   */
+  async createCard(cardJson: object): Promise<string> {
+    const cardId = await this.requestCard(cardJson, 'CardKit');
+    this.lastContentHash = quickHash(JSON.stringify(cardJson));
+    logger.debug({ cardId }, 'CardKit card created');
+    return cardId;
   }
 
   /**
@@ -197,6 +208,8 @@ export class CardKitBackend extends CardKitCard {
 // ─── Streaming Mode Backend ───────────────────────────────────
 
 export class StreamingModeBackend extends CardKitCard {
+  protected readonly missingMessageIdError =
+    'No message_id in streaming sendCard response';
   private lastMainHash = '';
   private readonly richSlotHashes = new Map<string, string>();
 
@@ -219,68 +232,12 @@ export class StreamingModeBackend extends CardKitCard {
    * Create a CardKit card instance with streaming_mode enabled.
    */
   async createCard(cardJson: object): Promise<string> {
-    const resp = await this.client.cardkit.v1.card.create({
-      data: {
-        type: 'card_json',
-        data: JSON.stringify(cardJson),
-      },
-    });
-
-    const cardId = resp?.data?.card_id;
-    if (!cardId) {
-      const code = (resp as any)?.code;
-      const msg = (resp as any)?.msg;
-      throw new Error(
-        `Streaming card.create returned no card_id (code=${code}, msg=${msg})`,
-      );
-    }
-
-    this.cardId = cardId;
-    this.sequence = 1;
-    this.acknowledgedSequence = 1;
+    const cardId = await this.requestCard(cardJson, 'Streaming');
     collectElementContentHashes(cardJson, this.richSlotHashes);
     this.lastMainHash =
       this.richSlotHashes.get(CARD_ELEMENT_IDS.MAIN_CONTENT) ?? '';
     logger.debug({ cardId }, 'Streaming mode card created');
     return cardId;
-  }
-
-  /**
-   * Send the card as a message. Returns message_id.
-   */
-  async sendCard(
-    chatId: string,
-    replyToMsgId?: string,
-    replyInThread = false,
-  ): Promise<string> {
-    if (!this.cardId) throw new Error('Cannot sendCard before createCard');
-
-    const content = JSON.stringify({
-      type: 'card',
-      data: { card_id: this.cardId },
-    });
-
-    let resp: any;
-    if (replyToMsgId) {
-      resp = await replyInteractiveCard(
-        this.client,
-        replyToMsgId,
-        content,
-        replyInThread,
-      );
-    } else {
-      resp = await this.client.im.v1.message.create({
-        params: { receive_id_type: 'chat_id' },
-        data: { receive_id: chatId, msg_type: 'interactive', content },
-      });
-    }
-
-    const messageId = resp?.data?.message_id;
-    if (!messageId)
-      throw new Error('No message_id in streaming sendCard response');
-
-    this._messageId = messageId;
-    return messageId;
   }
 
   /**

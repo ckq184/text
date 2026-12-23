@@ -19,7 +19,6 @@ import type {
 
 type PiQueryRunResult = {
   newSessionId?: string;
-  lastAssistantUuid?: string;
   closedDuringQuery: boolean;
   interruptedDuringQuery: boolean;
   cancelledIpcReceipts?: IpcDeliveryReceipt[];

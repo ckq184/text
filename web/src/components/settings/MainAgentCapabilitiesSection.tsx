@@ -7,7 +7,8 @@ import { useAgentProfilesStore } from '../../stores/agent-profiles';
 import { useMcpServersStore } from '../../stores/mcp-servers';
 import { useSkillsStore } from '../../stores/skills';
 import type { AgentEffortLevel, AgentProfileRuntimePolicy } from '../../types';
-import { buildMcpPolicyOptions } from '../../utils/mcp-servers';
+import { useCapabilityOptions } from '../../hooks/useAgentRuntimePolicy';
+import { AGENT_EFFORT_OPTIONS } from '../../utils/agent-runtime-policy-form';
 import { PolicyResourcePicker } from '../agents/PolicyResourcePicker';
 import { AgentSkillsPolicyEditor } from '../agents/AgentSkillsPolicyEditor';
 import { EffectiveCapabilitiesPreview } from '../agents/EffectiveCapabilitiesPreview';
@@ -23,21 +24,8 @@ import {
 import {
   getHostSkillPolicy,
   skillSelectionError,
+  type RuntimePolicyMode,
 } from '../../utils/agent-runtime-policy';
-
-type CapabilityMode = 'inherit' | 'custom' | 'disabled';
-
-const AGENT_EFFORT_OPTIONS: Array<{
-  value: AgentEffortLevel;
-  label: string;
-}> = [
-  { value: 'inherit', label: '跟随模型配置' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'xhigh', label: 'XHigh' },
-  { value: 'max', label: 'Max' },
-];
 
 export function MainAgentCapabilitiesSection() {
   const profiles = useAgentProfilesStore((state) => state.profiles);
@@ -55,22 +43,20 @@ export function MainAgentCapabilitiesSection() {
   const loadProfileGovernance = useAgentProfilesStore(
     (state) => state.loadProfileGovernance,
   );
-  const skills = useSkillsStore((state) => state.skills);
   const skillsLoading = useSkillsStore((state) => state.loading);
   const skillsError = useSkillsStore((state) => state.error);
   const loadSkills = useSkillsStore((state) => state.loadSkills);
-  const mcpServers = useMcpServersStore((state) => state.servers);
   const mcpLoading = useMcpServersStore((state) => state.loading);
   const mcpError = useMcpServersStore((state) => state.error);
   const loadMcpServers = useMcpServersStore((state) => state.loadServers);
   const profile = profiles.find((item) => item.is_default);
 
-  const [skillsMode, setSkillsMode] = useState<CapabilityMode>('inherit');
+  const [skillsMode, setSkillsMode] = useState<RuntimePolicyMode>('inherit');
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [hostSkillsMode, setHostSkillsMode] =
-    useState<CapabilityMode>('disabled');
+    useState<RuntimePolicyMode>('disabled');
   const [hostSkillIds, setHostSkillIds] = useState<string[]>([]);
-  const [mcpMode, setMcpMode] = useState<CapabilityMode>('inherit');
+  const [mcpMode, setMcpMode] = useState<RuntimePolicyMode>('inherit');
   const [mcpIds, setMcpIds] = useState<string[]>([]);
   const [modelConfigId, setModelConfigId] = useState('inherit');
   const [effort, setEffort] = useState<AgentEffortLevel>('inherit');
@@ -98,56 +84,11 @@ export function MainAgentCapabilitiesSection() {
     void loadProfileGovernance(profile.id).catch(() => undefined);
   }, [loadProfileGovernance, profile?.id]);
 
-  const skillOptions = useMemo(() => {
-    const available = skills
-      .filter((skill) => skill.source === 'user' && skill.enabled)
-      .map((skill) => ({
-        id: skill.id,
-        name: skill.name || skill.id,
-        description: skill.description,
-      }));
-    const known = new Set(available.map((item) => item.id));
-    return [
-      ...available,
-      ...skillIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({ id, name: id, unavailable: true })),
-    ];
-  }, [skillIds, skills]);
-
-  const hostSkillOptions = useMemo(() => {
-    const available = skills
-      .filter((skill) => skill.source === 'external' && skill.enabled)
-      .map((skill) => ({
-        id: skill.id,
-        name: skill.name || skill.id,
-        description: skill.description,
-        sourceLabel: '宿主机',
-      }));
-    const known = new Set(available.map((item) => item.id));
-    return [
-      ...available,
-      ...hostSkillIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({
-          id,
-          name: id,
-          sourceLabel: '宿主机',
-          unavailable: true,
-        })),
-    ];
-  }, [hostSkillIds, skills]);
-
-  const mcpOptions = useMemo(() => {
-    const available = buildMcpPolicyOptions(mcpServers);
-    const known = new Set(available.map((item) => item.id));
-    return [
-      ...available,
-      ...mcpIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({ id, name: id, unavailable: true })),
-    ];
-  }, [mcpIds, mcpServers]);
+  const { skillOptions, hostSkillOptions, mcpOptions } = useCapabilityOptions(
+    skillIds,
+    hostSkillIds,
+    mcpIds,
+  );
 
   const persistedHostPolicy = profile
     ? getHostSkillPolicy(profile.runtime_policy)
@@ -390,8 +331,8 @@ function CapabilityPicker({
   children,
 }: {
   label: string;
-  value: CapabilityMode;
-  onValueChange: (mode: CapabilityMode) => void;
+  value: RuntimePolicyMode;
+  onValueChange: (mode: RuntimePolicyMode) => void;
   customLabel: string;
   disabledLabel: string;
   children: React.ReactNode;
@@ -403,7 +344,7 @@ function CapabilityPicker({
       </label>
       <Select
         value={value}
-        onValueChange={(next) => onValueChange(next as CapabilityMode)}
+        onValueChange={(next) => onValueChange(next as RuntimePolicyMode)}
       >
         <SelectTrigger aria-label={label}>
           <SelectValue />

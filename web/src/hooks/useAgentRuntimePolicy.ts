@@ -24,10 +24,70 @@ import { useMcpServersStore } from '../stores/mcp-servers';
 // mcpServers 两 store（与页面读取同值）；搬运体逐字节一致；ISSUE-04
 // 存量透传 state 刻意存续，不得当死代码清理。
 
-export function useAgentRuntimePolicy() {
+/** 可选的用户 Skill / 宿主机 Skill / MCP；已选但不可用的 id 保留并标记。 */
+export function useCapabilityOptions(
+  skillIds: string[],
+  hostSkillIds: string[],
+  mcpIds: string[],
+) {
   const skills = useSkillsStore((state) => state.skills);
   const mcpServers = useMcpServersStore((state) => state.servers);
 
+  const skillOptions = useMemo(() => {
+    const available = skills
+      .filter((skill) => skill.source === 'user' && skill.enabled)
+      .map((skill) => ({
+        id: skill.id,
+        name: skill.name || skill.id,
+        description: skill.description,
+      }));
+    const known = new Set(available.map((option) => option.id));
+    return [
+      ...available,
+      ...skillIds
+        .filter((id) => !known.has(id))
+        .map((id) => ({ id, name: id, unavailable: true })),
+    ];
+  }, [skillIds, skills]);
+
+  const hostSkillOptions = useMemo(() => {
+    const available = skills
+      .filter((skill) => skill.source === 'external' && skill.enabled)
+      .map((skill) => ({
+        id: skill.id,
+        name: skill.name || skill.id,
+        description: skill.description,
+        sourceLabel: '宿主机',
+      }));
+    const known = new Set(available.map((option) => option.id));
+    return [
+      ...available,
+      ...hostSkillIds
+        .filter((id) => !known.has(id))
+        .map((id) => ({
+          id,
+          name: id,
+          sourceLabel: '宿主机',
+          unavailable: true,
+        })),
+    ];
+  }, [hostSkillIds, skills]);
+
+  const mcpOptions = useMemo(() => {
+    const available = buildMcpPolicyOptions(mcpServers);
+    const known = new Set(available.map((option) => option.id));
+    return [
+      ...available,
+      ...mcpIds
+        .filter((id) => !known.has(id))
+        .map((id) => ({ id, name: id, unavailable: true })),
+    ];
+  }, [mcpIds, mcpServers]);
+
+  return { skillOptions, hostSkillOptions, mcpOptions };
+}
+
+export function useAgentRuntimePolicy() {
   const [effort, setEffort] = useState<AgentEffortLevel>('inherit');
   const [contextSource, setContextSource] =
     useState<AgentContextSource>('managed');
@@ -135,56 +195,11 @@ export function useAgentRuntimePolicy() {
     ],
   );
 
-  const skillOptions = useMemo(() => {
-    const available = skills
-      .filter((skill) => skill.source === 'user' && skill.enabled)
-      .map((skill) => ({
-        id: skill.id,
-        name: skill.name || skill.id,
-        description: skill.description,
-      }));
-    const known = new Set(available.map((option) => option.id));
-    return [
-      ...available,
-      ...skillIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({ id, name: id, unavailable: true })),
-    ];
-  }, [skillIds, skills]);
-
-  const hostSkillOptions = useMemo(() => {
-    const available = skills
-      .filter((skill) => skill.source === 'external' && skill.enabled)
-      .map((skill) => ({
-        id: skill.id,
-        name: skill.name || skill.id,
-        description: skill.description,
-        sourceLabel: '宿主机',
-      }));
-    const known = new Set(available.map((option) => option.id));
-    return [
-      ...available,
-      ...hostSkillIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({
-          id,
-          name: id,
-          sourceLabel: '宿主机',
-          unavailable: true,
-        })),
-    ];
-  }, [hostSkillIds, skills]);
-
-  const mcpOptions = useMemo(() => {
-    const available = buildMcpPolicyOptions(mcpServers);
-    const known = new Set(available.map((option) => option.id));
-    return [
-      ...available,
-      ...mcpIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({ id, name: id, unavailable: true })),
-    ];
-  }, [mcpIds, mcpServers]);
+  const { skillOptions, hostSkillOptions, mcpOptions } = useCapabilityOptions(
+    skillIds,
+    hostSkillIds,
+    mcpIds,
+  );
 
   return {
     effort,

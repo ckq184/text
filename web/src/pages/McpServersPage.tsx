@@ -110,6 +110,27 @@ export function McpServersPage() {
     await addServer(server);
   };
 
+  const renderDetail = (minHeight: string) =>
+    selectedLoading ? (
+      <div
+        className={`flex ${minHeight} items-center justify-center rounded-xl border border-border`}
+      >
+        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    ) : selectedError ? (
+      <div
+        role="alert"
+        className="rounded-xl border border-error/20 bg-error-bg p-4 text-sm text-error"
+      >
+        {selectedError}
+      </div>
+    ) : (
+      <McpServerDetail
+        server={selectedServer}
+        onDeleted={() => setSelectedId(null)}
+      />
+    );
+
   return (
     <div className="min-h-full bg-background">
       <div className="max-w-7xl mx-auto">
@@ -219,47 +240,13 @@ export function McpServersPage() {
 
           {/* Right detail (desktop) */}
           <div className="hidden lg:block lg:w-1/2 xl:w-3/5">
-            {selectedLoading ? (
-              <div className="flex min-h-40 items-center justify-center rounded-xl border border-border">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : selectedError ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-error/20 bg-error-bg p-4 text-sm text-error"
-              >
-                {selectedError}
-              </div>
-            ) : (
-              <McpServerDetail
-                server={selectedServer}
-                onDeleted={() => setSelectedId(null)}
-              />
-            )}
+            {renderDetail('min-h-40')}
           </div>
         </div>
 
         {/* Mobile detail */}
         {selectedId && (
-          <div className="lg:hidden p-4">
-            {selectedLoading ? (
-              <div className="flex min-h-32 items-center justify-center rounded-xl border border-border">
-                <Loader2 className="size-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : selectedError ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-error/20 bg-error-bg p-4 text-sm text-error"
-              >
-                {selectedError}
-              </div>
-            ) : (
-              <McpServerDetail
-                server={selectedServer}
-                onDeleted={() => setSelectedId(null)}
-              />
-            )}
-          </div>
+          <div className="lg:hidden p-4">{renderDetail('min-h-32')}</div>
         )}
       </div>
 

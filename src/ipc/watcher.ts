@@ -437,22 +437,23 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
               await fsp.unlink(filePath);
               continue;
             }
+            const sendInput = {
+              data,
+              file,
+              filePath,
+              messageRequestId,
+              messageResultsDir,
+              sourceGroup,
+              sourceGroupEntry,
+              ipcAgentId,
+              ipcTaskId,
+              durableTaskRunId,
+              isHome,
+              broadcastFolder,
+              ...deps,
+            };
             if (data.type === 'message' && data.chatJid && data.text) {
-              const sendOutcome = await processIpcSendMessage({
-                data,
-                file,
-                filePath,
-                messageRequestId,
-                messageResultsDir,
-                sourceGroup,
-                sourceGroupEntry,
-                ipcAgentId,
-                ipcTaskId,
-                durableTaskRunId,
-                isHome,
-                broadcastFolder,
-                ...deps,
-              });
+              const sendOutcome = await processIpcSendMessage(sendInput);
               if (sendOutcome.skippedFile) continue;
               messageResultWritten = sendOutcome.messageResultWritten;
             } else if (
@@ -460,21 +461,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
               data.chatJid &&
               data.imageBase64
             ) {
-              const imageOutcome = await processIpcSendImage({
-                data,
-                file,
-                filePath,
-                messageRequestId,
-                messageResultsDir,
-                sourceGroup,
-                sourceGroupEntry,
-                ipcAgentId,
-                ipcTaskId,
-                durableTaskRunId,
-                isHome,
-                broadcastFolder,
-                ...deps,
-              });
+              const imageOutcome = await processIpcSendImage(sendInput);
               if (imageOutcome.skippedFile) continue;
               messageResultWritten = imageOutcome.messageResultWritten;
             }

@@ -145,6 +145,44 @@ export function listFiles(
   }
 }
 
+/**
+ * Read one skill directory. Returns null when it holds neither SKILL.md nor
+ * SKILL.md.disabled; throws when the definition cannot be read.
+ */
+export function readSkillDefinition(
+  skillDir: string,
+  skillId: string,
+): (Omit<SkillInfo, 'source'> & { content: string }) | null {
+  const enabledPath = path.join(skillDir, 'SKILL.md');
+  const disabledPath = path.join(skillDir, 'SKILL.md.disabled');
+  const enabled = fs.existsSync(enabledPath);
+  if (!enabled && !fs.existsSync(disabledPath)) return null;
+
+  const content = fs.readFileSync(
+    enabled ? enabledPath : disabledPath,
+    'utf-8',
+  );
+  const frontmatter = parseFrontmatter(content);
+  const stats = fs.statSync(skillDir);
+  return {
+    id: skillId,
+    name: frontmatter.name || skillId,
+    description: frontmatter.description || '',
+    enabled,
+    userInvocable:
+      frontmatter['user-invocable'] === undefined
+        ? true
+        : frontmatter['user-invocable'] !== 'false',
+    allowedTools: frontmatter['allowed-tools']
+      ? frontmatter['allowed-tools'].split(',').map((t) => t.trim())
+      : [],
+    argumentHint: frontmatter['argument-hint'] || null,
+    updatedAt: stats.mtime.toISOString(),
+    files: listFiles(skillDir),
+    content,
+  };
+}
+
 export function scanSkillDirectory(
   rootDir: string,
   source: string,
@@ -169,44 +207,11 @@ export function scanSkillDirectory(
           continue; // dangling symlink
         }
       }
-      const skillMdPath = path.join(skillDir, 'SKILL.md');
-      const skillMdDisabledPath = path.join(skillDir, 'SKILL.md.disabled');
-
-      let enabled = false;
-      let skillFilePath: string | null = null;
-
-      if (fs.existsSync(skillMdPath)) {
-        enabled = true;
-        skillFilePath = skillMdPath;
-      } else if (fs.existsSync(skillMdDisabledPath)) {
-        enabled = false;
-        skillFilePath = skillMdDisabledPath;
-      } else {
-        continue;
-      }
-
       try {
-        const content = fs.readFileSync(skillFilePath, 'utf-8');
-        const frontmatter = parseFrontmatter(content);
-        const stats = fs.statSync(skillDir);
-
-        skills.push({
-          id: entry.name,
-          name: frontmatter.name || entry.name,
-          description: frontmatter.description || '',
-          source,
-          enabled,
-          userInvocable:
-            frontmatter['user-invocable'] === undefined
-              ? true
-              : frontmatter['user-invocable'] !== 'false',
-          allowedTools: frontmatter['allowed-tools']
-            ? frontmatter['allowed-tools'].split(',').map((t) => t.trim())
-            : [],
-          argumentHint: frontmatter['argument-hint'] || null,
-          updatedAt: stats.mtime.toISOString(),
-          files: listFiles(skillDir),
-        });
+        const definition = readSkillDefinition(skillDir, entry.name);
+        if (!definition) continue;
+        const { content: _content, ...info } = definition;
+        skills.push({ ...info, source });
       } catch {
         // Skip malformed skills
       }

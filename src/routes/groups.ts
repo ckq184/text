@@ -145,6 +145,49 @@ function normalizeGroupName(name: unknown): string {
   return name.trim().slice(0, MAX_GROUP_NAME_LEN);
 }
 
+/**
+ * 用户填写的宿主机目录须为绝对路径、真实存在、位于白名单根目录下，且不命中
+ * 敏感路径（.ssh / .aws / .gnupg 等）。通过时返回 null。
+ */
+function checkAllowedDirectory(
+  field: 'custom_cwd' | 'init_source_path',
+  directory: string,
+): { error: string; status: 400 | 403 } | null {
+  if (!path.isAbsolute(directory)) {
+    return { error: `${field} must be an absolute path`, status: 400 };
+  }
+
+  let realPath: string;
+  try {
+    if (!fs.statSync(directory).isDirectory()) {
+      return { error: `${field} must be an existing directory`, status: 400 };
+    }
+    realPath = fs.realpathSync(directory);
+  } catch {
+    return { error: `${field} directory does not exist`, status: 400 };
+  }
+
+  const allowlist = loadMountAllowlist();
+  if (!allowlist?.allowedRoots?.length) return null;
+  if (!findAllowedRoot(realPath, allowlist.allowedRoots)) {
+    const allowedPaths = allowlist.allowedRoots.map((r) => r.path).join(', ');
+    return {
+      error: `${field} must be under an allowed root. Allowed roots: ${allowedPaths}. Check config/mount-allowlist.json`,
+      status: 403,
+    };
+  }
+  const blockedMatch = matchesBlockedPattern(
+    realPath,
+    allowlist.blockedPatterns,
+  );
+  return blockedMatch
+    ? {
+        error: `${field} matches blocked pattern "${blockedMatch}"`,
+        status: 403,
+      }
+    : null;
+}
+
 interface WorkspaceDeleteBindingSummary {
   boundSessions: Array<{
     sessionId: string;
@@ -635,125 +678,15 @@ groupRoutes.post('/', authMiddleware, async (c) => {
     );
   }
 
-  if (executionMode === 'host') {
-    if (customCwd) {
-      if (!path.isAbsolute(customCwd)) {
-        return c.json({ error: 'custom_cwd must be an absolute path' }, 400);
-      }
-
-      // 检查路径是否存在
-      let realPath: string;
-      try {
-        const stat = fs.statSync(customCwd);
-        if (!stat.isDirectory()) {
-          return c.json(
-            { error: 'custom_cwd must be an existing directory' },
-            400,
-          );
-        }
-        realPath = fs.realpathSync(customCwd);
-      } catch {
-        return c.json({ error: 'custom_cwd directory does not exist' }, 400);
-      }
-
-      // 白名单校验：检查路径是否在允许的根目录下，并过滤敏感路径
-      // （与 init_source_path 对齐：之前缺少 matchesBlockedPattern，可把
-      // .ssh / .aws / .gnupg 等敏感目录挂进容器）
-      const allowlist = loadMountAllowlist();
-      if (
-        allowlist &&
-        allowlist.allowedRoots &&
-        allowlist.allowedRoots.length > 0
-      ) {
-        const allowedRoot = findAllowedRoot(realPath, allowlist.allowedRoots);
-        if (!allowedRoot) {
-          const allowedPaths = allowlist.allowedRoots
-            .map((r) => r.path)
-            .join(', ');
-          return c.json(
-            {
-              error: `custom_cwd must be under an allowed root. Allowed roots: ${allowedPaths}. Check config/mount-allowlist.json`,
-            },
-            403,
-          );
-        }
-
-        const blockedMatch = matchesBlockedPattern(
-          realPath,
-          allowlist.blockedPatterns,
-        );
-        if (blockedMatch) {
-          return c.json(
-            { error: `custom_cwd matches blocked pattern "${blockedMatch}"` },
-            403,
-          );
-        }
-      }
-    }
-  } else if (customCwd) {
+  if (customCwd && executionMode !== 'host') {
     return c.json({ error: 'custom_cwd is only valid for host mode' }, 400);
   }
-
-  // 验证 init_source_path
-  if (initSourcePath) {
-    if (!path.isAbsolute(initSourcePath)) {
-      return c.json(
-        { error: 'init_source_path must be an absolute path' },
-        400,
-      );
-    }
-
-    let realPath: string;
-    try {
-      const stat = fs.statSync(initSourcePath);
-      if (!stat.isDirectory()) {
-        return c.json(
-          { error: 'init_source_path must be an existing directory' },
-          400,
-        );
-      }
-      realPath = fs.realpathSync(initSourcePath);
-    } catch {
-      return c.json(
-        { error: 'init_source_path directory does not exist' },
-        400,
-      );
-    }
-
-    // 白名单校验
-    const allowlist = loadMountAllowlist();
-    if (
-      allowlist &&
-      allowlist.allowedRoots &&
-      allowlist.allowedRoots.length > 0
-    ) {
-      const allowedRoot = findAllowedRoot(realPath, allowlist.allowedRoots);
-      if (!allowedRoot) {
-        const allowedPaths = allowlist.allowedRoots
-          .map((r) => r.path)
-          .join(', ');
-        return c.json(
-          {
-            error: `init_source_path must be under an allowed root. Allowed roots: ${allowedPaths}. Check config/mount-allowlist.json`,
-          },
-          403,
-        );
-      }
-
-      // 敏感路径过滤
-      const blockedMatch = matchesBlockedPattern(
-        realPath,
-        allowlist.blockedPatterns,
-      );
-      if (blockedMatch) {
-        return c.json(
-          {
-            error: `init_source_path matches blocked pattern "${blockedMatch}"`,
-          },
-          403,
-        );
-      }
-    }
+  const directoryError =
+    (customCwd && checkAllowedDirectory('custom_cwd', customCwd)) ||
+    (initSourcePath &&
+      checkAllowedDirectory('init_source_path', initSourcePath));
+  if (directoryError) {
+    return c.json({ error: directoryError.error }, directoryError.status);
   }
 
   // 验证 init_git_url（SSRF 防护）

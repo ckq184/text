@@ -395,16 +395,11 @@ export function resolveChannelMountTarget(
   };
 }
 
-export function buildSessionMountUpdate(
+function mountOptionFields(
   group: RegisteredGroup,
-  sessionId: string,
-  options: ChannelMountUpdateOptions = {},
-): RegisteredGroup {
+  options: ChannelMountUpdateOptions,
+): Partial<RegisteredGroup> {
   return {
-    ...group,
-    target_agent_id: sessionId,
-    target_main_jid: undefined,
-    binding_mode: 'single_context',
     reply_policy: options.replyPolicy ?? group.reply_policy ?? 'source_only',
     ...(options.activationMode !== undefined
       ? { activation_mode: options.activationMode }
@@ -415,6 +410,20 @@ export function buildSessionMountUpdate(
     ...(options.ownerImId !== undefined
       ? { owner_im_id: options.ownerImId ?? undefined }
       : {}),
+  };
+}
+
+export function buildSessionMountUpdate(
+  group: RegisteredGroup,
+  sessionId: string,
+  options: ChannelMountUpdateOptions = {},
+): RegisteredGroup {
+  return {
+    ...group,
+    target_agent_id: sessionId,
+    target_main_jid: undefined,
+    binding_mode: 'single_context',
+    ...mountOptionFields(group, options),
   };
 }
 
@@ -430,16 +439,7 @@ export function buildWorkspaceMountUpdate(
     target_main_jid: workspaceJid,
     binding_mode:
       routingMode === 'thread_map' ? 'thread_map' : 'single_context',
-    reply_policy: options.replyPolicy ?? group.reply_policy ?? 'source_only',
-    ...(options.activationMode !== undefined
-      ? { activation_mode: options.activationMode }
-      : {}),
-    ...(options.audienceMode !== undefined
-      ? { audience_mode: options.audienceMode }
-      : {}),
-    ...(options.ownerImId !== undefined
-      ? { owner_im_id: options.ownerImId ?? undefined }
-      : {}),
+    ...mountOptionFields(group, options),
   };
 }
 

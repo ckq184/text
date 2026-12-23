@@ -17,8 +17,8 @@ import {
 /**
  * Extract ALL values for a given cookie name from the raw Cookie header.
  * Browsers may send duplicate cookies (same name, different attributes)
- * when old and new cookies coexist. parseCookie() only keeps one value,
- * so we try all of them and accept the first one that verifies.
+ * when old and new cookies coexist, so we try all of them and accept the
+ * first one that verifies.
  */
 export function getAllCookieValues(
   cookieHeader: string | undefined,

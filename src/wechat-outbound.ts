@@ -367,8 +367,7 @@ export function createWeChatSender(
       );
     }
 
-    // Single readFile + size check, then pass buffer to uploadMediaBuffer —
-    // avoids stat + readFile double-I/O that uploadMediaFile would incur.
+    // Single readFile + size check, then pass buffer to uploadMediaBuffer.
     const buf = await fs.promises.readFile(filePath);
     if (buf.length > MAX_FILE_SIZE) {
       throw new ChannelPreSendRejection(

@@ -137,6 +137,21 @@ function formatDuration(ms: number): string {
   return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
 }
 
+function taskEditForm(task: ScheduledTask) {
+  return {
+    prompt: task.prompt,
+    script_command: task.script_command || '',
+    schedule_type: task.schedule_type,
+    schedule_value: task.schedule_value,
+    notify_channels: task.notify_channels ?? null,
+    chat_jid: task.chat_jid,
+    execution_mode: (task.execution_type === 'script'
+      ? 'host'
+      : (task.execution_mode ?? 'container')) as TaskExecutionMode,
+    context_mode: task.context_mode,
+  };
+}
+
 export function TaskDetail({ task }: TaskDetailProps) {
   const { updateTask, loadLogs, logs } = useTasksStore();
 
@@ -175,18 +190,7 @@ export function TaskDetail({ task }: TaskDetailProps) {
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({
-    prompt: task.prompt,
-    script_command: task.script_command || '',
-    schedule_type: task.schedule_type,
-    schedule_value: task.schedule_value,
-    notify_channels: task.notify_channels ?? null,
-    chat_jid: task.chat_jid,
-    execution_mode: (task.execution_type === 'script'
-      ? 'host'
-      : (task.execution_mode ?? 'container')) as TaskExecutionMode,
-    context_mode: task.context_mode,
-  });
+  const [editForm, setEditForm] = useState(taskEditForm(task));
 
   // Interval editing: decompose ms into number + unit
   const initialInterval = useMemo(
@@ -199,18 +203,7 @@ export function TaskDetail({ task }: TaskDetailProps) {
   // Sync form when task prop changes (e.g. after save)
   useEffect(() => {
     if (!editing) {
-      setEditForm({
-        prompt: task.prompt,
-        script_command: task.script_command || '',
-        schedule_type: task.schedule_type,
-        schedule_value: task.schedule_value,
-        notify_channels: task.notify_channels ?? null,
-        chat_jid: task.chat_jid,
-        execution_mode: (task.execution_type === 'script'
-          ? 'host'
-          : (task.execution_mode ?? 'container')) as TaskExecutionMode,
-        context_mode: task.context_mode,
-      });
+      setEditForm(taskEditForm(task));
       const decomposed = decomposeInterval(task.schedule_value);
       setIntervalNum(decomposed.num);
       setIntervalUnit(decomposed.unitMs);
@@ -273,18 +266,7 @@ export function TaskDetail({ task }: TaskDetailProps) {
   };
 
   const handleCancel = () => {
-    setEditForm({
-      prompt: task.prompt,
-      script_command: task.script_command || '',
-      schedule_type: task.schedule_type,
-      schedule_value: task.schedule_value,
-      notify_channels: task.notify_channels ?? null,
-      chat_jid: task.chat_jid,
-      execution_mode: (task.execution_type === 'script'
-        ? 'host'
-        : (task.execution_mode ?? 'container')) as TaskExecutionMode,
-      context_mode: task.context_mode,
-    });
+    setEditForm(taskEditForm(task));
     const decomposed = decomposeInterval(task.schedule_value);
     setIntervalNum(decomposed.num);
     setIntervalUnit(decomposed.unitMs);

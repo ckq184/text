@@ -135,6 +135,24 @@ const SAFE_PREVIEW_MIME_TYPES = new Set(
     .map(([, mime]) => mime),
 );
 
+/** 解码 base64url 路径并定位到已存在的普通文件；目录与缺失文件返回错误。 */
+function locateFile(
+  group: RegisteredGroup,
+  encodedPath: string,
+  directoryError: string,
+):
+  | { absolutePath: string; stats: fs.Stats }
+  | { error: string; status: 400 | 404 } {
+  const absolutePath = resolveFilePath(group, decodeBase64UrlPath(encodedPath));
+  if (!fs.existsSync(absolutePath)) {
+    return { error: 'File not found', status: 404 };
+  }
+  const stats = fs.statSync(absolutePath);
+  return stats.isDirectory()
+    ? { error: directoryError, status: 400 }
+    : { absolutePath, stats };
+}
+
 /**
  * 计算 Agent 视角的绝对路径（供前端"复制路径"功能使用）。
  * - container 模式：容器内挂载路径 /workspace/group/<relative>
@@ -472,18 +490,11 @@ fileRoutes.get('/:jid/files/download/:path', authMiddleware, (c) => {
   }
 
   try {
-    // 解码 base64url 路径
-    const relativePath = decodeBase64UrlPath(encodedPath);
-    const absolutePath = resolveFilePath(group, relativePath);
-
-    if (!fs.existsSync(absolutePath)) {
-      return c.json({ error: 'File not found' }, 404);
+    const target = locateFile(group, encodedPath, 'Cannot download directory');
+    if ('error' in target) {
+      return c.json({ error: target.error }, target.status);
     }
-
-    const stats = fs.statSync(absolutePath);
-    if (stats.isDirectory()) {
-      return c.json({ error: 'Cannot download directory' }, 400);
-    }
+    const { absolutePath, stats } = target;
 
     const fileName = path.basename(absolutePath);
     const fileSize = stats.size;
@@ -520,18 +531,11 @@ fileRoutes.get('/:jid/files/preview/:path', authMiddleware, (c) => {
   }
 
   try {
-    // 解码 base64url 路径
-    const relativePath = decodeBase64UrlPath(encodedPath);
-    const absolutePath = resolveFilePath(group, relativePath);
-
-    if (!fs.existsSync(absolutePath)) {
-      return c.json({ error: 'File not found' }, 404);
+    const target = locateFile(group, encodedPath, 'Cannot preview directory');
+    if ('error' in target) {
+      return c.json({ error: target.error }, target.status);
     }
-
-    const stats = fs.statSync(absolutePath);
-    if (stats.isDirectory()) {
-      return c.json({ error: 'Cannot preview directory' }, 400);
-    }
+    const { absolutePath, stats } = target;
 
     // 检测 MIME 类型（基于扩展名）
     const ext = path.extname(absolutePath).slice(1).toLowerCase();
@@ -600,17 +604,15 @@ fileRoutes.get('/:jid/files/content/:path', authMiddleware, (c) => {
   }
 
   try {
-    const relativePath = decodeBase64UrlPath(encodedPath);
-    const absolutePath = resolveFilePath(group, relativePath);
-
-    if (!fs.existsSync(absolutePath)) {
-      return c.json({ error: 'File not found' }, 404);
+    const target = locateFile(
+      group,
+      encodedPath,
+      'Cannot read directory content',
+    );
+    if ('error' in target) {
+      return c.json({ error: target.error }, target.status);
     }
-
-    const stats = fs.statSync(absolutePath);
-    if (stats.isDirectory()) {
-      return c.json({ error: 'Cannot read directory content' }, 400);
-    }
+    const { absolutePath, stats } = target;
 
     // 仅允许文本文件
     const ext = path.extname(absolutePath).slice(1).toLowerCase();
