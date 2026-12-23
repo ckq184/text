@@ -43,63 +43,82 @@ export function unpinGroup(jid: string): void {
 }
 
 /**
+ * 翻页游标。只给 `timestamp` 是旧语义（整个时间戳跳过）；带 `id` 后按
+ * (timestamp, id, chat_jid) 定位，同一时间戳跨页不丢不重。
+ */
+export interface MessageCursor {
+  timestamp: string;
+  id?: string;
+  /** 合并多聊天时用于区分不同聊天里相同的 id。 */
+  chatJid?: string;
+}
+
+function queryMessages(
+  chatJids: string[],
+  direction: 'ASC' | 'DESC',
+  cursor: string | MessageCursor | undefined,
+  limit: number,
+): Array<NewMessage & { is_from_me: boolean }> {
+  if (chatJids.length === 0) return [];
+  const where = [`chat_jid IN (${chatJids.map(() => '?').join(',')})`];
+  const params: Array<string | number> = [...chatJids];
+  if (cursor) {
+    const { timestamp, id, chatJid } =
+      typeof cursor === 'string'
+        ? ({ timestamp: cursor } as MessageCursor)
+        : cursor;
+    const columns = ['timestamp'];
+    const values = [timestamp];
+    if (id) {
+      columns.push('id');
+      values.push(id);
+      if (chatJid) {
+        columns.push('chat_jid');
+        values.push(chatJid);
+      }
+    }
+    where.push(
+      `(${columns.join(', ')}) ${direction === 'DESC' ? '<' : '>'} (${values.map(() => '?').join(', ')})`,
+    );
+    params.push(...values);
+  }
+  const rows = getDatabase()
+    .prepare(
+      `SELECT ${MESSAGE_COLUMNS}
+       FROM messages
+       WHERE ${where.join(' AND ')}
+       ORDER BY timestamp ${direction}, id ${direction}, chat_jid ${direction}
+       LIMIT ?`,
+    )
+    .all(...params, limit) as Array<NewMessage & { is_from_me: number }>;
+
+  return rows.map((row) => normalizeMessageRow(row));
+}
+
+/**
  * Get paginated messages for a chat, cursor-based pagination.
  * Returns messages in descending timestamp order (newest first).
  */
 export function getMessagesPage(
   chatJid: string,
-  before?: string,
+  before?: string | MessageCursor,
   limit = 50,
 ): Array<NewMessage & { is_from_me: boolean }> {
-  const sql = before
-    ? `
-      SELECT ${MESSAGE_COLUMNS}
-      FROM messages
-      WHERE chat_jid = ? AND timestamp < ?
-      ORDER BY timestamp DESC
-      LIMIT ?
-    `
-    : `
-      SELECT ${MESSAGE_COLUMNS}
-      FROM messages
-      WHERE chat_jid = ?
-      ORDER BY timestamp DESC
-      LIMIT ?
-    `;
-
-  const params = before ? [chatJid, before, limit] : [chatJid, limit];
-  const rows = getDatabase()
-    .prepare(sql)
-    .all(...params) as Array<NewMessage & { is_from_me: number }>;
-
-  return rows.map((row) => normalizeMessageRow(row));
+  return queryMessages([chatJid], 'DESC', before, limit);
 }
 
 /**
- * Get messages after a given timestamp (for polling new messages).
+ * Get messages after a given cursor (for polling new messages).
  * Returns in ASC order (oldest first).
  */
 export function getMessagesAfter(
   chatJid: string,
-  after: string,
+  after: string | MessageCursor,
   limit = 50,
 ): Array<NewMessage & { is_from_me: boolean }> {
-  const rows = getDatabase()
-    .prepare(
-      `SELECT ${MESSAGE_COLUMNS}
-       FROM messages
-       WHERE chat_jid = ? AND timestamp > ?
-       ORDER BY timestamp ASC
-       LIMIT ?`,
-    )
-    .all(chatJid, after, limit) as Array<NewMessage & { is_from_me: number }>;
-
-  return rows.map((row) => normalizeMessageRow(row));
+  return queryMessages([chatJid], 'ASC', after, limit);
 }
 
-/**
- * 多 JID 分页查询（用于主容器合并 web:main + feishu:xxx 消息）。
- */
 /**
  * Latest-message preview per chat. Callers previously shared one global
  * top-N window over all requested chats, which a single busy chat exhausts —
@@ -139,33 +158,15 @@ export function getLatestMessagePreviewPerChat(
   return result;
 }
 
+/**
+ * 多 JID 分页查询（用于主容器合并 web:main + feishu:xxx 消息）。
+ */
 export function getMessagesPageMulti(
   chatJids: string[],
-  before?: string,
+  before?: string | MessageCursor,
   limit = 50,
 ): Array<NewMessage & { is_from_me: boolean }> {
-  if (chatJids.length === 0) return [];
-  if (chatJids.length === 1) return getMessagesPage(chatJids[0], before, limit);
-
-  const placeholders = chatJids.map(() => '?').join(',');
-  const sql = before
-    ? `SELECT ${MESSAGE_COLUMNS}
-       FROM messages
-       WHERE chat_jid IN (${placeholders}) AND timestamp < ?
-       ORDER BY timestamp DESC
-       LIMIT ?`
-    : `SELECT ${MESSAGE_COLUMNS}
-       FROM messages
-       WHERE chat_jid IN (${placeholders})
-       ORDER BY timestamp DESC
-       LIMIT ?`;
-
-  const params = before ? [...chatJids, before, limit] : [...chatJids, limit];
-  const rows = getDatabase()
-    .prepare(sql)
-    .all(...params) as Array<NewMessage & { is_from_me: number }>;
-
-  return rows.map((row) => normalizeMessageRow(row));
+  return queryMessages(chatJids, 'DESC', before, limit);
 }
 
 /**
@@ -173,24 +174,8 @@ export function getMessagesPageMulti(
  */
 export function getMessagesAfterMulti(
   chatJids: string[],
-  after: string,
+  after: string | MessageCursor,
   limit = 50,
 ): Array<NewMessage & { is_from_me: boolean }> {
-  if (chatJids.length === 0) return [];
-  if (chatJids.length === 1) return getMessagesAfter(chatJids[0], after, limit);
-
-  const placeholders = chatJids.map(() => '?').join(',');
-  const rows = getDatabase()
-    .prepare(
-      `SELECT ${MESSAGE_COLUMNS}
-       FROM messages
-       WHERE chat_jid IN (${placeholders}) AND timestamp > ?
-       ORDER BY timestamp ASC
-       LIMIT ?`,
-    )
-    .all(...chatJids, after, limit) as Array<
-    NewMessage & { is_from_me: number }
-  >;
-
-  return rows.map((row) => normalizeMessageRow(row));
+  return queryMessages(chatJids, 'ASC', after, limit);
 }

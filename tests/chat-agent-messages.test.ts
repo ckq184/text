@@ -192,6 +192,10 @@ describe('loadAgentMessages', () => {
     const calledPath = apiGetMock.mock.calls[0]?.[0] as string;
     const calledUrl = new URL(calledPath, 'http://localhost');
     expect(calledUrl.searchParams.get('before')).toBe(currentOlder.timestamp);
+    expect(calledUrl.searchParams.get('beforeId')).toBe(currentOlder.id);
+    expect(calledUrl.searchParams.get('beforeChatJid')).toBe(
+      currentOlder.chat_jid,
+    );
     expect(calledUrl.searchParams.get('agentId')).toBe(agentId);
     expect(saveAgentMessageSnapshotMock).toHaveBeenCalledWith(
       jid,
@@ -224,6 +228,62 @@ describe('loadAgentMessages', () => {
     expect(useChatStore.getState().agentHasMore[agentId]).toBe(false);
     expect(saveAgentMessageSnapshotMock).not.toHaveBeenCalled();
     expect(deleteAgentMessageSnapshotMock).toHaveBeenCalledWith(jid, agentId);
+  });
+});
+
+describe('message cursors', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiGetMock.mockReset();
+    saveAgentMessageSnapshotMock.mockResolvedValue(undefined);
+    resetChatStore();
+  });
+
+  const jid = 'web:main';
+  const ts = '2026-01-02T10:00:00.000Z';
+  const rows = (chatJid: string) =>
+    ['B', 'a'].map((id) => ({ ...message(id, ts), chat_jid: chatJid }));
+  const sentParams = () =>
+    new URL(apiGetMock.mock.calls[0][0] as string, 'http://localhost')
+      .searchParams;
+
+  it('sends the server-order oldest message when loading more', async () => {
+    // 服务端按二进制序（'B' < 'a'），前端排序必须一致，否则游标取错行。
+    useChatStore.setState({ messages: { [jid]: rows(jid).reverse() } });
+    apiGetMock.mockResolvedValue({ messages: rows(jid), hasMore: false });
+    await useChatStore.getState().loadMessages(jid);
+    apiGetMock.mockClear();
+
+    await useChatStore.getState().loadMessages(jid, true);
+
+    expect(sentParams().get('before')).toBe(ts);
+    expect(sentParams().get('beforeId')).toBe('B');
+    expect(sentParams().get('beforeChatJid')).toBe(jid);
+  });
+
+  it('sends afterId when polling the main conversation', async () => {
+    useChatStore.setState({ messages: { [jid]: rows(jid) } });
+    apiGetMock.mockResolvedValue({ messages: [] });
+
+    await useChatStore.getState().refreshMessages(jid);
+
+    expect(sentParams().get('after')).toBe(ts);
+    expect(sentParams().get('afterId')).toBe('a');
+    expect(sentParams().get('afterChatJid')).toBe(jid);
+  });
+
+  it('sends afterId when polling an agent conversation', async () => {
+    const virtualJid = `${jid}#agent:agent-1`;
+    useChatStore.setState({
+      agentMessages: { 'agent-1': rows(virtualJid) },
+    });
+    apiGetMock.mockResolvedValue({ messages: [] });
+
+    await useChatStore.getState().refreshAgentMessages(jid, 'agent-1');
+
+    expect(sentParams().get('after')).toBe(ts);
+    expect(sentParams().get('afterId')).toBe('a');
+    expect(sentParams().get('afterChatJid')).toBe(virtualJid);
   });
 });
 

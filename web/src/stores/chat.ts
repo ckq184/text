@@ -20,7 +20,7 @@ import {
 import { useGroupsStore } from './groups';
 import { hasExactQueryAttempt, type ClientActiveRuns } from './run-lifecycle';
 import { extractErrorMessage } from '../utils/error';
-import { createChatAgentActions } from './chat-agents';
+import { createChatAgentActions, cursorParams } from './chat-agents';
 import {
   cancelPendingDelta,
   clearSdkTaskCleanupTimer,
@@ -215,9 +215,12 @@ function mergeMessagesChronologically(
       byId.set(m.id, m);
     }
   }
+  // 同一时间戳按二进制序排，与服务端 ORDER BY 一致：首尾两条要拿去当翻页游标。
   const result = Array.from(byId.values()).sort((a, b) => {
-    if (a.timestamp === b.timestamp) return a.id.localeCompare(b.id);
-    return a.timestamp.localeCompare(b.timestamp);
+    if (a.timestamp !== b.timestamp) {
+      return a.timestamp.localeCompare(b.timestamp);
+    }
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
   // Defensive: log when message count unexpectedly decreases
   if (result.length < existing.length) {
@@ -591,19 +594,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadMessages: async (jid: string, loadMore = false) => {
     const state = get();
     const existing = state.messages[jid] || [];
-    const before =
-      loadMore && existing.length > 0 ? existing[0].timestamp : undefined;
+    const before = loadMore ? existing[0] : undefined;
 
     // 首屏有两个入口（ChatPage 路由解析 + ChatView 挂载）会各发一次同参请求；
     // 同一目标的首页加载在途时直接复用，避免重复拉 50 条。
-    const inFlightKey = `${jid}\0${before ?? 'first'}`;
+    const inFlightKey = `${jid}\0${before ? `${before.timestamp}\0${before.id}` : 'first'}`;
     const inFlight = loadMessagesInFlight.get(inFlightKey);
     if (inFlight) return inFlight;
     const request = (async () => {
       try {
         const data = await api.get<{ messages: Message[]; hasMore: boolean }>(
           `/api/groups/${encodeURIComponent(jid)}/messages?${new URLSearchParams(
-            before ? { before: String(before), limit: '50' } : { limit: '50' },
+            {
+              limit: '50',
+              ...cursorParams('before', before),
+            },
           )}`,
         );
         // Messages come in DESC order from API, reverse to chronological for display
@@ -646,13 +651,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     const state = get();
     const existing = state.messages[jid] || [];
-    const lastTs =
-      existing.length > 0 ? existing[existing.length - 1].timestamp : undefined;
-
     try {
       // Fetch messages newer than the last one we have
-      const params = new URLSearchParams({ limit: '50' });
-      if (lastTs) params.set('after', lastTs);
+      const params = new URLSearchParams({
+        limit: '50',
+        ...cursorParams('after', existing[existing.length - 1]),
+      });
 
       const data = await api.get<{ messages: Message[] }>(
         `/api/groups/${encodeURIComponent(jid)}/messages?${params}`,
