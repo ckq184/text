@@ -591,11 +591,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadMessages: async (jid: string, loadMore = false) => {
     const state = get();
     const existing = state.messages[jid] || [];
-    const before = loadMore ? existing[0] : undefined;
+    const cursor = loadMore ? existing[0] : undefined;
+    const before = cursor && `${cursor.timestamp} ${cursor.id}`;
 
     // 首屏有两个入口（ChatPage 路由解析 + ChatView 挂载）会各发一次同参请求；
     // 同一目标的首页加载在途时直接复用，避免重复拉 50 条。
-    const inFlightKey = `${jid}\0${before ? `${before.timestamp}\0${before.id}` : 'first'}`;
+    const inFlightKey = `${jid}\0${before ?? 'first'}`;
     const inFlight = loadMessagesInFlight.get(inFlightKey);
     if (inFlight) return inFlight;
     const request = (async () => {
@@ -604,7 +605,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           `/api/groups/${encodeURIComponent(jid)}/messages?${new URLSearchParams(
             {
               limit: '50',
-              ...cursorParams('before', before),
+              ...cursorParams('before', cursor),
             },
           )}`,
         );
