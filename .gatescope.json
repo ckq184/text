@@ -1,19 +1,18 @@
 {
-  "task": "IPC 信任边界修复 ISSUE-38、39",
-  "base": "fa6c909",
+  "task": "消息、脚本与文件保存修复 ISSUE-31、32、33",
+  "base": "197f72e",
   "allow": [
     ".gatescope.json",
     "docs/issues/**",
-    "docs/issue38-39-ipc-trust-boundary-plan.md",
+    "docs/issue31-33-message-script-save-plan.md",
     "docs/审查记录.md",
-    "src/isolated-task-ipc.ts",
-    "src/ipc/safe-ipc-fs.ts",
-    "src/ipc/watcher.ts",
-    "src/group-queue.ts",
-    "src/group-queue-support.ts",
-    "src/container-runner.ts",
-    "src/utils.ts",
-    "tests/audit-*.test.ts",
-    "tests/isolated-task-ipc.test.ts"
+    "src/message-notifier.ts",
+    "src/index.ts",
+    "src/feishu.ts",
+    "src/im-inbound-pipeline.ts",
+    "src/script-runner.ts",
+    "src/task-scheduler.ts",
+    "src/routes/files.ts",
+    "tests/audit-*.test.ts"
   ]
 }

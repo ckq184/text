@@ -78,6 +78,7 @@
 | [ISSUE-38](ISSUE-38-ipc-input-write-symlink.md)                          | 主服务写 IPC input 目录时跟随符号链接                                | P1     | 29                  | 否                   | 已完成 |
 | [ISSUE-39](ISSUE-39-task-run-marker-trust.md)                            | 隔离任务清理信任容器可写的完成标记                                   | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-40](ISSUE-40-session-delete-linked-parent.md)                     | 删除会话时的递归删除可能穿过链接目录                                 | P3     | 无                  | 否                   | 待领取 |
+| [ISSUE-41](ISSUE-41-same-chat-late-message.md)                           | 同一聊天内晚入库的消息仍不处理                                       | P2     | 无                  | 否                   | 待领取 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
