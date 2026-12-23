@@ -319,14 +319,21 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
   const cleanupTaskRun = (sourceGroup: string, namespace: string): void => {
     const runId = extractDurableTaskRunIdFromNamespace(namespace);
     const run = runId ? getTaskRunById(runId) : undefined;
-    if (run && run.definition_snapshot.group_folder !== sourceGroup) {
+    // The scheduler runs in the task folder, or the bound chat's folder when
+    // the task folder has no chat to run under.
+    const snapshot = run?.definition_snapshot;
+    if (
+      snapshot &&
+      snapshot.group_folder !== sourceGroup &&
+      getRegisteredGroups()[snapshot.chat_jid]?.folder !== sourceGroup
+    ) {
       throw new Error('Task run belongs to another workspace');
     }
     const active =
       !!run && ['queued', 'running', 'retry_wait'].includes(run.status);
     if (
       run?.status === 'running' &&
-      namespace.endsWith(`-attempt-${run.attempt}`)
+      namespace.toLowerCase().endsWith(`-attempt-${run.attempt}`)
     ) {
       throw new Error('Task run attempt is still running');
     }

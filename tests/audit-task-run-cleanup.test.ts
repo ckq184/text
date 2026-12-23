@@ -42,11 +42,16 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-const uuid = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
+const uuid = (n: number | string) => `0000000${n}-0000-4000-8000-000000000000`;
 const running = `task-run-${uuid(1)}-attempt-2`;
 const foreign = `task-run-${uuid(2)}-attempt-1`;
 const finished = `task-run-${uuid(3)}-attempt-1`;
 const forged = 'task-forged';
+// 不区分大小写的文件系统上，它指向同名小写目录。
+const shouted = `task-run-${uuid('a')}-attempt-1`.toUpperCase();
+const earlier = `task-run-${uuid(4)}-attempt-1`;
+const rehomed = `task-run-${uuid(5)}-attempt-1`;
+const unsafe = 'bad.name';
 
 const runDir = (name: string) => path.join(ipc, 'main', 'tasks-run', name);
 
@@ -70,13 +75,27 @@ describe('isolated task run cleanup', () => {
       virtualChatJid: 'web:victim',
       durableRunId: 'victim-run',
     };
-    for (const name of [forged, running, foreign, finished]) {
+    for (const name of [
+      forged,
+      running,
+      foreign,
+      finished,
+      shouted,
+      earlier,
+      rehomed,
+      unsafe,
+    ]) {
       plant(name, hostile);
     }
-    const row = (status: string, attempt: number, folder: string) => ({
+    const row = (
+      status: string,
+      attempt: number,
+      folder: string,
+      chatJid = `web:${folder}`,
+    ) => ({
       status,
       attempt,
-      definition_snapshot: { group_folder: folder },
+      definition_snapshot: { group_folder: folder, chat_jid: chatJid },
     });
     db.getTaskRunById.mockImplementation((id: string) =>
       id === uuid(1)
@@ -85,7 +104,14 @@ describe('isolated task run cleanup', () => {
           ? row('success', 1, 'other')
           : id === uuid(3)
             ? row('success', 1, 'main')
-            : undefined,
+            : id === uuid('a')
+              ? row('running', 1, 'main')
+              : id === uuid(4)
+                ? row('retry_wait', 2, 'main')
+                : id === uuid(5)
+                  ? // folder 内没有 web: 会话时，运行落在 chat_jid 所在工作区。
+                    row('success', 1, 'elsewhere', 'web:main')
+                  : undefined,
     );
 
     runIpcWatcher({
@@ -103,23 +129,27 @@ describe('isolated task run cleanup', () => {
     await vi.waitFor(() => {
       expect(fs.existsSync(runDir(forged))).toBe(false);
       expect(fs.existsSync(runDir(finished))).toBe(false);
+      expect(fs.existsSync(runDir(earlier))).toBe(false);
     });
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     expect(fs.existsSync(sentinel)).toBe(true);
     expect(fs.existsSync(runDir(running))).toBe(true);
     expect(fs.existsSync(runDir(foreign))).toBe(true);
+    expect(fs.existsSync(runDir(shouted))).toBe(true);
+    expect(fs.existsSync(runDir(unsafe))).toBe(true);
+    expect(fs.existsSync(runDir(rehomed))).toBe(false);
+    const cleaned = [forged, finished, earlier, rehomed];
     expect(db.deleteSession.mock.calls.sort()).toEqual(
-      [
-        ['main', `task-${finished}`],
-        ['main', `task-${forged}`],
-      ].sort(),
+      cleaned.map((name) => ['main', `task-${name}`]).sort(),
     );
     expect(db.deleteMessagesForChatJid.mock.calls.sort()).toEqual(
-      [[`web:main#task:${finished}`], [`web:main#task:${forged}`]].sort(),
+      cleaned.map((name) => [`web:main#task:${name}`]).sort(),
     );
-    expect(db.finalizeTaskRunNotificationIfPending.mock.calls).toEqual([
+    // retry_wait 的运行还没结束，不结算通知。
+    expect(db.finalizeTaskRunNotificationIfPending.mock.calls.sort()).toEqual([
       [uuid(3)],
+      [uuid(5)],
     ]);
   });
 });

@@ -40,7 +40,9 @@ export function extractDurableTaskRunIdFromNamespace(
   namespace: string | null | undefined,
 ): string | null {
   if (!namespace) return null;
-  return namespace.match(DURABLE_RUN_NAMESPACE_RE)?.[1] ?? null;
+  // Lower-cased: on a case-insensitive disk an upper-cased directory name is
+  // the same run.
+  return namespace.match(DURABLE_RUN_NAMESPACE_RE)?.[1].toLowerCase() ?? null;
 }
 
 /** New IPC requests are disposable only after their result ACK is durable.
