@@ -1336,3 +1336,42 @@ describe('agents IM-binding API (mirrors CRUD)', () => {
     db.deleteRegisteredGroup(defaultWorkspaceJid);
   });
 });
+
+describe('session delete removes IPC only below a real directory (ISSUE-40)', () => {
+  async function createSessionWithIpcFile(): Promise<{
+    sessionId: string;
+    parent: string;
+  }> {
+    seedTestGroup();
+    const created = await postSession({ name: 'ipc session' });
+    const sessionId = created.body.session.id as string;
+    const parent = path.join(tmpDataDir, 'ipc', GROUP_FOLDER, 'agents');
+    fs.mkdirSync(path.join(parent, sessionId), { recursive: true });
+    fs.writeFileSync(path.join(parent, sessionId, 'keep'), '');
+    return { sessionId, parent };
+  }
+
+  test('removes the session IPC directory', async () => {
+    const { sessionId, parent } = await createSessionWithIpcFile();
+
+    expect((await deleteSessionRoute(sessionId)).status).toBe(200);
+    expect(fs.existsSync(path.join(parent, sessionId))).toBe(false);
+  });
+
+  test('leaves a linked parent alone and still deletes the session', async () => {
+    const { sessionId, parent } = await createSessionWithIpcFile();
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'ckqclaw-link-'));
+    try {
+      fs.rmSync(elsewhere, { recursive: true });
+      fs.renameSync(parent, elsewhere);
+      fs.symlinkSync(elsewhere, parent, 'junction');
+
+      expect((await deleteSessionRoute(sessionId)).status).toBe(200);
+      expect(fs.existsSync(path.join(elsewhere, sessionId, 'keep'))).toBe(true);
+      expect(db.getAgent(sessionId)).toBeUndefined();
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+      fs.rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});

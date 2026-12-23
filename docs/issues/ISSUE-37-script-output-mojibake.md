@@ -2,7 +2,7 @@
 
 | 字段     | 值                                    |
 | -------- | ------------------------------------- |
-| 状态     | 待领取                                |
+| 状态     | 已完成                                |
 | 优先级   | P3                                    |
 | 类型     | 缺陷                                  |
 | 涉及文件 | `src/script-runner.ts`                |
@@ -27,3 +27,7 @@ stdout、stderr 各调用 `setEncoding('utf8')`。
 ## 非目标
 
 不改截断上限。
+
+## 处理结果
+
+`runScript` 对 stdout、stderr 调用 `setEncoding('utf8')`；`tests/script-runner-abort.test.ts` 补跨块用例。

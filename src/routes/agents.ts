@@ -29,6 +29,7 @@ import {
   getChannelAccount,
 } from '../db.js';
 import { DATA_DIR } from '../config.js';
+import { isRealIpcDir } from '../ipc/safe-ipc-fs.js';
 import type { AudienceMode, RegisteredGroup, SubAgent } from '../types.js';
 import { logger } from '../logger.js';
 import { getChannelType } from '../im-channel.js';
@@ -449,8 +450,10 @@ router.delete('/:jid/sessions/:sessionId', authMiddleware, async (c) => {
     if (deps) deps.queue.stopGroup(`${jid}#agent:${sessionId}`);
   }
 
+  const ipcDir = path.join(DATA_DIR, 'ipc', group.folder, 'agents', sessionId);
   for (const dir of [
-    path.join(DATA_DIR, 'ipc', group.folder, 'agents', sessionId),
+    // The container can write here, so the parent may be a link (ISSUE-40).
+    ...(isRealIpcDir(path.dirname(ipcDir)) ? [ipcDir] : []),
     path.join(DATA_DIR, 'sessions', group.folder, 'agents', sessionId),
   ]) {
     try {
