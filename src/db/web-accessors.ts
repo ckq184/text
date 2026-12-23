@@ -60,8 +60,8 @@ function queryMessages(
   limit: number,
 ): Array<NewMessage & { is_from_me: boolean }> {
   if (chatJids.length === 0) return [];
-  const where = [`chat_jid IN (${chatJids.map(() => '?').join(',')})`];
-  const params: Array<string | number> = [...chatJids];
+  const where = ['chat_jid = ?'];
+  const params: string[] = [];
   if (cursor) {
     const { timestamp, id, chatJid } =
       typeof cursor === 'string'
@@ -82,17 +82,35 @@ function queryMessages(
     );
     params.push(...values);
   }
-  const rows = getDatabase()
-    .prepare(
-      `SELECT ${MESSAGE_COLUMNS}
-       FROM messages
-       WHERE ${where.join(' AND ')}
-       ORDER BY timestamp ${direction}, id ${direction}, chat_jid ${direction}
-       LIMIT ?`,
-    )
-    .all(...params, limit) as Array<NewMessage & { is_from_me: number }>;
+  // 每个聊天单独查：沿 (chat_jid, timestamp) 索引取够 limit 即停。写成
+  // chat_jid IN (...) 会读完全部历史再排序，耗时随消息量线性增长。
+  const statement = getDatabase().prepare(
+    `SELECT ${MESSAGE_COLUMNS}
+     FROM messages
+     WHERE ${where.join(' AND ')}
+     ORDER BY timestamp ${direction}, id ${direction}
+     LIMIT ?`,
+  );
+  const rows = chatJids.flatMap(
+    (jid) =>
+      statement.all(jid, ...params, limit) as Array<
+        NewMessage & { is_from_me: number }
+      >,
+  );
+  if (chatJids.length > 1) {
+    const sign = direction === 'ASC' ? 1 : -1;
+    // 二进制序，与 SQL 的 ORDER BY 和游标比较一致（不能用 localeCompare）。
+    const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    rows.sort(
+      (a, b) =>
+        sign *
+        (compare(a.timestamp, b.timestamp) ||
+          compare(a.id, b.id) ||
+          compare(a.chat_jid, b.chat_jid)),
+    );
+  }
 
-  return rows.map((row) => normalizeMessageRow(row));
+  return rows.slice(0, limit).map((row) => normalizeMessageRow(row));
 }
 
 /**

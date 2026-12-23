@@ -12,7 +12,10 @@ import type {
   InteractionMode,
   WorkspaceDeleteImpact,
 } from '../types';
-import { applyFollowUpTransition } from '../lib/message-timeline';
+import {
+  applyFollowUpTransition,
+  compareMessagesByCursor,
+} from '../lib/message-timeline';
 import {
   normalizeGroupInteractionMode,
   normalizeInteractionMode,
@@ -215,13 +218,7 @@ function mergeMessagesChronologically(
       byId.set(m.id, m);
     }
   }
-  // 同一时间戳按二进制序排，与服务端 ORDER BY 一致：首尾两条要拿去当翻页游标。
-  const result = Array.from(byId.values()).sort((a, b) => {
-    if (a.timestamp !== b.timestamp) {
-      return a.timestamp.localeCompare(b.timestamp);
-    }
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
+  const result = Array.from(byId.values()).sort(compareMessagesByCursor);
   // Defensive: log when message count unexpectedly decreases
   if (result.length < existing.length) {
     const missingIds = existing.filter((m) => !byId.has(m.id)).map((m) => m.id);
