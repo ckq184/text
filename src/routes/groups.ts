@@ -19,6 +19,7 @@ import type {
   ExecutionMode,
   InteractionMode,
 } from '../types.js';
+import { stripVirtualJidSuffix } from '../utils.js';
 import { DATA_DIR, GROUPS_DIR, isDockerAvailable } from '../config.js';
 import { MAX_GROUP_NAME_LEN, getWebDeps } from '../web-context.js';
 import {
@@ -2191,9 +2192,10 @@ groupRoutes.get('/:jid/messages', authMiddleware, async (c) => {
 
 // DELETE /api/groups/:jid/messages/:messageId - 删除单条消息
 groupRoutes.delete('/:jid/messages/:messageId', authMiddleware, (c) => {
+  // A sub-session's messages are stored under `{workspace}#agent:{id}`.
   const jid = c.req.param('jid');
   const messageId = c.req.param('messageId');
-  const group = getRegisteredGroup(jid);
+  const group = getRegisteredGroup(stripVirtualJidSuffix(jid));
   if (!group) {
     return c.json({ error: 'Group not found' }, 404);
   }

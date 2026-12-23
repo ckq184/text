@@ -138,10 +138,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // index.html 在 HTML 解析阶段预发了 /api/auth/me（见 web/index.html），
       // 这里一次性消费，省掉「入口 JS 执行完才发认证请求」的整跳串行。
       // 任何异常都静默回落到下面的常规重试流程。
-      const prewarm = (window as { __authPrewarm?: Promise<Response | null> })
-        .__authPrewarm;
+      // 刚登录成功时不能用：那次请求发生在登录之前，只会带回过期的 401。
+      const holder = window as { __authPrewarm?: Promise<Response | null> };
+      const prewarm = get().authenticated ? undefined : holder.__authPrewarm;
+      holder.__authPrewarm = undefined;
       if (prewarm) {
-        (window as { __authPrewarm?: unknown }).__authPrewarm = undefined;
         try {
           const res = await prewarm;
           if (res?.ok) {

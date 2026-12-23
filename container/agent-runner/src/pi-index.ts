@@ -446,8 +446,9 @@ async function runTurn(
     },
     log,
     drainInput,
-    shouldClose: () =>
-      consumeSentinel(CLOSE_SENTINEL) || consumeSentinel(DRAIN_SENTINEL),
+    // `_drain` means "finish this query, then exit": leave it for
+    // waitForNextInput(). Only `_close` aborts a running query.
+    shouldClose: () => consumeSentinel(CLOSE_SENTINEL),
     shouldInterrupt: () => consumeSentinel(INTERRUPT_SENTINEL),
     acceptIpcMessagesDuringQuery: true,
     onSessionId: (sessionId) => {
@@ -485,6 +486,8 @@ async function main(): Promise<void> {
   // D-2 ② (THESIS-04): official endpoints and missing base URLs are
   // configuration errors, reported before any session or provider work starts.
   if (provider.providerError) {
+    // The host builds its exit error from stderr.
+    log(provider.providerError);
     writeOutput({
       status: 'error',
       result: null,
@@ -494,6 +497,7 @@ async function main(): Promise<void> {
     return;
   }
   if (provider.missingRequiredModel) {
+    log(MODEL_REQUIRED_MESSAGE);
     writeOutput({
       status: 'error',
       result: null,
@@ -588,7 +592,11 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error(`[agent-runner] Fatal error in Pi main: ${String(error)}`);
-  process.exit(1);
-});
+main()
+  .catch((error) => {
+    console.error(`[agent-runner] Fatal error in Pi main: ${String(error)}`);
+    process.exitCode = 1;
+  })
+  // Leftover provider timers and connections would keep the finished process
+  // alive and block the host queue; exit once stdout is flushed.
+  .finally(() => process.stdout.write('', () => process.exit()));

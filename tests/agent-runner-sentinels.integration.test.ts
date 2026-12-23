@@ -1,0 +1,200 @@
+/**
+ * ISSUE-45: runs the real runner process against a local fake provider. A
+ * `_drain` must let the current answer finish, a close or stop must work even
+ * when it arrives before Pi has started the run, and the process must exit
+ * once its loop returns.
+ */
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+
+const TOOL_SECONDS = 2;
+const runnerEntry = path.resolve('container/agent-runner/src/pi-index.ts');
+
+let root: string;
+let inputDir: string;
+let server: http.Server;
+let runner: ChildProcess | undefined;
+let modelCalls: number;
+
+/** First call asks for a slow shell command; the next one answers. */
+function reply(call: number, res: http.ServerResponse): void {
+  const block =
+    call === 1
+      ? {
+          start: { type: 'tool_use', id: 'tool-1', name: 'bash', input: {} },
+          delta: {
+            type: 'input_json_delta',
+            partial_json: JSON.stringify({ command: `sleep ${TOOL_SECONDS}` }),
+          },
+          stop: 'tool_use',
+        }
+      : {
+          start: { type: 'text', text: '' },
+          delta: { type: 'text_delta', text: '完成' },
+          stop: 'end_turn',
+        };
+  const events = [
+    {
+      type: 'message_start',
+      message: {
+        id: `msg-${call}`,
+        type: 'message',
+        role: 'assistant',
+        model: 'fake',
+        content: [],
+        stop_reason: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    },
+    { type: 'content_block_start', index: 0, content_block: block.start },
+    { type: 'content_block_delta', index: 0, delta: block.delta },
+    { type: 'content_block_stop', index: 0 },
+    {
+      type: 'message_delta',
+      delta: { stop_reason: block.stop },
+      usage: { output_tokens: 1 },
+    },
+    { type: 'message_stop' },
+  ];
+  res.writeHead(200, { 'content-type': 'text/event-stream' });
+  for (const event of events) {
+    res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  }
+  res.end();
+}
+
+function startRunner(env: Record<string, string> = {}) {
+  const outputs: Array<Record<string, any>> = [];
+  const log = { stderr: '' };
+  let buffer = '';
+  const child = spawn(process.execPath, ['--import', 'tsx', runnerEntry], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: root,
+      CLAUDE_CONFIG_DIR: path.join(root, '.claude'),
+      CKQCLAW_WORKSPACE_IPC: path.join(root, 'ipc'),
+      CKQCLAW_WORKSPACE_GROUP: path.join(root, 'group'),
+      CKQCLAW_CLAUDE_ENDPOINT_KIND: 'custom',
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      ANTHROPIC_API_KEY: 'test-key',
+      ANTHROPIC_MODEL: 'fake',
+      ...env,
+    },
+  });
+  runner = child;
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    const parts = buffer.split('---CKQCLAW_OUTPUT_END---');
+    buffer = parts.pop()!;
+    for (const part of parts) {
+      outputs.push(
+        JSON.parse(part.split('---CKQCLAW_OUTPUT_START---')[1]!.trim()),
+      );
+    }
+  });
+  child.stderr.on('data', (chunk) => (log.stderr += chunk));
+  const exited = new Promise<number | null>((resolve) =>
+    child.on('exit', resolve),
+  );
+  child.stdin.end(
+    JSON.stringify({
+      prompt: '运行命令后回复完成',
+      groupFolder: 'main',
+      chatJid: 'web:main',
+      turnId: 'turn-1',
+    }),
+  );
+  return { outputs, log, exited };
+}
+
+async function until(condition: () => boolean, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('condition not met in time');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
+const sentinel = (name: string) =>
+  fs.writeFileSync(path.join(inputDir, name), '');
+
+beforeEach(async () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'ckqclaw-sentinels-'));
+  inputDir = path.join(root, 'ipc', 'input');
+  fs.mkdirSync(inputDir, { recursive: true });
+  fs.mkdirSync(path.join(root, 'group'));
+  fs.mkdirSync(path.join(root, '.claude'));
+  modelCalls = 0;
+  server = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => reply(++modelCalls, res));
+  });
+  // Providers keep idle connections open for minutes; that must not hold the
+  // finished runner process.
+  server.keepAliveTimeout = 60_000;
+  await new Promise<void>((resolve) =>
+    server.listen(0, '127.0.0.1', () => resolve()),
+  );
+});
+
+afterEach(async () => {
+  if (runner && runner.exitCode === null) runner.kill('SIGKILL');
+  runner = undefined;
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('agent runner sentinels', () => {
+  test('a drain that arrives first lets the answer finish, then exits', async () => {
+    sentinel('_drain');
+    const { outputs, exited, log } = startRunner();
+    const code = await exited;
+    expect(
+      outputs.filter((o) => o.status === 'success').map((o) => o.result),
+      log.stderr,
+    ).toEqual(['完成']);
+    expect(outputs.some((o) => o.status === 'closed')).toBe(false);
+    expect(code).toBe(0);
+  }, 15_000);
+
+  test('a close that arrives before the run starts still aborts it', async () => {
+    sentinel('_close');
+    const { outputs, exited } = startRunner();
+    const code = await exited;
+    expect(outputs.at(-1)?.status).toBe('closed');
+    expect(outputs.some((o) => o.status === 'success')).toBe(false);
+    expect(modelCalls).toBeLessThan(2);
+    expect(code).toBe(0);
+  }, 15_000);
+
+  test('a stop aborts the running command and keeps the runner usable', async () => {
+    const { outputs, exited } = startRunner();
+    await until(() => modelCalls === 1);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const stoppedAt = Date.now();
+    sentinel('_interrupt');
+    await until(() =>
+      outputs.some((o) => o.streamEvent?.statusText === 'interrupted'),
+    );
+    expect(Date.now() - stoppedAt).toBeLessThan(1000);
+    fs.writeFileSync(
+      path.join(inputDir, '1.json'),
+      JSON.stringify({ type: 'message', text: '还在吗' }),
+    );
+    await until(() => outputs.some((o) => o.status === 'success'));
+    sentinel('_drain');
+    expect(await exited).toBe(0);
+  }, 15_000);
+
+  test('ISSUE-47: a missing model reaches stderr, where the host reads it', async () => {
+    const { exited, log } = startRunner({ ANTHROPIC_BASE_URL: '' });
+    expect(await exited).toBe(1);
+    expect(log.stderr).toContain('requires ANTHROPIC_BASE_URL');
+  }, 15_000);
+});

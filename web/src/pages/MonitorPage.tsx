@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { groupLabel } from '../lib/group-label';
+import { useGroupsStore } from '../stores/groups';
 import { useMonitorStore } from '../stores/monitor';
 import { ContainerStatus } from '../components/monitor/ContainerStatus';
 import { QueueStatus } from '../components/monitor/QueueStatus';
@@ -32,7 +34,14 @@ export function MonitorPage() {
     clearPullResult,
     loadUncertainOutbox,
   } = useMonitorStore();
+  const groups = useGroupsStore((state) => state.groups);
+  const loadGroups = useGroupsStore((state) => state.loadGroups);
   const logEndRef = useRef<HTMLDivElement>(null);
+
+  // Workspace names for the rows below; the page can be opened directly.
+  useEffect(() => {
+    void loadGroups();
+  }, [loadGroups]);
 
   useEffect(() => {
     loadStatus();
@@ -275,7 +284,7 @@ export function MonitorPage() {
                         {status.groups.map((group) => (
                           <tr key={group.jid} className="hover:bg-muted/50">
                             <td className="px-4 py-3 text-sm font-medium text-foreground">
-                              {group.jid}
+                              {groupLabel(groups, group.jid)}
                             </td>
                             <td className="px-4 py-3 text-sm text-muted-foreground">
                               {group.pendingTasks} 个任务 /{' '}

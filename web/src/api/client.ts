@@ -54,9 +54,8 @@ export async function apiFetch<T>(
   if (res.status === 401) {
     // Avoid redirect loop if already on the login page
     const currentPath = stripBasePath(window.location.pathname);
-    if (!currentPath.startsWith('/login')) {
-      replaceInApp('/login');
-    }
+    if (currentPath.startsWith('/login')) throw new Error('用户名或密码错误');
+    replaceInApp('/login');
     throw new Error('Unauthorized');
   }
   if (!res.ok) {

@@ -144,7 +144,7 @@ export function ProviderList({
                   }`}
                 >
                   {/* 第一行：名称 + 操作 */}
-                  <div className="flex items-center gap-2 justify-between">
+                  <div className="flex flex-wrap items-center gap-2 justify-between">
                     <div className="flex items-center gap-2 min-w-0">
                       <HealthDot health={health} enabled={provider.enabled} />
                       <span className="text-sm font-medium text-foreground truncate">

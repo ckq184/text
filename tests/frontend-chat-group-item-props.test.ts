@@ -25,6 +25,6 @@ describe('ChatGroupItem lastMessage prop removal', () => {
     // ChatView 把它作为主对话行的 meta 渲染（契约见
     // tests/frontend-session-sidebar-copy.test.ts），删后端字段会伤及该展示。
     const chatView = read('web/src/components/chat/ChatView.tsx');
-    expect(chatView).toContain('mainMeta={group.lastMessage');
+    expect(chatView).toContain('?? group.lastMessage)');
   });
 });

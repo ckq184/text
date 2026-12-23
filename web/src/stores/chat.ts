@@ -333,7 +333,9 @@ export interface ChatState {
   createFlow: (
     name: string,
     options?: CreateWorkspaceOptions,
-  ) => Promise<{ jid: string; folder: string }>;
+  ) => Promise<
+    { jid: string; folder: string } & Pick<GroupInfo, 'execution_mode'>
+  >;
   renameFlow: (jid: string, name: string) => Promise<void>;
   updateInteractionMode: (
     jid: string,
@@ -1128,12 +1130,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
       await api.delete(
         `/api/groups/${encodeURIComponent(jid)}/messages/${encodeURIComponent(messageId)}`,
       );
-      set((s) => ({
-        messages: {
-          ...s.messages,
-          [jid]: (s.messages[jid] || []).filter((m) => m.id !== messageId),
-        },
-      }));
+      const without = (list: Message[] | undefined) =>
+        (list || []).filter((m) => m.id !== messageId);
+      const agentId = jid.split('#agent:')[1];
+      set((s) =>
+        agentId
+          ? {
+              agentMessages: {
+                ...s.agentMessages,
+                [agentId]: without(s.agentMessages[agentId]),
+              },
+            }
+          : { messages: { ...s.messages, [jid]: without(s.messages[jid]) } },
+      );
       return true;
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
@@ -1179,7 +1188,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         groups: { ...s.groups, [data.jid]: group },
       }));
 
-      return { jid: data.jid, folder: group.folder };
+      return {
+        jid: data.jid,
+        folder: group.folder,
+        execution_mode: group.execution_mode,
+      };
     } catch (err) {
       set({ error: extractErrorMessage(err) });
       throw err;

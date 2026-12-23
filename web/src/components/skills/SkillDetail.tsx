@@ -21,6 +21,9 @@ import {
 } from '../../utils/latest-request';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 
+/** The YAML header at the top of SKILL.md; the page already shows its fields. */
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
+
 interface SkillDetailProps {
   skillId: string | null;
   onDeleted?: () => void;
@@ -42,6 +45,10 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
   const getSkillDetail = useSkillsStore((state) => state.getSkillDetail);
   const deleteSkill = useSkillsStore((state) => state.deleteSkill);
   const reinstallSkill = useSkillsStore((state) => state.reinstallSkill);
+  // The list's switch changes this while the detail stays open.
+  const listedEnabled = useSkillsStore(
+    (state) => state.skills.find((skill) => skill.id === skillId)?.enabled,
+  );
 
   const loadDetail = useCallback(
     (sourceKey: string): LatestRequestTicket => {
@@ -174,7 +181,7 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
                     ? '宿主机'
                     : 'CKQClaw 内置'}
               </span>
-              {detail.userInvocable && (
+              {(listedEnabled ?? detail.enabled) && detail.userInvocable && (
                 <span className="px-2 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
                   可调用
                 </span>
@@ -355,7 +362,10 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
       <div className="p-6 border-b border-border">
         <h3 className="text-sm font-semibold text-foreground mb-3">技能说明</h3>
         <div className="max-w-none">
-          <MarkdownRenderer content={detail.content} variant="docs" />
+          <MarkdownRenderer
+            content={detail.content.replace(FRONTMATTER, '')}
+            variant="docs"
+          />
         </div>
       </div>
 

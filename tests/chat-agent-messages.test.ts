@@ -123,6 +123,22 @@ function resetChatStore(): void {
   );
 }
 
+describe('deleteMessage', () => {
+  it('ISSUE-47: removes a sub-session message from the list on screen', async () => {
+    resetChatStore();
+    const kept = message('kept', '2026-01-02T10:00:00.000Z');
+    const gone = message('gone', '2026-01-02T11:00:00.000Z');
+    useChatStore.setState({ agentMessages: { 'agent-1': [kept, gone] } });
+    apiDeleteMock.mockResolvedValueOnce({ success: true });
+
+    expect(
+      await useChatStore.getState().deleteMessage(gone.chat_jid, gone.id),
+    ).toBe(true);
+    expect(useChatStore.getState().agentMessages['agent-1']).toEqual([kept]);
+    expect(useChatStore.getState().messages).toEqual({});
+  });
+});
+
 describe('loadAgentMessages', () => {
   beforeEach(() => {
     vi.clearAllMocks();

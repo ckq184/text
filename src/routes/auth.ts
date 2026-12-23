@@ -30,6 +30,7 @@ import {
   getUserSessions,
   getUserCount,
   ensureUserHomeGroup,
+  getRegisteredGroup,
   listEnabledChannelAccounts,
 } from '../db.js';
 import { getEnabledProviders, getAppearanceConfig } from '../runtime-config.js';
@@ -46,6 +47,7 @@ import {
   generateUserId,
 } from '../auth.js';
 import type { AuthUser, User, UserPublic } from '../types.js';
+import { getRegisteredGroups } from '../host-state.js';
 import { logger } from '../logger.js';
 import {
   invalidateSessionCache,
@@ -60,6 +62,12 @@ const authRoutes = new Hono<{ Variables: Variables }>();
 // Cookie helpers live in auth.ts (single source of truth, also used by middleware).
 import { setSessionCookie, clearSessionCookie } from '../auth.js';
 export { setSessionCookie, clearSessionCookie };
+
+/** The message loop reads only the in-memory registry, so publish it there too. */
+function ensureHomeGroupLoaded(userId: string, username: string): void {
+  const jid = ensureUserHomeGroup(userId, username);
+  getRegisteredGroups()[jid] ??= getRegisteredGroup(jid)!;
+}
 
 export function isUsernameConflictError(err: unknown): boolean {
   return (
@@ -170,7 +178,7 @@ authRoutes.post('/setup', authBodyLimit, async (c) => {
 
   // Create the account's home group (web:main, folder=main, host mode)
   try {
-    ensureUserHomeGroup(userId, username);
+    ensureHomeGroupLoaded(userId, username);
   } catch (err) {
     logger.warn(
       { err, userId },
@@ -278,7 +286,7 @@ authRoutes.post('/login', authBodyLimit, async (c) => {
 
   // Ensure user has a home group (backfill for existing users)
   try {
-    ensureUserHomeGroup(user.id, user.username);
+    ensureHomeGroupLoaded(user.id, user.username);
   } catch (err) {
     // Don't block login if home group creation fails
     logger.warn(

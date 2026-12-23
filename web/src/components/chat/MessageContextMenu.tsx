@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Copy, FileText, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useChatStore } from '../../stores/chat';
 
 interface MessageContextMenuProps {
@@ -74,7 +75,10 @@ export function MessageContextMenu({
       return;
     }
     if (chatJid && messageId) {
-      await useChatStore.getState().deleteMessage(chatJid, messageId);
+      const deleted = await useChatStore
+        .getState()
+        .deleteMessage(chatJid, messageId);
+      if (!deleted) toast.error('删除消息失败，请刷新后重试');
     }
     onClose();
   };

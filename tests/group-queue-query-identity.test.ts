@@ -94,4 +94,26 @@ describe('GroupQueue query identity', () => {
     expect(queue.getActiveQueryId(jid)).toBe('run-new');
     expect(finishes).toEqual([]);
   });
+
+  test('ISSUE-46: reports idle after the runner is gone, so queued messages can start', async () => {
+    const queue = new GroupQueue();
+    const jid = 'web:query-runner-gone';
+    const idle: Array<[string | null, boolean]> = [];
+    queue.setOnQueryIdle((_jid, completedQueryId) =>
+      idle.push([completedQueryId, queue.canStartFollowUp(jid)]),
+    );
+    let duringRun: boolean | undefined;
+    queue.setProcessMessagesFn(async () => {
+      duringRun = queue.canStartFollowUp(jid);
+      return true;
+    });
+
+    queue.enqueueMessageCheck(jid);
+    await vi.waitFor(() => expect(idle).toEqual([[null, true]]));
+    expect(duringRun).toBe(false);
+
+    // A user stop must not be followed by an automatic restart.
+    (queue as any).getGroup(jid).stopRequested = true;
+    expect(queue.canStartFollowUp(jid)).toBe(false);
+  });
 });

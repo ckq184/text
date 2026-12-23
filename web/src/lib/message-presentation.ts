@@ -1,4 +1,5 @@
 import type { Message } from '../stores/chat';
+import { resolveSystemMessage } from './system-message-registry';
 
 const LEGACY_INTERRUPTED_SUFFIX = /\n\n---\n\*⚠️ 已中断\*\s*$/;
 const LEGACY_STOPPED_SUFFIX = /(?:^|\n\n)---\n\*已停止\*\s*$/;
@@ -33,4 +34,18 @@ export function getPresentedMessageContent(
     .replace(LEGACY_INTERRUPTED_SUFFIX, '')
     .replace(LEGACY_STOPPED_SUFFIX, '')
     .trimEnd();
+}
+
+/** One plain line for lists: folded blocks such as saved reasoning are left out. */
+export function getMessagePreview(content: string | undefined): string {
+  const presented = getPresentedMessageContent({
+    content: content || '',
+    source_kind: null,
+    finalization_reason: null,
+  });
+  // System rows store a code such as `query_interrupted`; others pass through.
+  return resolveSystemMessage(presented)
+    .text.replace(/<details>[\s\S]*?(?:<\/details>|$)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }

@@ -227,7 +227,7 @@ export class GroupQueue extends GroupQueueSupport {
     | ((chatJid: string, queryId: string, startedAt: number) => void)
     | null = null;
   private onQueryIdleFn:
-    | ((chatJid: string, completedQueryId: string) => void)
+    | ((chatJid: string, completedQueryId: string | null) => void)
     | null = null;
   private onQueryFinishFn:
     | ((
@@ -408,8 +408,9 @@ export class GroupQueue extends GroupQueueSupport {
     return this.announceQueryStart(groupJid, state);
   }
 
+  /** Called when a query completes, or with null once its runner has exited. */
   setOnQueryIdle(
-    fn: (chatJid: string, completedQueryId: string) => void,
+    fn: (chatJid: string, completedQueryId: string | null) => void,
   ): void {
     this.onQueryIdleFn = fn;
   }
@@ -1670,11 +1671,7 @@ export class GroupQueue extends GroupQueueSupport {
           'Restart in progress; deferring replacement launch to restartGroup',
         );
       } else if (!isStopRequested || preserveMutationWork) {
-        try {
-          this.drainGroup(groupJid);
-        } catch (err) {
-          logger.error({ groupJid, err }, 'drainGroup failed');
-        }
+        this.drainAfterExit(groupJid);
       } else {
         logger.info(
           { groupJid, folder: exitFolder },
@@ -1772,13 +1769,7 @@ export class GroupQueue extends GroupQueueSupport {
       state.activeRunnerIsTask = false;
       state.activeTask = null;
       this.releaseRunner(groupJid, state, isHostMode, state.stopRequested);
-      if (!state.stopRequested) {
-        try {
-          this.drainGroup(groupJid);
-        } catch (err) {
-          logger.error({ groupJid, err }, 'drainGroup failed');
-        }
-      }
+      if (!state.stopRequested) this.drainAfterExit(groupJid);
       this.resolveRunnerTeardownWaiters(state);
     }
   }
@@ -1790,6 +1781,10 @@ export class GroupQueue extends GroupQueueSupport {
     reason: string,
   ): void {
     if (!state.groupFolder) return;
+    this.recoverUnacknowledgedIpcDeliveries(groupJid, state);
+    this.recoverUnconsumedIpc(groupJid, state, reason);
+    // Last: requeueing above can write `_drain` for this already dead runner,
+    // which would make the next one exit after its first query.
     try {
       this.cleanupIpcSentinels(
         state.groupFolder,
@@ -1799,8 +1794,6 @@ export class GroupQueue extends GroupQueueSupport {
     } catch (err) {
       logger.warn({ groupJid, err }, 'Failed to clean up IPC sentinels');
     }
-    this.recoverUnacknowledgedIpcDeliveries(groupJid, state);
-    this.recoverUnconsumedIpc(groupJid, state, reason);
   }
 
   /** Reset a finished runner's state, free its slot, and notify listeners. */
@@ -1935,6 +1928,34 @@ export class GroupQueue extends GroupQueueSupport {
         );
       }
     }, delayMs);
+  }
+
+  /** Start waiting work once a runner is gone, then any queued follow-up. */
+  private drainAfterExit(groupJid: string): void {
+    try {
+      this.drainGroup(groupJid);
+      this.onQueryIdleFn?.(groupJid, null);
+    } catch (err) {
+      logger.error({ groupJid, err }, 'drainGroup failed');
+    }
+  }
+
+  /**
+   * True when no runner, retry, stop or waiting work owns this chat, so a
+   * durable queued follow-up may start a new runner.
+   */
+  canStartFollowUp(groupJid: string): boolean {
+    if (this.shuttingDown || this.findActiveRunnerFor(groupJid)) return false;
+    const state = this.groups.get(groupJid);
+    return (
+      !state ||
+      (!state.active &&
+        !state.restarting &&
+        !state.stopRequested &&
+        !state.retryTimer &&
+        !state.pendingMessages &&
+        state.pendingTasks.length === 0)
+    );
   }
 
   private drainGroup(groupJid: string): void {

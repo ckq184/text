@@ -239,6 +239,11 @@ export function CreateContainerDialog({
         trimmed,
         Object.keys(options).length ? options : undefined,
       );
+      if (executionMode === 'container' && created.execution_mode === 'host') {
+        toast.warning('Docker 未运行，工作区已建在宿主机上', {
+          description: '智能体会直接在本机执行命令，没有容器隔离。',
+        });
+      }
       onCreated(created.jid, created.folder);
       handleClose();
     } catch (err) {
@@ -395,6 +400,9 @@ export function CreateContainerDialog({
                 </div>
               </div>
               <p className="mt-2 border-t pt-2 text-[11px] leading-5 text-muted-foreground">
+                {executionMode === 'container' &&
+                  hostMounts.length === 0 &&
+                  'Docker 未运行时，工作区会建在宿主机上。'}
                 {inheritsHostClaude
                   ? `运行位置只决定命令在哪里执行。该智能体会将完整 ~/.claude 作为用户配置层叠加，工作区仍是 cwd；宿主机 Skills：${hostSkillsMode === 'inherit' ? '全部使用' : hostSkillsMode === 'custom' ? `选择 ${selectedProfile?.runtime_policy.skills.host?.ids.length ?? 0} 项` : '不使用'}。`
                   : '运行位置只决定命令在哪里执行。该智能体使用 CKQClaw 管理的上下文与附加能力。'}

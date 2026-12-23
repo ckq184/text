@@ -467,7 +467,6 @@ export async function runPiQueryAttempt(
       if (options.shouldClose()) {
         options.log('Pi turn close requested by host; aborting query');
         closedDuringQuery = true;
-        await session.abort().catch(() => undefined);
         break;
       }
       if (options.shouldInterrupt()) {
@@ -477,7 +476,6 @@ export async function runPiQueryAttempt(
         cancelledIpcReceipts = cancelled
           .map((message) => message.receipt)
           .filter((receipt): receipt is IpcDeliveryReceipt => !!receipt);
-        await session.abort().catch(() => undefined);
         break;
       }
 
@@ -564,21 +562,18 @@ export async function runPiQueryAttempt(
       }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    if (finalizedByWatchdog) {
-      // Pi's abort() waits for idle, and a stalled run may never get there:
-      // bound abort and prompt settlement together so the runner returns to
-      // reading IPC input and close/drain sentinels.
-      let settleTimer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        Promise.all([
-          session.abort().catch(() => undefined),
-          promptPromise.catch(() => undefined),
-        ]),
-        new Promise((resolve) => {
-          settleTimer = setTimeout(resolve, settleMs);
-        }),
-      ]);
-      clearTimeout(settleTimer);
+    if (closedDuringQuery || interruptedDuringQuery || finalizedByWatchdog) {
+      // Pi ignores an abort that arrives before its run has started, so repeat
+      // it until the prompt settles. A stalled run may never settle: give up
+      // after settleMs, except on a user stop, where the runner lives on and
+      // must not leave the stopped run working in the background.
+      const deadline = interruptedDuringQuery
+        ? Number.POSITIVE_INFINITY
+        : Date.now() + settleMs;
+      while (!promptDone && Date.now() < deadline) {
+        void session.abort().catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
     } else {
       await promptPromise.catch(() => undefined);
     }

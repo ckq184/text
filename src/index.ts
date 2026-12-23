@@ -481,6 +481,12 @@ function advanceNextPullCursorOnly(
   saveState();
 }
 
+function advanceGlobalCursor(cursor: MessageCursor): void {
+  if (!isCursorAfter(cursor, getGlobalMessageCursor())) return;
+  setGlobalMessageCursor(cursor);
+  saveState();
+}
+
 /**
  * Advance cursors to `candidate`, never regressing behind existing position.
  *
@@ -881,14 +887,7 @@ function injectPreparedFollowUp(
   );
 
   if (result === 'sent') {
-    const deliveryUpdatedAt = new Date().toISOString();
-    const released = releaseQueuedFollowUp(
-      item.chat_jid,
-      item.id,
-      runId,
-      deliveryUpdatedAt,
-    );
-    if (!released) {
+    if (!releaseFollowUp(item, runId)) {
       logger.error(
         { chatJid: item.chat_jid, messageId: item.id, runId },
         'Follow-up was injected but its durable queue claim could not be released',
@@ -897,22 +896,18 @@ function injectPreparedFollowUp(
     if (deliveryTarget) {
       advanceNextPullCursorOnly(item.chat_jid, deliveryTarget.cursor);
     }
-    broadcastFollowUpUpdate(
-      item.chat_jid,
-      released
-        ? {
-            id: item.id,
-            delivery_status: 'released',
-            delivery_run_id: runId,
-            delivery_updated_at: deliveryUpdatedAt,
-          }
-        : undefined,
-    );
     return 'sent';
   }
 
   // The runner disappeared between preparation and injection. Make the row
   // visible to the normal cold-start reader so it can be recovered safely.
+  releaseFollowUp(item, runId);
+  enqueueReleasedFollowUp(item);
+  return 'no_active';
+}
+
+/** Release a claimed follow-up to the runner and tell open pages. */
+function releaseFollowUp(item: QueuedFollowUp, runId: string): boolean {
   const deliveryUpdatedAt = new Date().toISOString();
   const released = releaseQueuedFollowUp(
     item.chat_jid,
@@ -931,14 +926,35 @@ function injectPreparedFollowUp(
         }
       : undefined,
   );
+  return released !== null;
+}
+
+/**
+ * Claim the next queued message. The claim may stamp it as the newest one, so
+ * the global cursor moves with it: the message loop must not deliver it again.
+ */
+function claimFollowUp(chatJid: string, runId: string): QueuedFollowUp | null {
+  const item = claimNextQueuedFollowUp(chatJid, runId);
+  if (item) advanceGlobalCursor({ timestamp: item.timestamp, id: item.id });
+  return item;
+}
+
+/** Hand the next queued message of a chat without a runner to a new one. */
+function coldStartNextFollowUp(chatJid: string): void {
+  const runId = `recovery:${crypto.randomUUID()}`;
+  const item = claimFollowUp(chatJid, runId);
+  if (!item) return;
+  releaseFollowUp(item, runId);
   enqueueReleasedFollowUp(item);
-  return 'no_active';
 }
 
 async function dispatchNextQueuedFollowUp(chatJid: string): Promise<void> {
   const reservedRunId = queue.reserveNextQuery(chatJid);
-  if (!reservedRunId) return;
-  const item = claimNextQueuedFollowUp(chatJid, reservedRunId);
+  if (!reservedRunId) {
+    if (queue.canStartFollowUp(chatJid)) coldStartNextFollowUp(chatJid);
+    return;
+  }
+  const item = claimFollowUp(chatJid, reservedRunId);
   if (!item) {
     queue.releaseQueryReservation(chatJid, reservedRunId);
     return;
@@ -1127,11 +1143,7 @@ function interruptAndRunFollowUp(
 
 function recoverDurableFollowUps(): void {
   for (const chatJid of getQueuedFollowUpChatJids()) {
-    const recoveryRunId = `recovery:${crypto.randomUUID()}`;
-    const item = claimNextQueuedFollowUp(chatJid, recoveryRunId);
-    if (!item) continue;
-    releaseQueuedFollowUp(chatJid, item.id, recoveryRunId);
-    enqueueReleasedFollowUp(item);
+    coldStartNextFollowUp(chatJid);
   }
 }
 
@@ -7842,6 +7854,9 @@ async function processAgentConversation(
         // IDLE_TIMEOUT; without this, refreshing the page during the warm window
         // restores a zombie「生成中」spinner from the stale agent snapshot.
         clearStreamingSnapshot(virtualChatJid);
+        // Saved above. Left in place, stopping the next turn before its first
+        // text would save this reply again as an interrupted partial.
+        agentStreamingAccText = '';
 
         // Spawn agents are fire-and-forget: close after first reply to free process slot.
         // Conversation agents stay warm and are reclaimed by IDLE_TIMEOUT — closing them
@@ -8957,12 +8972,7 @@ async function main(): Promise<void> {
     advanceCursors,
     advanceNextPullCursorOnly,
     completeOutOfBandMessage,
-    advanceGlobalCursor: (cursor: MessageCursor) => {
-      if (isCursorAfter(cursor, getGlobalMessageCursor())) {
-        setGlobalMessageCursor(cursor);
-        saveState();
-      }
-    },
+    advanceGlobalCursor,
     reloadChannelAccount: reloadChannelAccountById,
     disconnectChannelAccount: disconnectChannelAccountById,
     testChannelAccount: testChannelAccountCredentials,

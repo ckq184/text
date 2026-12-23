@@ -64,6 +64,7 @@ import {
 } from '../../utils/workspaceLastAgent';
 import { CHANNEL_LABEL } from '../settings/channel-meta';
 import { getAgentProfileDisplayName } from '../../utils/agent-product';
+import { getMessagePreview } from '../../lib/message-presentation';
 import { normalizeInteractionMode } from '../../lib/interaction-mode';
 import { WorkspaceInteractionModeDialog } from './WorkspaceInteractionModeDialog';
 
@@ -95,6 +96,9 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     if (panelOpen) setPanelEverOpened(true);
   }, [panelOpen]);
   const [mobileContextOpen, setMobileContextOpen] = useState(false);
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
+    null,
+  );
   const [contextPanelView, setContextPanelView] = useState<'files' | 'env'>(
     'files',
   );
@@ -161,6 +165,10 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   // Individual selectors: avoid re-renders from unrelated store changes (e.g. streaming)
   const group = useChatStore((s) => s.groups[groupJid]);
   const groupMessages = useChatStore((s) => s.messages[groupJid]);
+  // `group.lastMessage` is only as fresh as the last list load.
+  const lastMainContent = [...(groupMessages ?? [])]
+    .reverse()
+    .find((message) => message.sender !== '__system__')?.content;
   const isWaiting = useChatStore((s) => !!s.waiting[groupJid]);
   const mainInterrupted = useChatStore(
     (s) => !!s.streaming[groupJid]?.interrupted,
@@ -620,14 +628,17 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
         });
         return;
       }
-      void deleteAgentAction(groupJid, id).then((ok) => {
-        if (!ok) {
-          toast.error(useChatStore.getState().error || '删除会话失败');
-        }
-      });
+      setDeletingSessionId(id);
     },
-    [agents, deleteAgentAction, groupJid],
+    [agents],
   );
+
+  const confirmDeleteSession = async () => {
+    if (!deletingSessionId) return;
+    const ok = await deleteAgentAction(groupJid, deletingSessionId);
+    setDeletingSessionId(null);
+    if (!ok) toast.error(useChatStore.getState().error || '删除会话失败');
+  };
 
   // --- Drag resize handlers (mouse + touch) ---
   const startDrag = useCallback(
@@ -748,7 +759,9 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       isTopicWorkspace={isTopicWorkspace}
       title={isHome ? '直接对话' : group.name}
       mainLabel={isHome ? `${agentProfileLabel} 对话` : `${group.name} 对话`}
-      mainMeta={group.lastMessage || '暂无消息'}
+      mainMeta={
+        getMessagePreview(lastMainContent ?? group.lastMessage) || '暂无消息'
+      }
       onClose={mobile ? onBack : undefined}
       onSelectSession={(id) => {
         selectTab(id);
@@ -766,7 +779,8 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   );
 
   const handleContextPanelToggle = () => {
-    if (window.matchMedia('(min-width: 1024px)').matches) {
+    // Same breakpoint as the inline panel (`xl`); narrower screens get a sheet.
+    if (window.matchMedia('(min-width: 1280px)').matches) {
       setPanelOpen((open) => !open);
     } else {
       setMobileContextOpen(true);
@@ -1246,7 +1260,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
 
       <aside
         className={cn(
-          'hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out lg:flex',
+          'hidden h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out xl:flex',
           panelOpen ? 'w-80 border-l border-border/70' : 'w-0',
         )}
         aria-hidden={!panelOpen}
@@ -1322,6 +1336,16 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
       </Sheet>
 
       {/* Reset session confirm dialog */}
+      <ConfirmDialog
+        open={deletingSessionId !== null}
+        onClose={() => setDeletingSessionId(null)}
+        onConfirm={() => void confirmDeleteSession()}
+        title="删除会话"
+        message={`确认删除会话「${agents.find((item) => item.id === deletingSessionId)?.name ?? ''}」？聊天记录会一起删除，无法恢复。`}
+        confirmText="删除"
+        confirmVariant="danger"
+      />
+
       <ConfirmDialog
         open={showResetConfirm}
         onClose={() => setShowResetConfirm(false)}

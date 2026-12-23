@@ -1,10 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { groupLabel } from '../web/src/lib/group-label';
+import { getMessagePreview } from '../web/src/lib/message-presentation';
 
 const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
+
+describe('ISSUE-47 list labels', () => {
+  test('a preview leaves out folded reasoning, closed or cut off', () => {
+    expect(
+      getMessagePreview(
+        '<details>\n<summary>x</summary>\n想法</details>\n\n你好\n世界',
+      ),
+    ).toBe('你好 世界');
+    expect(getMessagePreview('开头 <details><summary>x')).toBe('开头');
+    expect(getMessagePreview(undefined)).toBe('');
+    expect(getMessagePreview('query_interrupted')).toBe('已停止');
+  });
+
+  test('the monitor shows workspace names instead of internal ids', () => {
+    const groups = { 'web:a': { name: '工作区甲' } };
+    expect(groupLabel(groups, 'web:a')).toBe('工作区甲');
+    expect(groupLabel(groups, 'web:a#agent:1')).toBe('工作区甲（子会话）');
+    expect(groupLabel(groups, 'web:a#task:1')).toBe('工作区甲（定时任务）');
+    expect(groupLabel(groups, 'web:gone')).toBe('web:gone');
+  });
+});
 
 describe('session sidebar copy', () => {
   test('uses useful empty-state copy without repeating context implementation details', () => {
@@ -14,7 +37,9 @@ describe('session sidebar copy', () => {
     expect(sidebar).not.toContain('使用独立上下文');
     expect(sidebar).toContain("messagePreview(session) || '暂无消息'");
     expect(sidebar).not.toContain("messagePreview(session) || '独立上下文'");
-    expect(chatView).toContain("mainMeta={group.lastMessage || '暂无消息'}");
+    expect(chatView).toContain(
+      "getMessagePreview(lastMainContent ?? group.lastMessage) || '暂无消息'",
+    );
   });
 
   test('keeps Web session creation available alongside channel-native topics', () => {

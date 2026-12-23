@@ -560,6 +560,22 @@ describe('GroupQueue IPC delivery receipts', () => {
     ]);
   });
 
+  test('ISSUE-46: requeueing after an exit leaves no drain signal for the next runner', async () => {
+    await startRunner();
+    // Stay stopped after this run: only the leftover signal matters here.
+    queue.setProcessMessagesFn(() => new Promise(() => {}));
+    queue.setOnUnacknowledgedIpcDeliveries(() =>
+      queue.enqueueMessageCheck(JID),
+    );
+    inject('m1', ['m1']);
+
+    releaseRun?.();
+    await tick();
+    await tick();
+
+    expect(fs.existsSync(path.join(inputDir(), '_drain'))).toBe(false);
+  });
+
   test('newer batch stays blocked until an older batch closes the DB prefix', async () => {
     await startRunner();
     let committedId = 'm0';

@@ -23,7 +23,7 @@ import { sendImWithRetry } from './send.js';
 import { getImDeliveryHost } from './host.js';
 
 const CHANNEL_MANUAL_RECONCILIATION_NOTICE =
-  '⚠️ 上一次回复在部分内容已送达后异常中断。为避免重复发送，系统已停止自动重放；可能仍有附件或结论未送达，请重新发起请求并核对附件与结论是否送达。';
+  '⚠️ 上一次回复异常中断，内容可能只送达了一部分，也可能完全没有送达。为避免重复发送，系统已停止自动重放；请核对附件与结论是否送达，需要时重新发起请求。';
 
 /**
  * Surface a crash-after-delivery fence to the exact native route. The notice

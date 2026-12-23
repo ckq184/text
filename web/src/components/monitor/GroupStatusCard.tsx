@@ -1,5 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { groupLabel } from '../../lib/group-label';
+import { useGroupsStore } from '../../stores/groups';
 import { ProviderSwitcher } from './ProviderSwitcher';
 
 interface GroupStatusCardProps {
@@ -17,12 +19,13 @@ interface GroupStatusCardProps {
 }
 
 export function GroupStatusCard({ group }: GroupStatusCardProps) {
+  const groups = useGroupsStore((state) => state.groups);
   return (
     <Card>
       <CardContent>
         <div className="flex items-center justify-between mb-2">
           <span className="text-sm font-medium text-foreground truncate mr-2">
-            {group.jid}
+            {groupLabel(groups, group.jid)}
           </span>
           {group.active ? (
             <Badge

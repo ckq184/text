@@ -638,22 +638,37 @@ export function claimNextQueuedFollowUp(
      ORDER BY delivery_priority ASC, timestamp ASC, id ASC
      LIMIT 1`,
   );
+  // Runners read by a (timestamp, id) cursor. A message handled while this one
+  // waited has moved that cursor past it, so the claim stamps it as the newest.
+  const selectNewest = getDatabase().prepare(
+    `SELECT MAX(timestamp) AS newest FROM messages
+     WHERE chat_jid = ? AND id <> ? AND is_from_me = 0
+       AND COALESCE(delivery_status, '') NOT IN ('queued', 'promoting', 'cancelled')`,
+  );
   const update = getDatabase().prepare(
     `UPDATE messages
      SET delivery_status = 'promoting', delivery_run_id = ?,
-         delivery_updated_at = ?
+         delivery_updated_at = ?, timestamp = ?
      WHERE chat_jid = ? AND id = ? AND delivery_status = 'queued'`,
   );
   return getDatabase().transaction(() => {
     const row = select.get(chatJid) as Record<string, unknown> | undefined;
     if (!row) return null;
+    const id = String(row.id);
+    const { newest } = selectNewest.get(chatJid, id) as {
+      newest: string | null;
+    };
+    const timestamp = stampAfter(newest, String(row.timestamp));
     const result = update.run(
       runId,
       new Date().toISOString(),
+      timestamp,
       chatJid,
-      String(row.id),
+      id,
     );
-    return result.changes === 1 ? normalizeQueuedFollowUpRow(row) : null;
+    return result.changes === 1
+      ? normalizeQueuedFollowUpRow({ ...row, timestamp })
+      : null;
   })();
 }
 
@@ -755,7 +770,12 @@ export function inboundMessageTimestamp(
       'SELECT MAX(timestamp) AS newest FROM messages WHERE chat_jid = ? AND is_from_me = 0',
     )
     .get(chatJid) as { newest: string | null };
-  if (!newest || newest < sentAt) return sentAt;
+  return stampAfter(newest, sentAt);
+}
+
+/** Keep `timestamp` unless `newest` already reached it; then move past both. */
+function stampAfter(newest: string | null, timestamp: string): string {
+  if (!newest || newest < timestamp) return timestamp;
   return new Date(Math.max(Date.now(), Date.parse(newest) + 1)).toISOString();
 }
 

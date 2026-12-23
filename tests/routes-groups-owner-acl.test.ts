@@ -277,6 +277,37 @@ describe('PATCH /:jid execution mode runtime boundary', () => {
   });
 });
 
+describe('DELETE /:jid/messages/:messageId', () => {
+  test('ISSUE-47: deletes a message stored under a sub-session address', async () => {
+    const jid = 'web:delete-message';
+    const virtualJid = `${jid}#agent:agent-1`;
+    db.setRegisteredGroup(jid, {
+      name: 'Delete message',
+      folder: 'delete-message',
+      added_at: new Date().toISOString(),
+      created_by: ADMIN_ID,
+    } as any);
+    db.ensureChatExists(virtualJid);
+    db.storeMessageDirect(
+      'm1',
+      virtualJid,
+      'u',
+      'User',
+      'hi',
+      new Date().toISOString(),
+      false,
+    );
+    const remove = () =>
+      groupRoutes.request(`/${encodeURIComponent(virtualJid)}/messages/m1`, {
+        method: 'DELETE',
+      });
+    expect((await remove()).status).toBe(200);
+    expect(db.getMessage(virtualJid, 'm1')).toBeNull();
+    expect((await remove()).status).toBe(404);
+    db.deleteRegisteredGroup(jid);
+  });
+});
+
 describe('DELETE /:jid blocks channel_mounts-bound workspaces', () => {
   const JID = 'web:mounted-delete-block';
   const FOLDER = 'mounted-delete-block';

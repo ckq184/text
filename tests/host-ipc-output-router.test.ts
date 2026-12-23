@@ -294,6 +294,11 @@ describe('host IPC primary output routing', () => {
     expect(main).toMatch(
       /agentStreamingAccText\s*=\s*agentAnswerProjection\.visibleAnswerText;/,
     );
+    // ISSUE-47: a finished sub-session reply must not be saved again when the
+    // next turn is stopped before its first text.
+    expect(main).toMatch(
+      /clearStreamingSnapshot\(virtualChatJid\);\n(?:\s*\/\/.*\n)+\s*agentStreamingAccText = '';/,
+    );
     expect(main).not.toContain(
       'streamingAccumulatedText = answerProjection.answerText;',
     );

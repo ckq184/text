@@ -82,6 +82,9 @@
 | [ISSUE-42](ISSUE-42-feishu-retry-followup.md)                            | 飞书入库重试可能使追问被处理两次                                     | P3     | 无                  | 否                   | 已完成 |
 | [ISSUE-43](ISSUE-43-zip-deep-directory-memory.md)                        | 层级极深的技能压缩包会耗尽内存                                       | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-44](ISSUE-44-dependency-advisories.md)                            | 升级有公开漏洞的依赖                                                 | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-45](ISSUE-45-stop-does-not-reach-runner.md)                       | 点停止后命令继续跑，会话长时间卡住                                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-46](ISSUE-46-queued-follow-up-lost.md)                            | 排队的消息可能永远没有回复                                           | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-47](ISSUE-47-smoke-test-ui-fixes.md)                              | 冒烟测试发现的界面与提示问题                                         | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

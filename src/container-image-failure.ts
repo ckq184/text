@@ -48,6 +48,13 @@ export function isDockerDaemonUnavailableExit(
   return DAEMON_UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(stderr));
 }
 
+/** Runner startup errors from provider-runtime.ts: no usable model is set up. */
+const MODEL_NOT_CONFIGURED_PATTERN =
+  /provider requires ANTHROPIC_BASE_URL|ANTHROPIC_MODEL is required|Official Anthropic endpoints are no longer supported/;
+
+export const MODEL_NOT_CONFIGURED_USER_NOTICE =
+  '⚠️ 还没有可用的模型，本次处理已停止。请到「设置 → 模型服务」添加或检查模型配置，然后重新发送消息。';
+
 export interface ContainerEnvironmentNotice {
   key: string;
   text: string;
@@ -67,6 +74,12 @@ export function containerEnvironmentFailureNotice(
     return {
       key: 'docker-daemon-unavailable',
       text: DOCKER_DAEMON_UNAVAILABLE_USER_NOTICE,
+    };
+  }
+  if (MODEL_NOT_CONFIGURED_PATTERN.test(errorDetail)) {
+    return {
+      key: 'model-not-configured',
+      text: MODEL_NOT_CONFIGURED_USER_NOTICE,
     };
   }
   return null;

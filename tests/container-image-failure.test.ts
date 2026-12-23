@@ -1,3 +1,8 @@
+import {
+  BASE_URL_REQUIRED_MESSAGE,
+  MODEL_REQUIRED_MESSAGE,
+  OFFICIAL_ENDPOINT_UNSUPPORTED_MESSAGE,
+} from '../container/agent-runner/src/provider-runtime.js';
 import { describe, test, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -328,5 +333,19 @@ describe('containerEnvironmentFailureNotice（NEW-04：主路径按前缀取告�
     ).toBeNull();
     expect(containerEnvironmentFailureNotice('context_overflow: x')).toBeNull();
     expect(containerEnvironmentFailureNotice('')).toBeNull();
+  });
+});
+
+describe('ISSUE-47: a missing model is reported instead of retried', () => {
+  test.each([
+    BASE_URL_REQUIRED_MESSAGE,
+    MODEL_REQUIRED_MESSAGE,
+    OFFICIAL_ENDPOINT_UNSUPPORTED_MESSAGE,
+  ])('%s', (message) => {
+    expect(
+      containerEnvironmentFailureNotice(
+        `Host Agent exited with code 1: [agent-runner] ${message}`,
+      )?.key,
+    ).toBe('model-not-configured');
   });
 });

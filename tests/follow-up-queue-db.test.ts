@@ -121,6 +121,56 @@ describe('durable follow-up queue', () => {
     expect(db.getMessagesSince(jid, { timestamp: '', id: '' })).toEqual([]);
   });
 
+  test('ISSUE-46: a claimed message the cursor already passed stays readable', () => {
+    const jid = 'web:follow-up-overtaken-test';
+    db.ensureChatExists(jid);
+    const at = (seconds: number) =>
+      new Date(
+        Date.parse('2026-07-20T03:00:00.000Z') + seconds * 1000,
+      ).toISOString();
+    const store = (id: string, seconds: number, queued: boolean) =>
+      db.storeMessageDirect(id, jid, 'user-1', 'User', id, at(seconds), false, {
+        meta: queued
+          ? {
+              deliveryMode: 'queue',
+              deliveryStatus: 'queued',
+              deliveryRunId: 'run-current',
+            }
+          : undefined,
+      });
+    store('waiting-1', 1, true);
+    store('waiting-2', 2, true);
+    store('handled-later', 9, false);
+
+    // The runner handled the later message, so its cursor is past both.
+    let cursor = { timestamp: at(9), id: 'handled-later' };
+    for (const id of ['waiting-1', 'waiting-2']) {
+      const claimed = db.claimNextQueuedFollowUp(jid, 'run-next')!;
+      expect(claimed.id).toBe(id);
+      db.releaseQueuedFollowUp(jid, id, 'run-next');
+      const readable = db.getMessagesSince(jid, cursor);
+      expect(readable.map((item) => item.id)).toEqual([id]);
+      expect(readable[0].timestamp).toBe(claimed.timestamp);
+      cursor = { timestamp: claimed.timestamp, id };
+    }
+  });
+
+  test('ISSUE-46: a message nothing overtook keeps its send time', () => {
+    const jid = 'web:follow-up-in-order-test';
+    const timestamp = '2026-07-20T04:00:00.000Z';
+    db.ensureChatExists(jid);
+    db.storeMessageDirect('only', jid, 'u', 'User', 'only', timestamp, false, {
+      meta: {
+        deliveryMode: 'queue',
+        deliveryStatus: 'queued',
+        deliveryRunId: 'run-current',
+      },
+    });
+    expect(db.claimNextQueuedFollowUp(jid, 'run-next')?.timestamp).toBe(
+      timestamp,
+    );
+  });
+
   test('edits and reorders normal queued messages without releasing them', () => {
     const jid = 'web:follow-up-manage-test';
     db.ensureChatExists(jid);
