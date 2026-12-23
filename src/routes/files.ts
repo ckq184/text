@@ -20,6 +20,7 @@ import {
 } from '../file-route-paths.js';
 import { MAX_FILE_SIZE_MB } from '../config.js';
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -720,58 +721,32 @@ fileRoutes.put('/:jid/files/content/:path', authMiddleware, async (c) => {
     } catch (err: any) {
       if (err && err.code !== 'ENOENT') throw err;
     }
-    const tmp = `${absolutePath}.tmp`;
-    // 用 fs.writeFileSync(fd, ...) 让 Node 内置循环处理 partial-write
-    // (NFS / 容器 IO 限流 / 磁盘满边界都可能 short-write 导致内容截断)。
-    // 配合 O_NOFOLLOW + O_EXCL 防 symlink 预放（Windows 不支持 NOFOLLOW，
-    // 走 fallback writeFileSync，由前置 lstat 守住 leaf）。
-    // tmp 失败务必 unlink，否则下次同文件 PUT 在 O_EXCL 处永久 EEXIST 锁死；
-    // rename 阶段失败也走 finally 清理。
+    // 随机名 + O_EXCL/O_NOFOLLOW 独占创建（Windows 无 NOFOLLOW，O_EXCL 同样
+    // 拒绝预放链接）。短固定前缀，避免长文件名超出 255 字节。
+    const tmp = path.join(
+      path.dirname(absolutePath),
+      `.ckq-save-${randomBytes(8).toString('hex')}.tmp`,
+    );
     const noFollowFlag = (fs.constants as { O_NOFOLLOW?: number }).O_NOFOLLOW;
+    const mode = stats.mode & 0o777;
+    const fd = fs.openSync(
+      tmp,
+      fs.constants.O_WRONLY |
+        fs.constants.O_CREAT |
+        fs.constants.O_EXCL |
+        (noFollowFlag ?? 0),
+      mode,
+    );
+    // 走到这里 tmp 一定是本请求创建的，失败时只清理它。
     let renameOk = false;
     try {
-      if (noFollowFlag !== undefined) {
-        const flags =
-          fs.constants.O_WRONLY |
-          fs.constants.O_CREAT |
-          fs.constants.O_TRUNC |
-          fs.constants.O_EXCL |
-          noFollowFlag;
-        let fd: number | null = null;
-        try {
-          fd = fs.openSync(tmp, flags, 0o644);
-          // writeFileSync 接受 fd，内部循环处理 short-write
-          fs.writeFileSync(fd, body.content, 'utf-8');
-        } finally {
-          if (fd !== null) {
-            try {
-              fs.closeSync(fd);
-            } catch {
-              /* ignore */
-            }
-          }
-        }
-      } else {
-        // Windows fallback：用 'wx' 等价的 O_EXCL 创建避免覆写预放 symlink。
-        try {
-          fs.writeFileSync(tmp, body.content, {
-            encoding: 'utf-8',
-            flag: 'wx',
-            mode: 0o644,
-          });
-        } catch (err: any) {
-          if (err && err.code === 'EEXIST') {
-            // 旧 tmp 残留：删后重试一次。
-            fs.unlinkSync(tmp);
-            fs.writeFileSync(tmp, body.content, {
-              encoding: 'utf-8',
-              flag: 'wx',
-              mode: 0o644,
-            });
-          } else {
-            throw err;
-          }
-        }
+      try {
+        // writeFileSync 接受 fd，内部循环处理 short-write
+        fs.writeFileSync(fd, body.content, 'utf-8');
+        // open 的 mode 受 umask 影响，显式沿用原文件权限。
+        fs.fchmodSync(fd, mode);
+      } finally {
+        fs.closeSync(fd);
       }
       fs.renameSync(tmp, absolutePath);
       renameOk = true;
