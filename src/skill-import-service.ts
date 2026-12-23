@@ -489,7 +489,8 @@ export function importSkillsFromZip(options: {
       validateArchiveEntryName(entry.entryName);
       if (isSymlinkMode(entry.attr))
         throw new Error('ZIP archives cannot contain symbolic links');
-      expandedBytes += entry.header.size;
+      // 声明大小可造假：压缩条目超过声明值时 adm-zip 报错，未压缩条目按实际数据长度写出。
+      expandedBytes += Math.max(entry.header.size, entry.header.compressedSize);
       if (expandedBytes > MAX_EXPANDED_BYTES) {
         throw new Error('ZIP archive is too large after extraction');
       }
