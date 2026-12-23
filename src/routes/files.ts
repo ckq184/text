@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
+import { createUploadBodyLimit } from '../http-upload-policy.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -251,109 +252,119 @@ fileRoutes.get('/:jid/files', authMiddleware, (c) => {
   }
 });
 
+// shortcut: one request may carry several files, so the total is capped at ten
+// full-size ones; raise it if a client batches more. The web client sends one.
+const workspaceUploadBodyLimit = createUploadBodyLimit(MAX_FILE_SIZE * 10);
+
 // POST /api/groups/:jid/files - 上传文件
-fileRoutes.post('/:jid/files', authMiddleware, async (c) => {
-  const jid = c.req.param('jid');
+fileRoutes.post(
+  '/:jid/files',
+  authMiddleware,
+  workspaceUploadBodyLimit,
+  async (c) => {
+    const jid = c.req.param('jid');
 
-  const group = getRegisteredGroup(jid);
-  if (!group) {
-    return c.json({ error: 'Group not found' }, 404);
-  }
-
-  const rootOverride = getFileRootOverride(group);
-
-  try {
-    const body = await c.req.parseBody({ all: true });
-    const targetPath = (typeof body.path === 'string' ? body.path : '') || '';
-    const files = body.files;
-
-    if (!files) {
-      return c.json({ error: 'No files provided' }, 400);
+    const group = getRegisteredGroup(jid);
+    if (!group) {
+      return c.json({ error: 'Group not found' }, 404);
     }
 
-    // 支持单文件和多文件上传
-    const fileList = Array.isArray(files) ? files : [files];
-    const uploadedFiles: string[] = [];
+    const rootOverride = getFileRootOverride(group);
 
-    for (const file of fileList) {
-      if (!(file instanceof File)) continue;
+    try {
+      const body = await c.req.parseBody({ all: true });
+      const targetPath = (typeof body.path === 'string' ? body.path : '') || '';
+      const files = body.files;
 
-      // 检查文件大小
-      if (file.size > MAX_FILE_SIZE) {
-        return c.json(
-          {
-            error: `File ${file.name} exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`,
-          },
-          400,
+      if (!files) {
+        return c.json({ error: 'No files provided' }, 400);
+      }
+
+      // 支持单文件和多文件上传
+      const fileList = Array.isArray(files) ? files : [files];
+      const uploadedFiles: string[] = [];
+
+      for (const file of fileList) {
+        if (!(file instanceof File)) continue;
+
+        // 检查文件大小
+        if (file.size > MAX_FILE_SIZE) {
+          return c.json(
+            {
+              error: `File ${file.name} exceeds maximum size of ${MAX_FILE_SIZE_MB}MB`,
+            },
+            400,
+          );
+        }
+
+        // 验证文件名，防止路径遍历攻击
+        if (file.name.includes('..') || file.name.startsWith('/')) {
+          return c.json({ error: `Invalid file name: ${file.name}` }, 400);
+        }
+
+        // 禁止写入系统路径
+        const relativeFilePath = path.join(targetPath, file.name);
+        if (isSystemPath(targetPath) || isSystemPath(relativeFilePath)) {
+          return c.json({ error: 'Cannot upload to system path' }, 403);
+        }
+
+        // 验证目标路径 + 文件名的完整路径（防止 file.name 含 ../../ 绕过）
+        const fullRelativePath = path.join(targetPath, file.name);
+        const targetFilePath = validateAndResolvePath(
+          group.folder,
+          fullRelativePath,
+          rootOverride,
         );
-      }
+        const targetDir = path.dirname(targetFilePath);
 
-      // 验证文件名，防止路径遍历攻击
-      if (file.name.includes('..') || file.name.startsWith('/')) {
-        return c.json({ error: `Invalid file name: ${file.name}` }, 400);
-      }
+        // 确保目标目录存在
+        if (!fs.existsSync(targetDir)) {
+          fs.mkdirSync(targetDir, { recursive: true });
+        }
 
-      // 禁止写入系统路径
-      const relativeFilePath = path.join(targetPath, file.name);
-      if (isSystemPath(targetPath) || isSystemPath(relativeFilePath)) {
-        return c.json({ error: 'Cannot upload to system path' }, 403);
-      }
-
-      // 验证目标路径 + 文件名的完整路径（防止 file.name 含 ../../ 绕过）
-      const fullRelativePath = path.join(targetPath, file.name);
-      const targetFilePath = validateAndResolvePath(
-        group.folder,
-        fullRelativePath,
-        rootOverride,
-      );
-      const targetDir = path.dirname(targetFilePath);
-
-      // 确保目标目录存在
-      if (!fs.existsSync(targetDir)) {
-        fs.mkdirSync(targetDir, { recursive: true });
-      }
-
-      // 写入文件：用 O_NOFOLLOW 防 leaf TOCTOU——validateAndResolvePath 与
-      // writeFileSync 之间，对 RW 工作区有写权限的 agent 可以临时把
-      // targetFilePath 替换成符号链接指向系统敏感路径，让上传的内容写到
-      // workspace 之外。父目录被换成 symlink 的场景仍依赖 validateAndResolvePath
-      // 的 ancestor realpath 校验拦截，但 leaf 由 O_NOFOLLOW 强保护。
-      // 用 fs.writeFileSync(fd, ...) 让 Node 内置循环处理 short-write。
-      const buffer = await file.arrayBuffer();
-      const data = Buffer.from(buffer);
-      const noFollowFlag = (fs.constants as { O_NOFOLLOW?: number }).O_NOFOLLOW;
-      if (noFollowFlag !== undefined) {
-        const flags =
-          fs.constants.O_WRONLY |
-          fs.constants.O_CREAT |
-          fs.constants.O_TRUNC |
-          noFollowFlag;
-        let fd: number | null = null;
-        try {
-          fd = fs.openSync(targetFilePath, flags, 0o644);
-          fs.writeFileSync(fd, data);
-        } finally {
-          if (fd !== null) {
-            try {
-              fs.closeSync(fd);
-            } catch {
-              /* ignore */
+        // 写入文件：用 O_NOFOLLOW 防 leaf TOCTOU——validateAndResolvePath 与
+        // writeFileSync 之间，对 RW 工作区有写权限的 agent 可以临时把
+        // targetFilePath 替换成符号链接指向系统敏感路径，让上传的内容写到
+        // workspace 之外。父目录被换成 symlink 的场景仍依赖 validateAndResolvePath
+        // 的 ancestor realpath 校验拦截，但 leaf 由 O_NOFOLLOW 强保护。
+        // 用 fs.writeFileSync(fd, ...) 让 Node 内置循环处理 short-write。
+        const buffer = await file.arrayBuffer();
+        const data = Buffer.from(buffer);
+        const noFollowFlag = (fs.constants as { O_NOFOLLOW?: number })
+          .O_NOFOLLOW;
+        if (noFollowFlag !== undefined) {
+          const flags =
+            fs.constants.O_WRONLY |
+            fs.constants.O_CREAT |
+            fs.constants.O_TRUNC |
+            noFollowFlag;
+          let fd: number | null = null;
+          try {
+            fd = fs.openSync(targetFilePath, flags, 0o644);
+            fs.writeFileSync(fd, data);
+          } finally {
+            if (fd !== null) {
+              try {
+                fs.closeSync(fd);
+              } catch {
+                /* ignore */
+              }
             }
           }
+        } else {
+          fs.writeFileSync(targetFilePath, data);
         }
-      } else {
-        fs.writeFileSync(targetFilePath, data);
+
+        uploadedFiles.push(file.name);
       }
 
-      uploadedFiles.push(file.name);
+      return c.json({ success: true, files: uploadedFiles });
+    } catch (error) {
+      logger.error({ err: error }, `Failed to upload files for ${jid}`);
+      return c.json({ error: 'Failed to upload files' }, 500);
     }
-
-    return c.json({ success: true, files: uploadedFiles });
-  } catch (error) {
-    logger.error({ err: error }, `Failed to upload files for ${jid}`);
-    return c.json({ error: 'Failed to upload files' }, 500);
-  }
-});
+  },
+);
 
 // POST /api/groups/:jid/files/open-directory - 在本地文件管理器中打开目录
 fileRoutes.post('/:jid/files/open-directory', authMiddleware, async (c) => {

@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 import type { Variables } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getClientIp } from '../utils.js';
-import { avatarUploadBodyLimit } from '../http-upload-policy.js';
+import { authBodyLimit, avatarUploadBodyLimit } from '../http-upload-policy.js';
 import {
   AVATARS_DIR,
   reapAvatarFiles,
@@ -125,7 +125,7 @@ authRoutes.get('/status', (c) => {
 });
 
 // Public: initial admin setup (only when no users exist)
-authRoutes.post('/setup', async (c) => {
+authRoutes.post('/setup', authBodyLimit, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const { username: rawUsername, password } = body as {
     username?: string;
@@ -208,7 +208,7 @@ authRoutes.post('/setup', async (c) => {
   );
 });
 
-authRoutes.post('/login', async (c) => {
+authRoutes.post('/login', authBodyLimit, async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const validation = LoginSchema.safeParse(body);
   if (!validation.success) {

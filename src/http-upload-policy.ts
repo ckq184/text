@@ -8,7 +8,7 @@ export const SKILL_ARCHIVE_MAX_FILE_BYTES = 10 * 1024 * 1024;
 // stopped before Hono buffers an untrusted request body in memory.
 const MULTIPART_OVERHEAD_BYTES = 256 * 1024;
 
-function createUploadBodyLimit(maxFileBytes: number) {
+export function createUploadBodyLimit(maxFileBytes: number) {
   return bodyLimit({
     maxSize: maxFileBytes + MULTIPART_OVERHEAD_BYTES,
     onError: (c) => c.json({ error: 'Payload too large' }, 413),
@@ -21,6 +21,12 @@ export const avatarUploadBodyLimit = createUploadBodyLimit(
 export const skillArchiveUploadBodyLimit = createUploadBodyLimit(
   SKILL_ARCHIVE_MAX_FILE_BYTES,
 );
+
+// Login and first-time setup are reachable without a session.
+export const authBodyLimit = bodyLimit({
+  maxSize: 64 * 1024,
+  onError: (c) => c.json({ error: 'Payload too large' }, 413),
+});
 
 // Exported for focused middleware tests with a tiny byte budget.
 export const createUploadBodyLimitForTest = createUploadBodyLimit;

@@ -67,7 +67,7 @@
 | [ISSUE-27](ISSUE-27-first-setup-lan-exposure.md)                         | 首次注册接口默认暴露在局域网                                         | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-28](ISSUE-28-ipc-task-host-escalation.md)                         | 非 Home 来源可经 IPC 让任务在宿主机工作区执行                        | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-29](ISSUE-29-ipc-symlink-follow.md)                               | IPC 扫描跟随符号链接，可能删除 IPC 目录外的文件                      | P0     | 无                  | 否                   | 已完成 |
-| [ISSUE-30](ISSUE-30-request-body-limit.md)                               | 登录、注册与文件上传没有请求体大小上限                               | P1     | 无                  | 否                   | 进行中 |
+| [ISSUE-30](ISSUE-30-request-body-limit.md)                               | 登录、注册与文件上传没有请求体大小上限                               | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-31](ISSUE-31-late-message-skipped.md)                             | 晚入库的聊天消息不被处理                                             | P1     | 无                  | 否                   | 待领取 |
 | [ISSUE-32](ISSUE-32-signal-killed-script-success.md)                     | 被信号终止的脚本记为成功                                             | P2     | 无                  | 否                   | 待领取 |
 | [ISSUE-33](ISSUE-33-web-file-save-tmp.md)                                | 网页保存文件使用固定临时名并丢失权限                                 | P2     | 无                  | 否                   | 待领取 |
