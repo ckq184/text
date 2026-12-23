@@ -211,6 +211,7 @@ import { ConversationIndicatorLedger } from './conversation-indicator-ledger.js'
 import {
   cancelSupersededChannelTurn,
   completeChannelTurnRuntimesForOutput,
+  releaseWarmAdmissionRuntime,
   resolveChannelScopeForOutput,
 } from './channel-turn-governance.js';
 import {
@@ -2779,19 +2780,11 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       onNeedsManualReconciliation: () => {
         channelDeliveryNeedsManualReconciliation = true;
       },
-      deliverManualReconciliationNotice: ({
-        targetJid,
-        runtime,
-        presentation,
-        route,
-      }) =>
+      deliverManualReconciliationNotice: (notice) =>
         deliverChannelManualReconciliationNotice({
+          ...notice,
           logicalChatJid: chatJid,
           scopeKey: channelTurnScope(effectiveGroup.folder),
-          targetJid,
-          runtime,
-          presentation,
-          route,
         }),
       presentation: interactionMode === 'proactive' ? 'native' : 'default',
       fallbackInputId: lastProcessed.id,
@@ -2803,13 +2796,7 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
       terminalFailureLogMessage:
         'Completed input could not terminalize its channel turn ledger',
     });
-  const channelScopeForOutput = (
-    result: ContainerOutput,
-  ): {
-    inputId: string;
-    scope?: ActiveChannelOutboxScope;
-    rejected: boolean;
-  } =>
+  const channelScopeForOutput = (result: ContainerOutput) =>
     resolveChannelScopeForOutput({
       result,
       scopesByInput: channelOutboxScopesByInput,
@@ -3098,19 +3085,16 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           nextRuntime.dispose();
           return false;
         }
-        nextLifecycle =
-          publishesFrameworkAnswer(interactionMode) &&
-          nextAddress.provider === 'feishu'
-            ? nextRuntime.reserveStreamingCard()
-            : undefined;
         if (
           publishesFrameworkAnswer(interactionMode) &&
-          nextAddress.provider === 'feishu' &&
-          !nextLifecycle
+          nextAddress.provider === 'feishu'
         ) {
-          nextRuntime.retry('Unable to reserve warm streaming card');
-          nextRuntime.dispose();
-          return false;
+          nextLifecycle = nextRuntime.reserveStreamingCard();
+          if (!nextLifecycle) {
+            nextRuntime.retry('Unable to reserve warm streaming card');
+            nextRuntime.dispose();
+            return false;
+          }
         }
         nextScope = bindChannelOutboxScope(
           mainAdmissionKey,
@@ -3164,19 +3148,11 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           channelTurnRuntimes.delete(inputTurnId);
           channelOutboxScopesByInput.delete(inputTurnId);
           activeChannelOutboxScopes.unbind(mainAdmissionKey, admitted.scope);
-          if (admitted.runtime) {
-            const cardRolledBack = admitted.lifecycle
-              ? admitted.runtime.rollbackUnpublishedStreamingCardReservation()
-              : true;
-            if (cardRolledBack) {
-              admitted.runtime.retry('IPC publish failed after warm admission');
-            } else {
-              admitted.runtime.interrupt(
-                'Warm admission could not safely roll back its unpublished card',
-              );
-            }
-            admitted.runtime.dispose();
-          }
+          releaseWarmAdmissionRuntime(
+            admitted,
+            'IPC publish failed after warm admission',
+            'Warm admission could not safely roll back its unpublished card',
+          );
         },
       };
     },
@@ -6528,20 +6504,12 @@ async function processAgentConversation(
       onNeedsManualReconciliation: () => {
         agentDeliveryNeedsManualReconciliation = true;
       },
-      deliverManualReconciliationNotice: ({
-        targetJid,
-        runtime,
-        presentation,
-        route,
-      }) =>
+      deliverManualReconciliationNotice: (notice) =>
         deliverChannelManualReconciliationNotice({
+          ...notice,
           logicalChatJid: virtualChatJid,
           scopeKey: channelTurnScope(effectiveGroup.folder, agentId),
-          targetJid,
-          runtime,
           agentId,
-          presentation,
-          route,
         }),
       presentation: interactionMode === 'proactive' ? 'native' : 'default',
       fallbackInputId: lastProcessed.id,
@@ -6553,13 +6521,7 @@ async function processAgentConversation(
       terminalFailureLogMessage:
         'Completed agent input could not terminalize its channel turn ledger',
     });
-  const agentScopeForOutput = (
-    result: ContainerOutput,
-  ): {
-    inputId: string;
-    scope?: ActiveChannelOutboxScope;
-    rejected: boolean;
-  } =>
+  const agentScopeForOutput = (result: ContainerOutput) =>
     resolveChannelScopeForOutput({
       result,
       scopesByInput: agentChannelOutboxScopesByInput,
@@ -6818,19 +6780,16 @@ async function processAgentConversation(
           nextRuntime.dispose();
           return false;
         }
-        nextLifecycle =
-          publishesFrameworkAnswer(interactionMode) &&
-          nextAddress.provider === 'feishu'
-            ? nextRuntime.reserveStreamingCard()
-            : undefined;
         if (
           publishesFrameworkAnswer(interactionMode) &&
-          nextAddress.provider === 'feishu' &&
-          !nextLifecycle
+          nextAddress.provider === 'feishu'
         ) {
-          nextRuntime.retry('Unable to reserve warm agent card');
-          nextRuntime.dispose();
-          return false;
+          nextLifecycle = nextRuntime.reserveStreamingCard();
+          if (!nextLifecycle) {
+            nextRuntime.retry('Unable to reserve warm agent card');
+            nextRuntime.dispose();
+            return false;
+          }
         }
         nextScope = bindChannelOutboxScope(
           agentAdmissionKey,
@@ -6874,21 +6833,11 @@ async function processAgentConversation(
           agentAnyReplyProjectedByInput.delete(inputTurnId);
           agentGenuineReplyDeliveredByInput.delete(inputTurnId);
           activeChannelOutboxScopes.unbind(agentAdmissionKey, admitted.scope);
-          if (admitted.runtime) {
-            const cardRolledBack = admitted.lifecycle
-              ? admitted.runtime.rollbackUnpublishedStreamingCardReservation()
-              : true;
-            if (cardRolledBack) {
-              admitted.runtime.retry(
-                'IPC publish failed after warm agent admission',
-              );
-            } else {
-              admitted.runtime.interrupt(
-                'Warm agent admission could not safely roll back its unpublished card',
-              );
-            }
-            admitted.runtime.dispose();
-          }
+          releaseWarmAdmissionRuntime(
+            admitted,
+            'IPC publish failed after warm agent admission',
+            'Warm agent admission could not safely roll back its unpublished card',
+          );
         },
       };
     },

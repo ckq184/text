@@ -194,3 +194,18 @@ export async function cancelSupersededChannelTurn(input: {
   input.runtimes.delete(input.inputId);
   return true;
 }
+
+/** Undo a warm admission whose IPC publish failed. */
+export function releaseWarmAdmissionRuntime(
+  { runtime, lifecycle }: { runtime?: ChannelTurnRuntime; lifecycle?: object },
+  retryReason: string,
+  interruptReason: string,
+): void {
+  if (!runtime) return;
+  if (!lifecycle || runtime.rollbackUnpublishedStreamingCardReservation()) {
+    runtime.retry(retryReason);
+  } else {
+    runtime.interrupt(interruptReason);
+  }
+  runtime.dispose();
+}
