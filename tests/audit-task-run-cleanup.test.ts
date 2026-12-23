@@ -101,7 +101,8 @@ describe('isolated task run cleanup', () => {
       id === uuid(1)
         ? row('running', 2, 'main')
         : id === uuid(2)
-          ? row('success', 1, 'other')
+          ? // 会话已注册但在别的工作区：仍应拒绝。
+            row('success', 1, 'other', 'web:victim')
           : id === uuid(3)
             ? row('success', 1, 'main')
             : id === uuid('a')
