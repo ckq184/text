@@ -1,0 +1,120 @@
+/**
+ * ISSUE-29：IPC 扫描与回执写入不跟随容器植入的符号链接。
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, test, vi } from 'vitest';
+
+const root = fs.realpathSync(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'audit-ipc-symlink-')),
+);
+const ipc = path.join(root, 'data', 'ipc');
+
+vi.mock('../src/config.js', async (importOriginal) => ({
+  ...((await importOriginal()) as object),
+  DATA_DIR: path.join(root, 'data'),
+}));
+vi.mock('../src/logger.js', () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
+vi.mock('../src/db.js', () => ({
+  deleteMessagesForChatJid: vi.fn(),
+  deleteSession: vi.fn(),
+  finalizeTaskRunNotificationIfPending: vi.fn(),
+  getHomeGroup: () => undefined,
+}));
+vi.mock('../src/container-runner.js', () => ({
+  cleanupContainerTaskRuntimeEnvDirs: vi.fn(),
+}));
+
+const { runIpcWatcher, closeIpcWatchers } =
+  await import('../src/ipc/watcher.js');
+
+afterAll(() => {
+  closeIpcWatchers();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+function file(...parts: string[]): string {
+  const p = path.join(...parts);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, '{}');
+  return p;
+}
+
+function link(target: string, ...parts: string[]): void {
+  const p = path.join(...parts);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.symlinkSync(target, p);
+}
+
+describe('IPC watcher', () => {
+  test('leaves link targets alone and still consumes real files', async () => {
+    const outside = path.join(root, 'outside');
+    const victims = [
+      file(outside, 'messages', 'victim.json'),
+      file(outside, 'tasks', 'victim.json'),
+      file(outside, 'agents', 'x', 'messages', 'victim.json'),
+      file(outside, 'whole', 'messages', 'victim.json'),
+      file(outside, 'leaf', 'victim.json'),
+    ];
+    link(path.join(outside, 'messages'), ipc, 'a', 'messages');
+    link(path.join(outside, 'tasks'), ipc, 'b', 'tasks');
+    link(path.join(outside, 'agents'), ipc, 'c', 'agents');
+    link(path.join(outside, 'whole'), ipc, 'd', 'agents', 'y');
+    link(
+      path.join(outside, 'leaf', 'victim.json'),
+      ipc,
+      'e',
+      'messages',
+      'l.json',
+    );
+    const controls = [
+      'a/tasks',
+      'b/messages',
+      'c/messages',
+      'd/messages',
+      'e/messages',
+    ].map((dir) => file(ipc, dir, 'ok.json'));
+    const processTaskIpc = vi.fn(async () => {});
+
+    runIpcWatcher({
+      isShuttingDown: () => false,
+      getRegisteredGroups: () => ({}),
+      cleanupStaleIpcMessageResults: async () => {},
+      processTaskIpc,
+      writeTaskResult: vi.fn(),
+      writeIpcMessageResult: () => true,
+    } as never);
+
+    await vi.waitFor(() =>
+      expect(controls.filter((p) => fs.existsSync(p))).toEqual([]),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(victims.filter((p) => !fs.existsSync(p))).toEqual([]);
+    expect(
+      fs.lstatSync(path.join(ipc, 'e', 'messages', 'l.json')).isSymbolicLink(),
+    ).toBe(true);
+    expect(processTaskIpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IPC receipts', () => {
+  test('are not written through a symlinked directory', async () => {
+    const { writeIpcResultFile } = await import('../src/ipc/safe-ipc-fs.js');
+    const target = path.join(root, 'receipt-target');
+    fs.mkdirSync(target);
+    link(target, ipc, 'f', 'tasks');
+
+    expect(() =>
+      writeIpcResultFile(path.join(ipc, 'f', 'tasks', 'r.json'), '{}'),
+    ).toThrow();
+    expect(fs.readdirSync(target)).toEqual([]);
+
+    const ok = path.join(ipc, 'g', 'message-results', 'r.json');
+    writeIpcResultFile(ok, '{"success":true}');
+    expect(fs.readFileSync(ok, 'utf8')).toBe('{"success":true}');
+  });
+});

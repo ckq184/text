@@ -341,6 +341,7 @@ import {
   processTaskIpcImpl,
   type IpcTaskRequest,
 } from './ipc/task-dispatch.js';
+import { isRealIpcDir, writeIpcResultFile } from './ipc/safe-ipc-fs.js';
 import { testChannelAccountCredentials } from './channel-account-connectivity.js';
 import {
   buildAgentProfilePrompt,
@@ -6093,10 +6094,7 @@ function writeIpcMessageResult(
   );
   if (!resultFilePath.startsWith(`${dirResolved}${path.sep}`)) return false;
   try {
-    fs.mkdirSync(resultsDir, { recursive: true });
-    const tmpPath = `${resultFilePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(payload));
-    fs.renameSync(tmpPath, resultFilePath);
+    writeIpcResultFile(resultFilePath, JSON.stringify(payload));
     return true;
   } catch (err) {
     logger.error(
@@ -6110,6 +6108,7 @@ function writeIpcMessageResult(
 async function cleanupStaleIpcMessageResults(
   resultsDir: string,
 ): Promise<void> {
+  if (!isRealIpcDir(resultsDir)) return;
   try {
     const entries = await fs.promises.readdir(resultsDir, {
       withFileTypes: true,
@@ -6178,21 +6177,7 @@ function writeTaskResult(
     return;
   }
   try {
-    fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-    const tmpPath = `${resultFilePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
-    try {
-      fs.writeFileSync(tmpPath, JSON.stringify(payload), {
-        flag: 'wx',
-        mode: 0o600,
-      });
-      fs.renameSync(tmpPath, resultFilePath);
-    } finally {
-      try {
-        fs.unlinkSync(tmpPath);
-      } catch {
-        /* already renamed or never created */
-      }
-    }
+    writeIpcResultFile(resultFilePath, JSON.stringify(payload), 0o600);
   } catch (err) {
     logger.error(
       { tasksDir, type, requestId, err },

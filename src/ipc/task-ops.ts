@@ -35,6 +35,7 @@ import {
   MAX_TASK_PROMPT_LENGTH,
   MAX_TASK_SCRIPT_COMMAND_LENGTH,
 } from '../schemas.js';
+import { writeIpcResultFile } from './safe-ipc-fs.js';
 import { canIpcActorExecuteTask } from '../task-acl.js';
 import { getWebDeps } from '../web-context.js';
 
@@ -985,7 +986,6 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
           break;
         }
 
-        fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
         try {
           const allTasks = data.includeDeleted
             ? [...getAllTasks(), ...getDeletedTasks()]
@@ -1008,9 +1008,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
             current_run: getActiveTaskRunForTask(t.id) ?? null,
           }));
           const resultData = JSON.stringify({ success: true, tasks: taskList });
-          const tmpPath = `${resultFilePath}.tmp`;
-          fs.writeFileSync(tmpPath, resultData);
-          fs.renameSync(tmpPath, resultFilePath);
+          writeIpcResultFile(resultFilePath, resultData);
           logger.debug(
             { sourceGroup, taskCount: taskList.length },
             'Task list sent via IPC',
@@ -1020,9 +1018,7 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
             success: false,
             error: err instanceof Error ? err.message : String(err),
           });
-          const tmpPath = `${resultFilePath}.tmp`;
-          fs.writeFileSync(tmpPath, errorResult);
-          fs.renameSync(tmpPath, resultFilePath);
+          writeIpcResultFile(resultFilePath, errorResult);
           logger.error({ sourceGroup, err }, 'Failed to list tasks via IPC');
         }
       }

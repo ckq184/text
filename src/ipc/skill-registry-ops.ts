@@ -1,9 +1,9 @@
-import fs from 'fs';
 import path from 'path';
 import { logger } from '../logger.js';
 import { DATA_DIR } from '../config.js';
 import type { RegisteredGroup } from '../types.js';
 import { deleteSkillForUser, installSkillForUser } from '../routes/skills.js';
+import { writeIpcResultFile } from './safe-ipc-fs.js';
 
 // ISSUE-12 波 4 单元 4.11：register_group / install_skill / uninstall_skill
 // 三 case 体自 src/index.ts processTaskIpc 的 switch 原文搬运（原 index.ts
@@ -107,10 +107,7 @@ export async function processIpcInstallSkill(
 
     try {
       const result = await installSkillForUser(pkg);
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, JSON.stringify(result));
-      fs.renameSync(tmpPath, resultFilePath);
+      writeIpcResultFile(resultFilePath, JSON.stringify(result));
       logger.info(
         { sourceGroup, pkg, success: result.success },
         'Skill installation via IPC completed',
@@ -120,10 +117,7 @@ export async function processIpcInstallSkill(
         success: false,
         error: err instanceof Error ? err.message : String(err),
       });
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, errorResult);
-      fs.renameSync(tmpPath, resultFilePath);
+      writeIpcResultFile(resultFilePath, errorResult);
       logger.error(
         { sourceGroup, pkg, err },
         'Skill installation via IPC failed',
@@ -165,10 +159,7 @@ export async function processIpcUninstallSkill(
 
     try {
       const result = await deleteSkillForUser(skillId);
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, JSON.stringify(result));
-      fs.renameSync(tmpPath, resultFilePath);
+      writeIpcResultFile(resultFilePath, JSON.stringify(result));
       logger.info(
         { sourceGroup, skillId, success: result.success },
         'Skill uninstall via IPC completed',
@@ -178,10 +169,7 @@ export async function processIpcUninstallSkill(
         success: false,
         error: err instanceof Error ? err.message : String(err),
       });
-      const tmpPath = `${resultFilePath}.tmp`;
-      fs.mkdirSync(path.dirname(resultFilePath), { recursive: true });
-      fs.writeFileSync(tmpPath, errorResult);
-      fs.renameSync(tmpPath, resultFilePath);
+      writeIpcResultFile(resultFilePath, errorResult);
       logger.error(
         { sourceGroup, skillId, err },
         'Skill uninstall via IPC failed',

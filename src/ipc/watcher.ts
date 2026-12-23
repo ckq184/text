@@ -22,6 +22,7 @@ import {
 } from './delivery-deps.js';
 import { processIpcSendMessage } from './message-delivery.js';
 import { processIpcSendImage } from './image-delivery.js';
+import { isRealIpcDir } from './safe-ipc-fs.js';
 
 // ISSUE-12 波 4 单元 4.2：IpcWatcherManager 类、其模块级单例 ipcWatcherManager
 // 与 startIpcWatcher 函数体自 src/index.ts 原文搬运（原 index.ts 820/823-969/
@@ -331,6 +332,7 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     // Collect all IPC roots: main group dir + agents/*/ + tasks-run/*/
     // Tag agent roots with their agentId so we can route messages to virtual JIDs.
     const groupIpcRoot = path.join(ipcBaseDir, sourceGroup);
+    if (!isRealIpcDir(groupIpcRoot)) return;
     const ipcRoots: Array<{
       path: string;
       agentId: string | null;
@@ -338,9 +340,9 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     }> = [{ path: groupIpcRoot, agentId: null, taskId: null }];
     try {
       const agentsDir = path.join(groupIpcRoot, 'agents');
-      const agentEntries = await fsp.readdir(agentsDir, {
-        withFileTypes: true,
-      });
+      const agentEntries = isRealIpcDir(agentsDir)
+        ? await fsp.readdir(agentsDir, { withFileTypes: true })
+        : [];
       for (const entry of agentEntries) {
         if (entry.isDirectory()) {
           ipcRoots.push({
@@ -355,9 +357,9 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
     }
     try {
       const tasksRunDir = path.join(groupIpcRoot, 'tasks-run');
-      const taskRunEntries = await fsp.readdir(tasksRunDir, {
-        withFileTypes: true,
-      });
+      const taskRunEntries = isRealIpcDir(tasksRunDir)
+        ? await fsp.readdir(tasksRunDir, { withFileTypes: true })
+        : [];
       for (const entry of taskRunEntries) {
         if (entry.isDirectory()) {
           ipcRoots.push({
@@ -400,8 +402,20 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
 
       // Process messages from this group's IPC directory
       try {
-        const messageEntries = await fsp.readdir(messagesDir);
-        const messageFiles = messageEntries.filter((f) => f.endsWith('.json'));
+        const messageEntries = isRealIpcDir(messagesDir)
+          ? await fsp.readdir(messagesDir, { withFileTypes: true })
+          : [];
+        const messageFiles = messageEntries
+          .filter((entry) => {
+            if (!entry.name.endsWith('.json')) return false;
+            if (entry.isFile()) return true;
+            logger.warn(
+              { sourceGroup, file: entry.name },
+              'Skipped non-regular IPC message file',
+            );
+            return false;
+          })
+          .map((entry) => entry.name);
         for (const file of messageFiles) {
           const filePath = path.join(messagesDir, file);
           let messageRequestId: string | undefined;
@@ -536,9 +550,9 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
 
       // Process tasks from this group's IPC directory
       try {
-        const allEntries = await fsp.readdir(tasksDir, {
-          withFileTypes: true,
-        });
+        const allEntries = isRealIpcDir(tasksDir)
+          ? await fsp.readdir(tasksDir, { withFileTypes: true })
+          : [];
 
         // 清理孤儿结果文件（容器崩溃或超时后残留，超过 10 分钟自动删除）。
         // 名单必须覆盖 writeTaskResult 的全部写入 type（文件名 = `${type}_result_`
