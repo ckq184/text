@@ -194,6 +194,45 @@ describe('skill import service', () => {
     expect(fs.existsSync(targetRoot)).toBe(false);
   });
 
+  // adm-zip 读目录时会为每级父目录各建一份完整路径，占用随层级平方增长。
+  test.each([
+    ['too deep', 'd/'.repeat(33)],
+    ['too long', `${'n'.repeat(1025)}/`],
+  ])('rejects a %s entry name before the directory tree is built', (_, dir) => {
+    const zip = new AdmZip();
+    zip.addFile(`${dir}SKILL.md`, Buffer.from('# deep'));
+    expect(
+      importExpectingRejection(zip.toBuffer(), /too long or too deep/),
+    ).toBe(0);
+    expect(fs.existsSync(targetRoot)).toBe(false);
+  });
+
+  test('checks the entry count before reading any entry', () => {
+    const zip = new AdmZip();
+    for (let i = 0; i < 1001; i += 1) zip.addFile(`f/${i}`, Buffer.alloc(0));
+    const archive = zip.toBuffer();
+    // 破坏首条记录的名字长度：若先读条目，报的就不是条目数错误。
+    archive.writeUInt16LE(0xffff, centralRecords(archive)[0] + 28);
+    expect(importExpectingRejection(archive, /invalid number of entries/)).toBe(
+      0,
+    );
+  });
+
+  test('imports a skill nested as deep as the limit allows', () => {
+    const zip = new AdmZip();
+    zip.addFile('ok/SKILL.md', Buffer.from('---\nname: ok\n---\n'));
+    zip.addFile(`ok/${'d/'.repeat(31)}文件.md`, Buffer.from('x'));
+    const result = importSkillsFromZip({
+      archive: zip.toBuffer(),
+      archiveName: 'ok.zip',
+      targetRoot,
+    });
+    expect(result.installed).toEqual(['ok']);
+    expect(
+      fs.existsSync(path.join(targetRoot, 'ok', 'd/'.repeat(31), '文件.md')),
+    ).toBe(true);
+  });
+
   test('rejects path traversal and unsafe Git URLs before writing files', async () => {
     const zip = new AdmZip();
     zip.addFile('safe/SKILL.md', Buffer.from('# unsafe'));

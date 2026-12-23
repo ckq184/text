@@ -40,6 +40,9 @@ const MAX_EXPANDED_BYTES = 25 * 1024 * 1024;
 /** 归档条目数与目录扫描深度上限（防耗尽 inode / 深层遍历拖垮事件循环）。 */
 const MAX_ENTRIES = 1_000;
 const MAX_SCAN_DEPTH = 5;
+/** ZIP 条目名的长度与层级上限（见 zipNameDecoder）。 */
+const MAX_ENTRY_NAME_BYTES = 1_024;
+const MAX_ENTRY_NAME_DEPTH = 32;
 const MAX_GIT_REPOSITORY_BYTES = 64 * 1024 * 1024;
 /** 子进程合并输出的保留上限（防超长报错撑爆内存/日志）。 */
 const MAX_COMMAND_OUTPUT_BYTES = 64 * 1024;
@@ -197,6 +200,25 @@ function isSymlinkMode(attributes: number): boolean {
   const unixMode = (attributes >>> 16) & 0xffff;
   return (unixMode & 0xf000) === 0xa000;
 }
+
+/**
+ * adm-zip 读目录时会为每级父目录各建一份完整路径，内存随层级平方增长，读完再查已晚。
+ * 它先解码条目名，故在解码时拒绝过长、过深的名字。
+ */
+const zipNameDecoder = {
+  efs: true,
+  encode: (name: string) => Buffer.from(name, 'utf8'),
+  decode: (raw: Buffer): string => {
+    const name = raw.toString('utf8');
+    if (
+      raw.length > MAX_ENTRY_NAME_BYTES ||
+      name.split('/').length > MAX_ENTRY_NAME_DEPTH + 1
+    ) {
+      throw new Error('ZIP entry path is too long or too deep');
+    }
+    return name;
+  },
+};
 
 /** 归档条目名白名单式校验：拒绝绝对路径、盘符、`\0` 与 `..` 穿越，返回归一化名。 */
 function validateArchiveEntryName(entryName: string): string {
@@ -460,7 +482,7 @@ export async function importSkillsFromGit(options: {
 }
 
 /**
- * 从 ZIP 压缩包导入技能：先校验包大小（1B–10MB），逐条目做路径安全与
+ * 从 ZIP 压缩包导入技能：先校验包大小（1B–10MB）、条目数与条目名长度/层级，逐条目做路径安全与
  * 符号链接检查并按条目头累计解压大小（超限先拒不解压），解压后再跑
  * assertSafeSkillTree 以实际落盘状态兜底，最后事务安装。
  */
@@ -479,11 +501,15 @@ export function importSkillsFromZip(options: {
   }
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-zip-import-'));
   try {
-    const zip = new AdmZip(options.archive);
-    const entries = zip.getEntries();
-    if (entries.length === 0 || entries.length > MAX_ENTRIES) {
+    const zip = new AdmZip(options.archive, {
+      decoder: zipNameDecoder,
+    } as Partial<AdmZip.InitOptions>); // @types/adm-zip 漏了 decoder
+    // 此时只读过目录尾，尚未逐条读取。
+    const entryCount = zip.getEntryCount();
+    if (entryCount === 0 || entryCount > MAX_ENTRIES) {
       throw new Error('ZIP archive has an invalid number of entries');
     }
+    const entries = zip.getEntries();
     let expandedBytes = 0;
     for (const entry of entries) {
       validateArchiveEntryName(entry.entryName);
