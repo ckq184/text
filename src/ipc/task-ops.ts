@@ -506,7 +506,13 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
             break;
           }
           const patch: Parameters<typeof updateTask>[1] = { status: 'active' };
-          if (task.schedule_type === 'once' || task.next_run == null) {
+          // 过期的游标保留着会让任务一恢复就立刻运行。
+          if (
+            task.schedule_type === 'once' ||
+            task.next_run == null ||
+            (task.status !== 'active' &&
+              Date.parse(task.next_run) <= Date.now())
+          ) {
             try {
               patch.next_run = computeNextRunForTaskResume(
                 task.schedule_type,
@@ -702,7 +708,8 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
           | 'once';
         const newValue = data.schedule_value ?? task.schedule_value;
         try {
-          updatedNextRun = computeNextRunForSchedule(newType, newValue);
+          // 过去的一次性时间永远跑不到（同一时间点不会跑第二次），直接拒绝。
+          updatedNextRun = computeNextRunForTaskResume(newType, newValue);
         } catch (err) {
           failUpdate(
             `Invalid schedule: ${err instanceof Error ? err.message : String(err)}`,

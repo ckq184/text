@@ -31,7 +31,7 @@ import { isRealIpcDir } from './safe-ipc-fs.js';
 class IpcWatcherManager {
   private watchers = new Map<
     string,
-    { watchers: fs.FSWatcher[]; refCount: number }
+    { watchers: Map<string, fs.FSWatcher>; refCount: number }
   >();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private processingFolders = new Set<string>();
@@ -64,29 +64,79 @@ class IpcWatcherManager {
     }
 
     const groupIpcRoot = path.join(DATA_DIR, 'ipc', folder);
-    const dirsToWatch = [
-      path.join(groupIpcRoot, 'messages'),
-      path.join(groupIpcRoot, 'tasks'),
-    ];
+    const agentsDir = path.join(groupIpcRoot, 'agents');
+    const watchers = new Map<string, fs.FSWatcher>();
+    this.watchers.set(folder, { watchers, refCount: 1 });
+    this.watchDir(watchers, path.join(groupIpcRoot, 'messages'), () =>
+      this.debouncedProcess(folder),
+    );
+    this.watchDir(watchers, path.join(groupIpcRoot, 'tasks'), () =>
+      this.debouncedProcess(folder),
+    );
+    this.watchDir(watchers, agentsDir, () => {
+      this.watchSessions(folder, watchers);
+      this.debouncedProcess(folder);
+    });
+    this.watchSessions(folder, watchers);
+  }
 
-    const folderWatchers: fs.FSWatcher[] = [];
-    for (const dir of dirsToWatch) {
-      try {
-        fs.mkdirSync(dir, { recursive: true });
-        // Listen to all event types — 'rename' covers atomic writes on Linux,
-        // but Docker bind mounts (macOS virtiofs) may emit 'change' instead.
-        const w = fs.watch(dir, () => {
-          this.debouncedProcess(folder);
-        });
-        w.on('error', () => {
-          // Watcher error — fallback polling will handle it
-        });
-        folderWatchers.push(w);
-      } catch {
-        // Watch failed — fallback polling will handle it
+  private watchDir(
+    watchers: Map<string, fs.FSWatcher>,
+    dir: string,
+    onEvent: () => void,
+  ): void {
+    if (watchers.has(dir)) return;
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      // Listen to all event types — 'rename' covers atomic writes on Linux,
+      // but Docker bind mounts (macOS virtiofs) may emit 'change' instead.
+      const w = fs.watch(dir, onEvent);
+      w.on('error', () => {
+        // Watcher error — fallback polling will handle it
+      });
+      watchers.set(dir, w);
+    } catch {
+      // Watch failed — fallback polling will handle it
+    }
+  }
+
+  /**
+   * 会话各有自己的请求目录（agents/<id>/…），随会话目录的增删建立和释放监听。
+   * 不用递归监听：Linux 上它会遍历 Agent 可写的整棵目录树。
+   */
+  private watchSessions(
+    folder: string,
+    watchers: Map<string, fs.FSWatcher>,
+  ): void {
+    const agentsDir = path.join(DATA_DIR, 'ipc', folder, 'agents');
+    const wanted = new Set<string>();
+    try {
+      if (isRealIpcDir(agentsDir)) {
+        for (const entry of fs.readdirSync(agentsDir, {
+          withFileTypes: true,
+        })) {
+          if (!entry.isDirectory()) continue;
+          for (const sub of ['messages', 'tasks']) {
+            const dir = path.join(agentsDir, entry.name, sub);
+            // 容器能写这里：链接不监听。
+            if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
+              continue;
+            wanted.add(dir);
+          }
+        }
+      }
+    } catch {
+      // 目录正在被删除：兜底扫描仍会处理。
+    }
+    for (const dir of wanted) {
+      this.watchDir(watchers, dir, () => this.debouncedProcess(folder));
+    }
+    for (const [dir, w] of watchers) {
+      if (dir.startsWith(agentsDir + path.sep) && !wanted.has(dir)) {
+        w.close();
+        watchers.delete(dir);
       }
     }
-    this.watchers.set(folder, { watchers: folderWatchers, refCount: 1 });
   }
 
   /** Stop watching a group's IPC directories. Called when a container/process stops. */
@@ -96,7 +146,7 @@ class IpcWatcherManager {
     entry.refCount--;
     if (entry.refCount > 0) return;
 
-    for (const w of entry.watchers) {
+    for (const w of entry.watchers.values()) {
       try {
         w.close();
       } catch {}
@@ -160,7 +210,7 @@ class IpcWatcherManager {
   /** Close all watchers and timers. */
   closeAll(): void {
     for (const [, entry] of this.watchers) {
-      for (const w of entry.watchers) {
+      for (const w of entry.watchers.values()) {
         try {
           w.close();
         } catch {}

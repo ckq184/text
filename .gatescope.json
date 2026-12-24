@@ -1,20 +1,24 @@
 {
-  "task": "容器边界修复：ISSUE-58 链接跟随、ISSUE-59 技能安装权限、ISSUE-60 删除 .claude.json 挂载",
+  "task": "全仓审查修复：任务时间、睡眠续期、会话 IPC 监听、记忆搜索（ISSUE-61～64）",
   "base": "4756839",
   "allow": [
     ".gatescope.json",
     "docs/审查记录.md",
     "docs/issues/README.md",
-    "docs/issues/ISSUE-58-container-planted-links.md",
-    "docs/issues/ISSUE-59-skill-ipc-home-only.md",
-    "docs/issues/ISSUE-60-container-claude-json-mount.md",
-    "src/container-runner.ts",
-    "src/im-downloader.ts",
-    "src/mcp-context.ts",
-    "src/ipc/task-dispatch.ts",
-    "tests/container-boundary-links.test.ts",
-    "tests/mcp-context.test.ts",
-    "tests/audit-ipc-task-host.test.ts",
-    "tests/thesis-05-provider-credential-chain.test.ts"
+    "docs/issues/ISSUE-61-task-time-after-edit-resume.md",
+    "docs/issues/ISSUE-62-sleep-kills-running-task.md",
+    "docs/issues/ISSUE-63-session-ipc-watch.md",
+    "docs/issues/ISSUE-64-memory-block-and-search.md",
+    "src/routes/tasks.ts",
+    "src/ipc/task-ops.ts",
+    "src/ipc/watcher.ts",
+    "src/task-scheduler.ts",
+    "src/db/tasks.ts",
+    "src/memory-service.ts",
+    "src/memory-store.ts",
+    "tests/task-reschedule.test.ts",
+    "tests/task-sleep-lease.test.ts",
+    "tests/ipc-watcher-session.test.ts",
+    "tests/routes-workspace-memory.test.ts"
   ]
 }

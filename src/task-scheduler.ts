@@ -2438,6 +2438,19 @@ function pumpTaskScheduler(deps: SchedulerDependencies): void {
   }
   schedulerPumping = true;
   try {
+    // 电脑睡眠后本函数可能先于心跳醒来：先给本进程还在跑的运行续期，
+    // 否则会被当成崩溃判失败（ISSUE-62）。重启后这张表是空的，恢复不受影响。
+    for (const runId of activeDurableExecutions.keys()) {
+      const run = getTaskRunById(runId);
+      if (run?.lease_owner === SCHEDULER_RUNNER_ID) {
+        renewTaskRunLease(
+          runId,
+          SCHEDULER_RUNNER_ID,
+          run.lease_token,
+          TASK_RUN_LEASE_MS,
+        );
+      }
+    }
     failExpiredStartedTaskRuns();
     finalizeExpiredTaskRunNotificationAttempts();
     materializeDueOccurrences();
