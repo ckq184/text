@@ -291,10 +291,7 @@ import {
   channelOutboxRefForInput,
   type ChannelOutboxDeliveryRef,
 } from './im-delivery/outbox.js';
-import {
-  clearImSendFailureCount,
-  sendImWithRetry,
-} from './im-delivery/send.js';
+import { sendImWithRetry } from './im-delivery/send.js';
 import {
   deliverChannelManualReconciliationNotice,
   deliverContainerImageUnavailableNotice,
@@ -327,10 +324,7 @@ import { setImDeliveryHost } from './im-delivery/host.js';
 import { createAutoImConversationAgent } from './im-callbacks/new-chat.js';
 import { resolveRegisteredWorkspaceJid } from './im-callbacks/authorization.js';
 import { reloadChannelAccountById } from './im-callbacks/channel-accounts.js';
-import {
-  checkImBindingsHealth,
-  clearImHealthCheckFailureCount,
-} from './im-callbacks/health.js';
+import { checkImBindingsHealth } from './im-callbacks/health.js';
 import { setImCallbacksHost } from './im-callbacks/host.js';
 import {
   closeIpcWatchers,
@@ -1203,10 +1197,6 @@ const imCommandRuntime: ImCommandRuntime = {
   persistActivationAwareGroupUpdate,
   unbindImGroup,
   registerGroup,
-  resetImFailureCounters: (jid) => {
-    clearImSendFailureCount(jid);
-    clearImHealthCheckFailureCount(jid);
-  },
   createAutoImConversationAgent,
   resolveEffectiveGroup,
   processAgentConversation,
@@ -1359,8 +1349,6 @@ function unbindImGroup(jid: string, reason: string): boolean {
   ) {
     detachThreadMapWorkspace(targetMainJid, jid);
   }
-  clearImSendFailureCount(jid);
-  clearImHealthCheckFailureCount(jid);
   logger.info(
     { jid, agentId, targetMainJid, restoredWorkspace: restored.workspaceJid },
     reason,
@@ -1369,9 +1357,9 @@ function unbindImGroup(jid: string, reason: string): boolean {
 }
 
 /**
- * Remove an IM group entirely (jid record + chat history + pinned refs + send/health counters).
- * Use this when the group is detected as dead — bot kicked, group disbanded,
- * health-check repeatedly unreachable, or consecutive send failures.
+ * Remove an IM group entirely (jid record + chat history + pinned refs).
+ * Use this only when the bot is kicked, the group is disbanded, or the user
+ * deletes it. Unreachability and send failures must not delete anything.
  *
  * Differs from unbindImGroup() which only clears target_* fields (used for
  * user-initiated soft unbind where the IM group itself is still alive).
@@ -1386,8 +1374,6 @@ export function removeImGroupRecord(jid: string, reason: string): void {
   if (detachedThreadTarget) {
     detachThreadMapWorkspace(detachedThreadTarget, jid);
   }
-  clearImSendFailureCount(jid);
-  clearImHealthCheckFailureCount(jid);
   logger.info(
     {
       jid,
@@ -5821,7 +5807,7 @@ async function sendMessageWithOutcome(
 }
 
 // 模块加载期完成，main() 之前生效。
-setImDeliveryHost({ removeImGroupRecord, sendMessageWithOutcome });
+setImDeliveryHost({ sendMessageWithOutcome });
 
 async function sendMessage(
   jid: string,
@@ -8830,9 +8816,6 @@ async function main(): Promise<void> {
     syncImGroups: async () => ({
       feishuAccounts: await imManager.syncAllFeishuGroups(),
     }),
-    clearImFailCounts: (jid: string) => {
-      clearImHealthCheckFailureCount(jid);
-    },
     removeImGroupRecord,
     preAdmitReplyRoute: (
       folder: string,

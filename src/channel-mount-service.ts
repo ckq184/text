@@ -470,7 +470,6 @@ export function commitChannelMountUpdate(
   if (!deps) return;
   const groups = deps.getRegisteredGroups();
   if (groups[channelJid]) groups[channelJid] = updated;
-  deps.clearImFailCounts?.(channelJid);
 }
 
 export function hasSessionMountConflict(

@@ -47,21 +47,10 @@ const MODULE_FUNCTIONS: Record<string, string[]> = {
     'resolveChannelAccountWorkspace',
     'reloadChannelAccountById',
   ],
-  'src/im-callbacks/health.ts': [
-    'checkImBindingsHealth',
-    'clearImHealthCheckFailureCount',
-  ],
-};
-
-const MODULE_STATE: Record<string, string[]> = {
-  'src/im-callbacks/health.ts': [
-    'imHealthCheckFailCounts',
-    'IM_HEALTH_CHECK_FAIL_THRESHOLD',
-  ],
+  'src/im-callbacks/health.ts': ['checkImBindingsHealth'],
 };
 
 const ALL_FUNCTIONS = Object.values(MODULE_FUNCTIONS).flat();
-const ALL_STATE = Object.values(MODULE_STATE).flat();
 
 /** 剥离块注释与行注释，避免注释里的伪声明满足结构断言。 */
 function stripComments(source: string): string {
@@ -77,12 +66,6 @@ function definesFunction(source: string, name: string): boolean {
   ).test(stripComments(source));
 }
 
-function declaresState(source: string, name: string): boolean {
-  return new RegExp(
-    `(?:^|\\n)\\s*(?:export\\s+)?(?:const|let|interface)\\s+${name}\\b`,
-  ).test(stripComments(source));
-}
-
 function importBlock(source: string, modulePath: string): string {
   const escaped = modulePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = source.match(
@@ -94,35 +77,21 @@ function importBlock(source: string, modulePath: string): string {
 describe('THESIS-31 IM 连接回调拆分边界', () => {
   const index = read('src/index.ts');
 
-  test('index.ts 不再定义被搬函数与健康检查状态', () => {
+  test('index.ts 不再定义被搬函数', () => {
     for (const name of ALL_FUNCTIONS) {
       expect(definesFunction(index, name), `${name} 仍定义在 index.ts`).toBe(
         false,
       );
     }
-    for (const name of ALL_STATE) {
-      expect(declaresState(index, name), `${name} 仍声明在 index.ts`).toBe(
-        false,
-      );
-    }
   });
 
-  test('每个新模块定义其负责的函数与状态', () => {
+  test('每个新模块定义其负责的函数', () => {
     for (const [relativePath, names] of Object.entries(MODULE_FUNCTIONS)) {
       const source = read(relativePath);
       for (const name of names) {
         expect(
           definesFunction(source, name),
           `${relativePath} 未定义 ${name}`,
-        ).toBe(true);
-      }
-    }
-    for (const [relativePath, names] of Object.entries(MODULE_STATE)) {
-      const source = read(relativePath);
-      for (const name of names) {
-        expect(
-          declaresState(source, name),
-          `${relativePath} 未声明 ${name}`,
         ).toBe(true);
       }
     }
@@ -146,10 +115,7 @@ describe('THESIS-31 IM 连接回调拆分边界', () => {
       './im-callbacks/new-chat.js': ['createAutoImConversationAgent'],
       './im-callbacks/authorization.js': ['resolveRegisteredWorkspaceJid'],
       './im-callbacks/channel-accounts.js': ['reloadChannelAccountById'],
-      './im-callbacks/health.js': [
-        'checkImBindingsHealth',
-        'clearImHealthCheckFailureCount',
-      ],
+      './im-callbacks/health.js': ['checkImBindingsHealth'],
       './im-callbacks/host.js': ['setImCallbacksHost'],
     };
     for (const [modulePath, names] of Object.entries(expected)) {
@@ -214,40 +180,6 @@ describe('THESIS-31 IM 连接回调拆分边界', () => {
     }
     expect(host).toMatch(/export function setImCallbacksHost\(/);
     expect(host).toMatch(/export function getImCallbacksHost\(/);
-  });
-
-  test('健康检查计数复位改走 health 模块', () => {
-    expect(index).not.toContain('imHealthCheckFailCounts');
-    const resetSites = [
-      index.slice(
-        index.indexOf('resetImFailureCounters: (jid) => {'),
-        index.indexOf(
-          'createAutoImConversationAgent,',
-          index.indexOf('resetImFailureCounters: (jid) => {'),
-        ),
-      ),
-      index.slice(
-        index.indexOf('function unbindImGroup('),
-        index.indexOf('function removeImGroupRecord('),
-      ),
-      index.slice(
-        index.indexOf('export function removeImGroupRecord('),
-        index.indexOf('function resolveEffectiveFolder('),
-      ),
-      index.slice(
-        index.indexOf('clearImFailCounts: (jid: string) => {'),
-        index.indexOf(
-          'removeImGroupRecord,',
-          index.indexOf('clearImFailCounts: (jid: string) => {'),
-        ),
-      ),
-    ];
-    for (const site of resetSites) {
-      expect(site).not.toBe('');
-      expect(
-        site.match(/clearImHealthCheckFailureCount\(jid\)/g) ?? [],
-      ).toHaveLength(1);
-    }
   });
 
   test('index.ts 顶部导览标注连接回调簇已迁出', () => {

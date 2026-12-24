@@ -7,7 +7,6 @@ import { detectImageMimeType } from '../image-detector.js';
 import { buildInteractionTextOutboxPayload } from '../workspace-interaction-runtime.js';
 import type { ChannelMessageDeliveryOptions } from '../im-channel.js';
 import type { TurnMessageDeliveryRole } from '../turn-output-coordinator.js';
-import { getImDeliveryHost } from './host.js';
 import {
   deliverScopedChannelOutput,
   type ChannelOutboxDeliveryRef,
@@ -19,10 +18,6 @@ import {
  */
 const IM_SEND_MAX_RETRIES = 3;
 const IM_SEND_RETRY_DELAY_MS = 2_000;
-const IM_SEND_FAIL_THRESHOLD = 3;
-
-// Track consecutive IM send failures per JID for auto-unbind
-const imSendFailCounts = new Map<string, number>();
 
 export async function retryImOperation(
   label: string,
@@ -49,10 +44,7 @@ export async function retryImOperation(
   return false;
 }
 
-/**
- * Send an IM message with retry.
- * On final failure, increments imSendFailCounts and may auto-unbind the IM group.
- */
+/** Send an IM message with retry. */
 export async function sendImWithRetry(
   imJid: string,
   text: string,
@@ -129,30 +121,5 @@ export async function sendImWithRetry(
       imManager.sendMessage(imJid, text, localImagePaths, deliveryOptions),
     );
   }
-  if (ok) {
-    imSendFailCounts.delete(imJid);
-    return true;
-  }
-  // `uncertain` is not evidence that the channel is unhealthy. In particular,
-  // do not auto-unbind a Bot merely because its ACK was lost after acceptance.
-  if (durableScoped) return false;
-  // All retries exhausted — track cumulative failures
-  const count = (imSendFailCounts.get(imJid) ?? 0) + 1;
-  imSendFailCounts.set(imJid, count);
-  if (count >= IM_SEND_FAIL_THRESHOLD) {
-    try {
-      getImDeliveryHost().removeImGroupRecord(
-        imJid,
-        'Auto-removed IM group after consecutive send failures',
-      );
-    } catch (unbindErr) {
-      logger.error({ imJid, unbindErr }, 'Failed to auto-remove IM group');
-    }
-  }
-  return false;
-}
-
-/** 清空某个 IM JID 的连续发送失败计数（解绑/移除时复位）。 */
-export function clearImSendFailureCount(jid: string): void {
-  imSendFailCounts.delete(jid);
+  return ok;
 }

@@ -76,13 +76,10 @@ export interface WebDeps {
   >;
   /** Refresh discoverable IM chats from all connected bots. */
   syncImGroups?: () => Promise<{ feishuAccounts: number }>;
-  clearImFailCounts?: (jid: string) => void;
   /**
-   * Fully remove an IM group's registered_groups entry (plus jid-scoped data
-   * and fail counters). Used by DELETE /api/groups/:jid for IM-prefixed JIDs
-   * — shared with the auto-cleanup paths (bot removed / health check / send
-   * fail) so the manual delete path also resets imSendFailCounts /
-   * imHealthCheckFailCounts.
+   * Fully remove an IM group's registered_groups entry (plus jid-scoped data).
+   * Used by DELETE /api/groups/:jid for IM-prefixed JIDs — shared with the
+   * bot-removed cleanup path.
    */
   removeImGroupRecord?: (jid: string, reason: string) => void;
   updateReplyRoute?: (

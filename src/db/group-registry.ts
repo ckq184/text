@@ -961,8 +961,7 @@ export function ensureUserHomeGroup(userId: string, username?: string): string {
  * data (sessions, scheduled_tasks) because IM groups typically
  * share their folder with the owner's home workspace.
  *
- * Used when an IM group is detected as dead (bot removed, group disbanded,
- * health-check unreachable, or repeated send failures) and for the manual
+ * Used when the bot is removed or the group is disbanded, and for the manual
  * "delete this IM binding" UI button.
  */
 export function deleteImGroupRecord(jid: string): void {
