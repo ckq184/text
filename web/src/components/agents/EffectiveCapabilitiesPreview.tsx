@@ -158,11 +158,7 @@ export function EffectiveCapabilitiesPreview({
               </Badge>
               {preview.context.source === 'host_claude' && (
                 <span className="text-xs text-muted-foreground">
-                  提示词 {preview.context.claudeMd ? '已加载' : '缺失'} ·{' '}
-                  {preview.context.rules} 项 Rules ·{' '}
-                  {preview.context.nativeConfig.settingsFiles.length} 个配置文件
-                  · {preview.context.nativeConfig.entries.length} 类原生能力 ·
-                  宿主机 Skills 按独立策略加载
+                  仅加载宿主机的 MCP 与 Skills
                 </span>
               )}
             </PreviewRow>
@@ -315,7 +311,7 @@ function RunContextRow({
           </span>
         </div>
 
-        <dl className="grid gap-2 sm:grid-cols-3">
+        <dl className="grid gap-2 sm:grid-cols-2">
           <div className="rounded-lg bg-muted/50 px-3 py-2">
             <dt className="text-[11px] text-muted-foreground">平台提示词</dt>
             <dd className="mt-1 text-xs font-medium text-foreground">
@@ -336,13 +332,6 @@ function RunContextRow({
                 {snapshot.skills.selectedSkillIds.length} IDs
               </div>
             )}
-          </div>
-          <div className="rounded-lg bg-muted/50 px-3 py-2">
-            <dt className="text-[11px] text-muted-foreground">Rules</dt>
-            <dd className="mt-1 text-xs font-medium text-foreground">
-              {compactNumber(snapshot.rules.loaded)} /{' '}
-              {compactNumber(snapshot.rules.discovered)} 已加载
-            </dd>
           </div>
         </dl>
 

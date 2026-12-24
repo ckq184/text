@@ -671,8 +671,7 @@ export function AgentProfilesPage() {
                       <div className="border-b px-5 py-4">
                         <h2 className="text-sm font-semibold">宿主机配置</h2>
                         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                          决定是否将宿主机的 ~/.claude 作为完整用户配置层叠加；
-                          工作区仍是运行目录。宿主机 MCP 随配置加载，CKQClaw MCP
+                          决定是否使用宿主机 ~/.claude 配置的 MCP。CKQClaw MCP
                           与宿主机 Skills 在“能力配置”中独立设置。
                         </p>
                       </div>
@@ -692,7 +691,7 @@ export function AgentProfilesPage() {
                             CKQClaw 托管
                           </span>
                           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                            不加载宿主机原生配置。Skills 与 MCP
+                            不加载宿主机 MCP。Skills 与 MCP
                             仍按下一步的独立能力策略加载。
                           </span>
                         </button>
@@ -704,12 +703,12 @@ export function AgentProfilesPage() {
                           className={`rounded-lg border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${contextSource === 'host_claude' ? 'border-primary bg-primary/5' : 'hover:bg-muted'}`}
                         >
                           <span className="block text-sm font-medium">
-                            加载宿主机 ~/.claude
+                            使用宿主机 MCP
                           </span>
                           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                            加载设置、提示词、Rules、Agents、Commands、Hooks、
-                            Workflows、Output Styles 与宿主机 MCP； CKQClaw MCP
-                            和宿主机 Skills 仍由下一步单独控制。
+                            加载宿主机 ~/.claude 配置的 MCP。
+                            CLAUDE.md、Rules、Agents、Commands、Hooks
+                            和设置不会传给智能体。
                           </span>
                         </button>
                       </div>

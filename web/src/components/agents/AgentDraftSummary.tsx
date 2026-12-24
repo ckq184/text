@@ -88,7 +88,7 @@ export function AgentDraftSummary(props: AgentDraftSummaryProps) {
           label="宿主机配置"
           value={
             contextSource === 'host_claude'
-              ? '完整加载 ~/.claude（宿主机 Skills 独立）'
+              ? '使用宿主机 MCP（Skills 独立设置）'
               : '不加载'
           }
         />

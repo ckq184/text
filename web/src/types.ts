@@ -223,16 +223,6 @@ export interface AgentCapabilityPreview {
   workspace: { jid: string; name: string; folder: string } | null;
   context: {
     source: 'managed' | 'host_claude';
-    claudeMd: boolean;
-    rules: number;
-    nativeConfig: {
-      settingsFiles: string[];
-      entries: Array<{
-        name: string;
-        kind: 'file' | 'directory';
-        entryCount?: number;
-      }>;
-    };
   };
   skills: {
     mode: AgentProfileRuntimePolicy['skills']['mode'];
@@ -292,8 +282,6 @@ export interface RunContextSnapshot {
     }>;
   };
   mcp: { manifestHash: string | null; serverIds: string[] };
-  rules: { discovered: number; loaded: number | null };
-  claudeMd: { status: string; loaded: boolean | null; tokens: number | null };
   sdkContext: {
     model: string;
     totalTokens: number;
