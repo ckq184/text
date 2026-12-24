@@ -104,6 +104,14 @@
 | [ISSUE-64](ISSUE-64-memory-block-and-search.md)                          | 长记忆挤掉其他记忆，多个关键词搜不到                                 | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-65](ISSUE-65-qq-group-pair-owner.md)                              | QQ 群配对后没有记录主人                                              | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-67](ISSUE-67-web-task-notify.md)                                  | 网页创建的任务结果发不到聊天软件                                     | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-68](ISSUE-68-main-pipeline-test.md)                               | 主消息流程没有测试                                                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-70](ISSUE-70-runner-output-decoding.md)                           | 回答里偶尔出现乱码，10 MB 上限不起作用                               | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-71](ISSUE-71-second-message-while-starting.md)                    | 启动中发的第二条消息要等很久                                         | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-72](ISSUE-72-stop-swallows-next-question.md)                      | 停止或立即发送吞掉下一个问题                                         | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-73](ISSUE-73-failed-tool-shown-as-success.md)                     | CKQClaw 工具失败却显示成功                                           | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-74](ISSUE-74-model-id-with-slash.md)                              | 带 / 的模型名被截掉                                                  | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-75](ISSUE-75-qq-offline-after-first-connect.md)                   | QQ 首次连接失败后一直离线                                            | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

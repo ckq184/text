@@ -26,6 +26,7 @@ const KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000;
 // Safety net: if we ever end up disconnected with no reconnect pending,
 // the watchdog kicks a fresh attempt instead of leaving the bot dead.
 const WATCHDOG_INTERVAL_MS = 60_000;
+const READY_TIMEOUT_MS = 30_000;
 
 // Intents: PUBLIC_MESSAGES (C2C + group @bot)
 const INTENTS = 1 << 25;
@@ -212,9 +213,13 @@ export function createQQWsSession(state: QQWsSessionState) {
 
       const ws = new WebSocket(gatewayUrl);
       setWs(ws);
+      // A gateway that accepts the socket and then stays silent would leave this
+      // pending for ever; the close handler below rejects it.
+      const readyTimer = setTimeout(() => ws.terminate(), READY_TIMEOUT_MS);
 
       const onSessionReady = (): void => {
         connectionEstablished = true;
+        clearTimeout(readyTimer);
         setLastConnectTime(Date.now());
         setReconnectAttempts(0);
         setKeepaliveMode(false);
@@ -243,6 +248,7 @@ export function createQQWsSession(state: QQWsSessionState) {
 
       ws.on('close', (code, reason) => {
         logger.info({ code, reason: reason.toString() }, 'QQ WebSocket closed');
+        clearTimeout(readyTimer);
         clearTimers();
 
         if (!settled) {

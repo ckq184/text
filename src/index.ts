@@ -2027,6 +2027,7 @@ async function syncGroupMetadata(force = false): Promise<void> {
 }
 
 let feishuSyncInterval: ReturnType<typeof setInterval> | null = null;
+let channelRetryTimer: ReturnType<typeof setInterval> | null = null;
 
 function ensureFeishuSyncScheduler(): void {
   if (feishuSyncInterval) return;
@@ -3504,6 +3505,10 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               },
               'Superseded turn output suppressed during steer transition',
             );
+            // The turn finished before the stop landed: none will be confirmed.
+            if (result.queryIdle) {
+              steeringTransitions.releaseAfterRunnerExit(chatJid);
+            }
             return;
           }
           // Warm runners may report the exact covered scheduled prompt only on
@@ -7148,6 +7153,33 @@ async function processAgentConversation(
     // #547: warm-lifecycle bookkeeping — mark activity, and flag query-idle on
     // a substantive result / interruption so the runner can be kept warm.
     queue.markRunnerActivity(virtualJid);
+    // Bookkeeping comes first: a hidden output still ends its turn.
+    if (
+      output.ipcReceipts?.length &&
+      (!output.providerFailure || output.providerFailureTerminal === true)
+    ) {
+      queue.acknowledgeIpcDeliveries(
+        virtualJid,
+        output.ipcReceipts,
+        commitIpcDeliveryReceipts,
+      );
+    }
+    // 同主聊天：`_close` 先于排队追问写入。
+    if (
+      output.queryIdle &&
+      publishesFrameworkAnswer(interactionMode) &&
+      failedTurnNotice(output)
+    ) {
+      queue.closeStdin(virtualJid);
+    }
+    if (
+      output.queryIdle === true ||
+      (output.status === 'stream' &&
+        output.streamEvent?.eventType === 'status' &&
+        output.streamEvent.statusText === 'interrupted')
+    ) {
+      queue.markRunnerQueryIdle(virtualJid);
+    }
     const isInterruptStatus =
       output.status === 'stream' &&
       output.streamEvent?.eventType === 'status' &&
@@ -7173,19 +7205,12 @@ async function processAgentConversation(
         },
         'Superseded agent turn output suppressed during steer transition',
       );
+      if (output.queryIdle) {
+        steeringTransitions.releaseAfterRunnerExit(virtualChatJid);
+      }
       return;
     }
     await activateAgentProjectionForInput(output.inputTurnId);
-    if (
-      output.ipcReceipts?.length &&
-      (!output.providerFailure || output.providerFailureTerminal === true)
-    ) {
-      queue.acknowledgeIpcDeliveries(
-        virtualJid,
-        output.ipcReceipts,
-        commitIpcDeliveryReceipts,
-      );
-    }
     if (output.inputTurnCompleted) {
       const completedInputTurnIds = output.ipcReceipts?.length
         ? output.ipcReceipts.map((receipt) => receipt.deliveryId)
@@ -7205,22 +7230,6 @@ async function processAgentConversation(
         agentBuilderScope,
         completedInputs,
       );
-    }
-    // 同主聊天：`_close` 先于排队追问写入。
-    if (
-      output.queryIdle &&
-      publishesFrameworkAnswer(interactionMode) &&
-      failedTurnNotice(output)
-    ) {
-      queue.closeStdin(virtualJid);
-    }
-    if (
-      output.queryIdle === true ||
-      (output.status === 'stream' &&
-        output.streamEvent?.eventType === 'status' &&
-        output.streamEvent.statusText === 'interrupted')
-    ) {
-      queue.markRunnerQueryIdle(virtualJid);
     }
 
     // #549: a provider switch surfaced as a failure clears the agent session so
@@ -8866,6 +8875,10 @@ async function main(): Promise<void> {
       clearInterval(feishuSyncInterval);
       feishuSyncInterval = null;
     }
+    if (channelRetryTimer) {
+      clearInterval(channelRetryTimer);
+      channelRetryTimer = null;
+    }
 
     channelReliabilityRecoveryLoop?.stop();
     channelReliabilityRecoveryLoop = null;
@@ -9424,11 +9437,14 @@ async function main(): Promise<void> {
           result: sendImWithRetry(boundRoute, text, localImages),
         });
       }
-      // Fan-out is opt-in. Without an explicit `notify_channels` the notice
-      // goes only to the binding; it used to reach every channel type the owner
-      // had connected in that workspace, so a task created in Feishu also
-      // notified QQ.
-      if (options.notifyChannels && options.notifyChannels.length > 0) {
+      // `notify_channels`: a list is used as is ([] adds nothing). null means
+      // every connected channel, but only for a task not bound to a chat app:
+      // a task created in Feishu must not also notify QQ.
+      if (
+        options.notifyChannels
+          ? options.notifyChannels.length > 0
+          : !getChannelType(chatJid) && !getChannelType(boundRoute ?? '')
+      ) {
         broadcastToOwnerIMChannels(
           broadcastFolder,
           alreadySent,
@@ -9638,6 +9654,27 @@ async function main(): Promise<void> {
   startStreamingBuffer();
   startMessageLoop();
   startStuckRunnerScan();
+
+  // Nothing else retries an account whose connect failed (a retry inside the
+  // QQ connector would leave a ghost Bot), so reload it here. A WeChat account
+  // that needs a new login is left alone.
+  let channelRetryRunning = false;
+  channelRetryTimer = setInterval(() => {
+    if (channelRetryRunning) return;
+    channelRetryRunning = true;
+    void Promise.allSettled(
+      listEnabledChannelAccounts()
+        .filter(
+          (account) =>
+            account.transport_status === 'error' &&
+            (account.provider !== 'wechat' ||
+              account.auth_status === 'authorized'),
+        )
+        .map((account) => reloadChannelAccountById(account.id)),
+    ).finally(() => {
+      channelRetryRunning = false;
+    });
+  }, 60_000);
 
   // Start Feishu group sync if any connection is active
   if (anyFeishuConnected) {

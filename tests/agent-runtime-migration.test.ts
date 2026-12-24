@@ -51,6 +51,29 @@ describe('agent runtime migration contracts', () => {
     expect(result.content).toEqual([{ type: 'text', text: 'delivered' }]);
   });
 
+  it('tells Pi when a CKQClaw tool failed (ISSUE-73)', async () => {
+    const [tool] = adaptClaudeMcpToolsToPi([
+      {
+        name: 'send_file',
+        description: 'Send a file',
+        inputSchema: {},
+        handler: async () => ({
+          content: [{ type: 'text', text: 'file not found' }],
+          isError: true,
+        }),
+      } as any,
+    ]);
+
+    const result = await tool.execute(
+      'tool-call-2',
+      {},
+      undefined,
+      undefined,
+      {} as any,
+    );
+    expect(result).toMatchObject({ isError: true });
+  });
+
   it('uses pi-subagents documented spawn/stop RPC and does not fake result RPC', async () => {
     const listeners = new Map<string, Set<(value: unknown) => void>>();
     const eventBus = {

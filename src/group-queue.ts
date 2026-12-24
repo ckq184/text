@@ -649,7 +649,10 @@ export class GroupQueue extends GroupQueueSupport {
   }
 
   getActiveQueryId(groupJid: string): string | null {
-    const state = this.resolveActiveState(groupJid);
+    // Not resolveActiveState: a turn is already active while its runner is
+    // still starting, before the process is registered.
+    const runner = this.findActiveRunnerFor(groupJid);
+    const state = runner ? this.getGroup(runner) : null;
     return state?.active && state.queryInFlight ? state.queryId : null;
   }
 
