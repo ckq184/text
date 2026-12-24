@@ -147,6 +147,7 @@ export async function processIpcSendImage(
         const imgRoutingDecision = resolveTaskRoutingDecision(data, ipcTaskId, {
           getTaskById,
           getChannelType,
+          sourceGroup,
         });
         if (imgRoutingDecision.mode === 'direct') {
           taskImageTargetJids = [imgRoutingDecision.taskChatJid];

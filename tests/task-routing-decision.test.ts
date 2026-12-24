@@ -25,6 +25,7 @@ function makeDeps(
   imJids: ReadonlySet<string>,
 ): ResolveTaskRoutingDeps {
   return {
+    sourceGroup: 'ws',
     getTaskById: vi.fn((id: string) => taskRecords[id] ?? null),
     getChannelType: vi.fn((jid: string) => (imJids.has(jid) ? 'feishu' : null)),
   };
@@ -44,7 +45,9 @@ describe('resolveTaskRoutingDecision — dual-gate (isScheduledTask || taskId)',
     // back to single-gate `isScheduledTask`, this test must fail.
     const data: IpcMessageInputs = { taskId: 't-abc' };
     const deps = makeDeps(
-      { 't-abc': { notify_channels: null, chat_jid: null } },
+      {
+        't-abc': { group_folder: 'ws', notify_channels: null, chat_jid: null },
+      },
       new Set(),
     );
     const decision = resolveTaskRoutingDecision(data, null, deps);
@@ -73,8 +76,16 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
     };
     const deps = makeDeps(
       {
-        'msg-task': { notify_channels: ['feishu'], chat_jid: null },
-        'ipc-task': { notify_channels: ['telegram'], chat_jid: null },
+        'msg-task': {
+          group_folder: 'ws',
+          notify_channels: ['feishu'],
+          chat_jid: null,
+        },
+        'ipc-task': {
+          group_folder: 'ws',
+          notify_channels: ['telegram'],
+          chat_jid: null,
+        },
       },
       new Set(),
     );
@@ -91,7 +102,13 @@ describe('resolveTaskRoutingDecision — effectiveTaskId precedence', () => {
     // truthy semantics — see container-input-taskid.test.ts).
     const data: IpcMessageInputs = { taskId: '', isScheduledTask: true };
     const deps = makeDeps(
-      { 'ipc-task': { notify_channels: ['telegram'], chat_jid: null } },
+      {
+        'ipc-task': {
+          group_folder: 'ws',
+          notify_channels: ['telegram'],
+          chat_jid: null,
+        },
+      },
       new Set(),
     );
     const decision = resolveTaskRoutingDecision(data, 'ipc-task', deps);
@@ -120,7 +137,13 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
   test('task with IM-valid chat_jid → mode direct', () => {
     const data: IpcMessageInputs = { taskId: 't1' };
     const deps = makeDeps(
-      { t1: { notify_channels: ['feishu'], chat_jid: 'oc_group_123' } },
+      {
+        t1: {
+          group_folder: 'ws',
+          notify_channels: ['feishu'],
+          chat_jid: 'oc_group_123',
+        },
+      },
       new Set(['oc_group_123']),
     );
     const decision = resolveTaskRoutingDecision(data, null, deps);
@@ -137,7 +160,9 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
     // valid IM target and we must fall back to broadcast.
     const data: IpcMessageInputs = { taskId: 't1' };
     const deps = makeDeps(
-      { t1: { notify_channels: null, chat_jid: 'web:main' } },
+      {
+        t1: { group_folder: 'ws', notify_channels: null, chat_jid: 'web:main' },
+      },
       new Set(), // no IM jids registered
     );
     const decision = resolveTaskRoutingDecision(data, null, deps);
@@ -147,7 +172,13 @@ describe('resolveTaskRoutingDecision — direct vs broadcast', () => {
   test('task with null chat_jid → mode broadcast', () => {
     const data: IpcMessageInputs = { taskId: 't1' };
     const deps = makeDeps(
-      { t1: { notify_channels: ['telegram'], chat_jid: null } },
+      {
+        t1: {
+          group_folder: 'ws',
+          notify_channels: ['telegram'],
+          chat_jid: null,
+        },
+      },
       new Set(),
     );
     const decision = resolveTaskRoutingDecision(data, null, deps);

@@ -105,6 +105,7 @@
 | [ISSUE-65](ISSUE-65-qq-group-pair-owner.md)                              | QQ 群配对后没有记录主人                                              | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-69](ISSUE-69-host-claude-config-promise.md)                       | 宿主机配置开关承诺了传不到智能体的内容                               | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-83](ISSUE-83-foreign-task-id-delivery.md)                         | 访客智能体填别的任务编号，能把内容发进别的工作区聊天                 | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

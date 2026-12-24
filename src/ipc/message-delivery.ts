@@ -311,6 +311,7 @@ export async function processIpcSendMessage(
       const routingDecision = resolveTaskRoutingDecision(data, ipcTaskId, {
         getTaskById,
         getChannelType,
+        sourceGroup,
       });
       if (isTaskIpcMessage) {
         const taskLocalImages = extractLocalImImagePaths(

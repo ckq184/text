@@ -43,6 +43,7 @@ export interface IpcMessageInputs {
 
 /** Task record fields consumed by the IPC router. */
 export interface TaskRecordForRouting {
+  group_folder: string;
   notify_channels?: string[] | null;
   chat_jid?: string | null;
 }
@@ -76,6 +77,8 @@ type TaskRoutingDecision =
     };
 
 export interface ResolveTaskRoutingDeps {
+  /** Workspace folder that emitted the message; the trust boundary. */
+  sourceGroup: string;
   getTaskById: (taskId: string) => TaskRecordForRouting | null | undefined;
   /** Should mirror src/im-channel.ts#getChannelType: non-null iff the jid belongs to an IM channel. */
   getChannelType: (jid: string) => string | null;
@@ -113,7 +116,10 @@ export function resolveTaskRoutingDecision(
   let notifyChannels: string[] | null | undefined;
   let taskChatJid: string | null | undefined;
   if (effectiveTaskId) {
-    const taskRecord = deps.getTaskById(effectiveTaskId);
+    // data.taskId is agent-written: ignore another workspace's task.
+    const record = deps.getTaskById(effectiveTaskId);
+    const taskRecord =
+      record?.group_folder === deps.sourceGroup ? record : undefined;
     notifyChannels = taskRecord?.notify_channels;
     taskChatJid = taskRecord?.chat_jid;
   }
