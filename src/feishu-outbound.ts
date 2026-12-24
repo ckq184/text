@@ -1,10 +1,13 @@
+import crypto from 'node:crypto';
 import fs from 'fs';
 import * as fsPromises from 'node:fs/promises';
 import * as path from 'node:path';
 import type * as lark from '@larksuiteoapi/node-sdk';
 import { ChannelPreSendRejection } from './channel-errors.js';
+import type { ChannelMessageDeliveryOptions } from './im-channel.js';
 import { logger } from './logger.js';
 import { parsePrebuiltInteractiveCardText } from './feishu-cards/builder.js';
+import { splitCodeBlockSafe } from './feishu-card-shared.js';
 import {
   processingIndicatorKey,
   type ExactAsyncIndicatorRegistry,
@@ -13,6 +16,9 @@ import {
 // 飞书底层发送链：反应、发送者名称、文本/卡片/图片/文件发送。
 // sendMessage 图片附件失败必须原样抛出（tests/im-send-strict-ack.test.ts 锁定，
 // 不得改成静默降级）。
+
+// Keeps a card of Chinese text (3 bytes a character) under the ~30KB limit.
+const PLAIN_CARD_MAX_CHARS = 7000;
 
 interface FeishuRouteTarget {
   raw: string;
@@ -130,6 +136,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
     msgType: string,
     content: string,
     replyInThread: boolean,
+    uuid?: string,
   ): Promise<string | undefined> {
     const client = getClient();
     if (!client) throw new Error('Feishu client is not initialized');
@@ -140,6 +147,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
           content,
           msg_type: msgType,
           ...(threaded ? { reply_in_thread: true } : {}),
+          ...(uuid ? { uuid } : {}),
         },
       });
       assertFeishuApiSuccess('Feishu message.reply', response);
@@ -175,6 +183,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
     chatId: string,
     msgType: string,
     content: string,
+    uuid?: string,
   ): Promise<string | undefined> {
     const client = getClient();
     if (!client) throw new Error('Feishu client is not initialized');
@@ -189,6 +198,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
         msgType,
         content,
         target.replyInThread,
+        uuid,
       );
     } else {
       const response = await client.im.v1.message.create({
@@ -197,6 +207,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
           receive_id: target.chatId,
           msg_type: msgType,
           content,
+          ...(uuid ? { uuid } : {}),
         },
       });
       assertFeishuApiSuccess('Feishu message.create', response);
@@ -208,7 +219,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
     chatId: string,
     text: string,
     localImagePaths?: string[],
-    options?: { presentation?: 'default' | 'native' },
+    options?: ChannelMessageDeliveryOptions,
   ): Promise<void> {
     const client = getClient();
     if (!client) {
@@ -217,18 +228,33 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
 
     requireFeishuRouteTarget(chatId);
 
+    // Feishu delivers one message per uuid (50 chars max) within an hour. A
+    // retry rebuilds the same parts in the same order, so each keeps its uuid.
+    let sends = 0;
+    const send = (msgType: string, content: string) => {
+      const key = options?.idempotencyKey;
+      const uuid =
+        key &&
+        crypto
+          .createHash('sha256')
+          .update(`${key}:${sends++}:${msgType}`)
+          .digest('hex')
+          .slice(0, 32);
+      return sendToFeishu(chatId, msgType, content, uuid);
+    };
+
     try {
       // Proactive-mode workspace Agents speak as ordinary native rich-text
       // messages. They never enter the interactive-card presentation lane.
       if (options?.presentation === 'native') {
-        await sendToFeishu(chatId, 'post', buildPostMdFallback(text));
+        await send('post', buildPostMdFallback(text));
       } else {
         const bareCard = parsePrebuiltInteractiveCardText(text);
         if (bareCard) {
           // Pre-built Feishu interactive card JSON — send the bare card
           // object directly (the {type:'interactive'} wrapper is rejected
           // by message.create with Feishu 200621, see builder.ts).
-          await sendToFeishu(chatId, 'interactive', JSON.stringify(bareCard));
+          await send('interactive', JSON.stringify(bareCard));
           return;
         }
 
@@ -238,18 +264,23 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
         const usePostMd = tableCount > CARD_TABLE_LIMIT;
 
         if (usePostMd) {
-          await sendToFeishu(chatId, 'post', buildPostMdFallback(text));
+          await send('post', buildPostMdFallback(text));
         } else {
-          const card = buildInteractiveCard(text);
-          const content = JSON.stringify(card);
-          try {
-            await sendToFeishu(chatId, 'interactive', content);
-          } catch (err) {
-            logger.warn(
-              { err, chatId },
-              'Feishu interactive send failed, fallback to post+md',
-            );
-            await sendToFeishu(chatId, 'post', buildPostMdFallback(text));
+          // One card keeps at most four sections and Feishu limits its size,
+          // so long text goes out as several cards.
+          for (const part of splitCodeBlockSafe(text, PLAIN_CARD_MAX_CHARS)) {
+            const content = JSON.stringify(buildInteractiveCard(part));
+            try {
+              await send('interactive', content);
+            } catch (err) {
+              // Without a Feishu code the card may already be in the chat.
+              if (feishuApiErrorCode(err) === undefined) throw err;
+              logger.warn(
+                { err, chatId },
+                'Feishu interactive send failed, fallback to post+md',
+              );
+              await send('post', buildPostMdFallback(part));
+            }
           }
         }
       }
@@ -274,11 +305,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
             uploadRes,
             'image_key',
           );
-          await sendToFeishu(
-            chatId,
-            'image',
-            JSON.stringify({ image_key: imageKey }),
-          );
+          await send('image', JSON.stringify({ image_key: imageKey }));
         } catch (imageErr) {
           logger.error(
             { chatId, localImagePath, err: imageErr },

@@ -184,6 +184,8 @@ export interface IMChannel {
 export interface ChannelMessageDeliveryOptions {
   /** `native` avoids bot/card presentation for Proactive-mode workspace Agents. */
   presentation?: 'default' | 'native';
+  /** Shared by the retries of one send so the provider can drop repeats. */
+  idempotencyKey?: string;
 }
 
 // ─── Channel Registry ───────────────────────────────────────────

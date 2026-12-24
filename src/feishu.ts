@@ -45,7 +45,11 @@ import {
   parseChannelAddress,
   scopeChannelJid,
 } from './channel-address.js';
-import type { IMChannel, IMChannelConnectOpts } from './im-channel.js';
+import type {
+  ChannelMessageDeliveryOptions,
+  IMChannel,
+  IMChannelConnectOpts,
+} from './im-channel.js';
 import {
   executeFeishuCapability,
   type FeishuCapabilityRequest,
@@ -1720,7 +1724,7 @@ export function createFeishuConnection(
       chatId: string,
       text: string,
       localImagePaths?: string[],
-      options?: { presentation?: 'default' | 'native' },
+      options?: ChannelMessageDeliveryOptions,
     ): Promise<void> {
       return sendMessage(chatId, text, localImagePaths, options);
     },
