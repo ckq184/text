@@ -9424,11 +9424,14 @@ async function main(): Promise<void> {
           result: sendImWithRetry(boundRoute, text, localImages),
         });
       }
-      // Fan-out is opt-in. Without an explicit `notify_channels` the notice
-      // goes only to the binding; it used to reach every channel type the owner
-      // had connected in that workspace, so a task created in Feishu also
-      // notified QQ.
-      if (options.notifyChannels && options.notifyChannels.length > 0) {
+      // `notify_channels`: a list is used as is ([] adds nothing). null means
+      // every connected channel, but only for a task not bound to a chat app:
+      // a task created in Feishu must not also notify QQ.
+      if (
+        options.notifyChannels
+          ? options.notifyChannels.length > 0
+          : !getChannelType(chatJid) && !getChannelType(boundRoute ?? '')
+      ) {
         broadcastToOwnerIMChannels(
           broadcastFolder,
           alreadySent,

@@ -1,7 +1,8 @@
 /**
  * ISSUE-68: the only test that runs the main message pipeline of src/index.ts.
  * Real server + real host agent-runner; only the model (a local HTTP server)
- * and the chat-app transport are fake.
+ * and the chat-app transport are fake. Also covers ISSUE-67, whose sender lives
+ * inside main() and cannot be imported.
  */
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
@@ -241,4 +242,69 @@ test('a message is answered once, also after a restart', async () => {
   expect(modelCalls.length).toBe(callsBefore);
   expect(await replies('PONG-MAIN')).toBe(1);
   expect(await replies('PONG-SESSION', session.id)).toBe(1);
+}, 60_000);
+
+test('task results reach chat apps by notify_channels (ISSUE-67)', async () => {
+  // Chat-app groups bound to the main workspace.
+  await stopServer();
+  // A file, not `-e`: the logger's worker thread inherits node's arguments.
+  fs.writeFileSync(
+    path.join(root, 'seed.mjs'),
+    `const db = await import(${JSON.stringify(src('db.ts'))});
+db.initDatabase();
+const main = db.getRegisteredGroup('web:main');
+for (const jid of ['feishu:oc_a', 'qq:group:g1']) {
+  db.setRegisteredGroup(jid, { name: jid, folder: main.folder, added_at: new Date().toISOString(), target_main_jid: 'web:main', executionMode: 'host', created_by: main.created_by });
+  db.ensureChatExists(jid);
+}`,
+  );
+  execFileSync(process.execPath, ['--import', tsx, './seed.mjs'], {
+    cwd: root,
+    stdio: 'pipe',
+  });
+  await startServer();
+
+  const cases: Array<[string, object]> = [
+    ['web-null', { notify_channels: null }],
+    ['web-none', { notify_channels: [] }],
+    ['web-qq', { notify_channels: ['qq'] }],
+    ['feishu-null', { notify_channels: null, chat_jid: 'feishu:oc_a' }],
+  ];
+  const ids: string[] = [];
+  for (const [name, fields] of cases) {
+    const { taskId } = await api('POST', '/api/tasks', {
+      group_folder: 'main',
+      chat_jid: 'web:main',
+      prompt: name,
+      schedule_type: 'once',
+      schedule_value: new Date(Date.now() + 1500).toISOString(),
+      execution_type: 'script',
+      script_command: `echo out-${name}`,
+      ...fields,
+    });
+    ids.push(taskId);
+  }
+  for (const id of ids) {
+    await until(`task ${id}`, async () => {
+      const { runs } = await api('GET', `/api/tasks/${id}/runs`);
+      return runs.some((run: any) => run.status === 'success');
+    });
+  }
+
+  const sent: Array<[string, string]> = fs
+    .readFileSync(path.join(root, 'im.log'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  const targets = (name: string) =>
+    sent
+      .filter(([, text]) => text.includes(`out-${name}`))
+      .map(([jid]) => jid)
+      .sort();
+  expect(Object.fromEntries(cases.map(([n]) => [n, targets(n)]))).toEqual({
+    'web-null': ['feishu:oc_a', 'qq:group:g1'],
+    'web-none': [],
+    'web-qq': ['qq:group:g1'],
+    'feishu-null': ['feishu:oc_a'],
+  });
 }, 60_000);
