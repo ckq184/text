@@ -87,6 +87,7 @@
 | [ISSUE-47](ISSUE-47-smoke-test-ui-fixes.md)                              | 冒烟测试发现的界面与提示问题                                         | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-48](ISSUE-48-reply-where-asked.md)                                | 在哪里问就在哪里答                                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-61](ISSUE-61-task-time-after-edit-resume.md)                      | 任务修改或恢复后时间不对                                             | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-62](ISSUE-62-sleep-kills-running-task.md)                         | 电脑睡眠后把正在跑的任务判为失败                                     | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
