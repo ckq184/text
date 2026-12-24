@@ -88,6 +88,7 @@
 | [ISSUE-48](ISSUE-48-reply-where-asked.md)                                | 在哪里问就在哪里答                                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-55](ISSUE-55-session-replies-hidden.md)                           | 会话的回答不显示，直到刷新页面                                       | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-56](ISSUE-56-scroll-pulled-to-bottom.md)                          | 往上翻聊天记录时被拉回底部                                           | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-57](ISSUE-57-file-editor-data-loss.md)                            | 文件编辑器覆盖读不出的文件、丢掉未保存的修改                         | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

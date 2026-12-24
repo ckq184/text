@@ -262,6 +262,19 @@ function ImagePreview({ groupJid, file, onClose }: PreviewProps) {
   );
 }
 
+const DISCARD_CONFIRM = '有未保存的修改，确定关闭？';
+
+function ReadFailed() {
+  return (
+    <div className="flex flex-col items-center justify-center h-full gap-3 p-4 text-center text-muted-foreground">
+      <AlertCircle className="w-10 h-10" />
+      <p className="text-sm">
+        无法读取文件内容（文件过大或请求失败）。为避免覆盖原文件，已禁止编辑。
+      </p>
+    </div>
+  );
+}
+
 // ─── Text Editor Overlay ────────────────────────────────────────
 
 function TextEditor({ groupJid, file, onClose }: PreviewProps) {
@@ -270,6 +283,10 @@ function TextEditor({ groupJid, file, onClose }: PreviewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const handleClose = () => {
+    if (!dirty || window.confirm(DISCARD_CONFIRM)) onClose();
+  };
   const overlayRef = useRef<HTMLDivElement>(null);
 
   useScrollIsolation(overlayRef);
@@ -290,8 +307,9 @@ function TextEditor({ groupJid, file, onClose }: PreviewProps) {
     (async () => {
       setLoading(true);
       const text = await getFileContent(groupJid, file.path);
-      if (!cancelled && text !== null) {
-        setContent(text);
+      if (!cancelled) {
+        if (text !== null) setContent(text);
+        setLoadError(text === null);
       }
       if (!cancelled) setLoading(false);
     })();
@@ -312,7 +330,7 @@ function TextEditor({ groupJid, file, onClose }: PreviewProps) {
     <PreviewDialog
       ref={overlayRef}
       title={`编辑 ${file.name}`}
-      onClose={onClose}
+      onClose={handleClose}
       overlayClassName="bg-black/50"
       className="left-1/2 top-1/2 h-[85vh] w-[calc(100vw-1.5rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 supports-[height:100dvh]:h-[85dvh]"
     >
@@ -335,7 +353,7 @@ function TextEditor({ groupJid, file, onClose }: PreviewProps) {
               保存
             </Button>
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted cursor-pointer"
               aria-label="关闭编辑器"
             >
@@ -350,9 +368,12 @@ function TextEditor({ groupJid, file, onClose }: PreviewProps) {
             <div className="flex items-center justify-center h-full">
               <p className="text-sm text-muted-foreground">加载中...</p>
             </div>
+          ) : loadError ? (
+            <ReadFailed />
           ) : (
             <Textarea
               value={content}
+              readOnly={saving}
               onChange={(e) => {
                 setContent(e.target.value);
                 setDirty(true);
@@ -381,6 +402,10 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const handleClose = () => {
+    if (!dirty || window.confirm(DISCARD_CONFIRM)) onClose();
+  };
   const [mode, setMode] = useState<'preview' | 'edit'>('preview');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -405,9 +430,12 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
     (async () => {
       setLoading(true);
       const text = await getFileContent(groupJid, file.path);
-      if (!cancelled && text !== null) {
-        setContent(text);
-        setEditContent(text);
+      if (!cancelled) {
+        if (text !== null) {
+          setContent(text);
+          setEditContent(text);
+        }
+        setLoadError(text === null);
       }
       if (!cancelled) setLoading(false);
     })();
@@ -444,7 +472,7 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
     <PreviewDialog
       ref={overlayRef}
       title={`预览 ${file.name}`}
-      onClose={onClose}
+      onClose={handleClose}
       overlayClassName="bg-black/50"
       className="inset-0 h-[100dvh] w-screen sm:left-1/2 sm:top-1/2 sm:h-[90vh] sm:w-[calc(100vw-2rem)] sm:max-w-4xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:supports-[height:100dvh]:h-[90dvh]"
     >
@@ -477,6 +505,7 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
               </button>
               <button
                 onClick={switchToEdit}
+                disabled={loadError}
                 aria-label="编辑"
                 className={`flex items-center gap-1 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md text-xs font-medium transition-colors touch-manipulation ${
                   mode === 'edit'
@@ -501,7 +530,7 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
               </Button>
             )}
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="text-muted-foreground hover:text-foreground transition-colors p-2 rounded-md hover:bg-muted touch-manipulation"
               aria-label="关闭"
             >
@@ -516,6 +545,8 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
             <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
             </div>
+          ) : loadError ? (
+            <ReadFailed />
           ) : mode === 'preview' ? (
             <div
               ref={previewScrollRef}
@@ -534,6 +565,7 @@ function MarkdownFileViewer({ groupJid, file, onClose }: PreviewProps) {
               <Textarea
                 ref={textareaRef}
                 value={editContent}
+                readOnly={saving}
                 onChange={(e) => {
                   setEditContent(e.target.value);
                   setDirty(true);
