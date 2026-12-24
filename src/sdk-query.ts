@@ -21,13 +21,6 @@ import { getClaudeProviderConfig } from './runtime-config.js';
 import { DATA_DIR } from './config.js';
 import { logger } from './logger.js';
 
-function splitModelRef(value: string): { providerId: string; modelId: string } {
-  const slash = value.indexOf('/');
-  return slash > 0
-    ? { providerId: value.slice(0, slash), modelId: value.slice(slash + 1) }
-    : { providerId: 'anthropic', modelId: value };
-}
-
 async function resolveModel(
   runtime: ModelRuntime,
   config: ReturnType<typeof getClaudeProviderConfig>,
@@ -42,10 +35,10 @@ async function resolveModel(
   }
   const modelRef = override?.trim() || config.anthropicModel.trim();
   if (!modelRef) throw new Error('Custom provider requires a model');
-  const split = splitModelRef(modelRef);
-  const providerId = `ckqclaw-${split.providerId}`;
+  // The id goes out unchanged: gateways use names such as `org/model`.
+  const providerId = 'ckqclaw-anthropic';
   runtime.registerProvider(providerId, {
-    name: `CKQClaw ${split.providerId} compatible provider`,
+    name: 'CKQClaw anthropic compatible provider',
     baseUrl,
     api: 'anthropic-messages',
     ...(config.anthropicApiKey || config.anthropicAuthToken
@@ -53,8 +46,8 @@ async function resolveModel(
       : {}),
     models: [
       {
-        id: split.modelId,
-        name: split.modelId,
+        id: modelRef,
+        name: modelRef,
         api: 'anthropic-messages',
         reasoning: true,
         input: ['text', 'image'],
@@ -64,7 +57,7 @@ async function resolveModel(
       },
     ],
   });
-  return runtime.getModel(providerId, split.modelId);
+  return runtime.getModel(providerId, modelRef);
 }
 
 function textFromMessage(message: unknown): string {

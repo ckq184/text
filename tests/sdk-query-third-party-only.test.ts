@@ -124,7 +124,7 @@ describe('sdkQuery only uses the third-party path', () => {
     },
   );
 
-  test('base URL: still registers the ckqclaw provider and runs the query', async () => {
+  test('base URL: registers the ckqclaw provider, model id unchanged (ISSUE-74)', async () => {
     vi.mocked(runtimeConfig.getClaudeProviderConfig).mockReturnValue(
       providerConfig({
         anthropicBaseUrl: 'https://gateway.example.test',
@@ -137,7 +137,7 @@ describe('sdkQuery only uses the third-party path', () => {
     await expect(sdkQuery('hello')).resolves.toBeNull();
 
     expect(pi.registerProvider).toHaveBeenCalledWith(
-      'ckqclaw-zai',
+      'ckqclaw-anthropic',
       expect.objectContaining({
         baseUrl: 'https://gateway.example.test',
         api: 'anthropic-messages',
@@ -145,7 +145,10 @@ describe('sdkQuery only uses the third-party path', () => {
       }),
     );
     expect(pi.getModel).toHaveBeenCalledTimes(1);
-    expect(pi.getModel).toHaveBeenCalledWith('ckqclaw-zai', 'glm-4.6');
+    expect(pi.getModel).toHaveBeenCalledWith(
+      'ckqclaw-anthropic',
+      'zai/glm-4.6',
+    );
     expect(logger.warn).not.toHaveBeenCalled();
     expect(pi.createAgentSession).toHaveBeenCalledOnce();
     expect(pi.session.bindExtensions).toHaveBeenCalledOnce();

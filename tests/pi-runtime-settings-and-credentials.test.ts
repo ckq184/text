@@ -388,3 +388,16 @@ describe('ISSUE-04 web UI source contracts', () => {
     );
   });
 });
+
+describe('ISSUE-74 model ids with a slash', () => {
+  test('the configured id is registered unchanged', async () => {
+    const resolution = await resolvePiProvider(await createModelRuntime(), {
+      model: 'deepseek-ai/DeepSeek-V3',
+      endpointKind: 'custom',
+      baseUrl: 'https://proxy.test',
+    });
+
+    expect(resolution.model.id).toBe('deepseek-ai/DeepSeek-V3');
+    expect(resolution.providerId).toBe('ckqclaw-anthropic');
+  });
+});

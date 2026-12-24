@@ -103,17 +103,6 @@ export function restrictAvailableModelsToProvider(
     readSnapshot().filter((model) => model.provider === providerId);
 }
 
-function splitModelRef(value: string): { providerId: string; modelId: string } {
-  const slash = value.indexOf('/');
-  if (slash <= 0 || slash === value.length - 1) {
-    return { providerId: 'anthropic', modelId: value };
-  }
-  return {
-    providerId: value.slice(0, slash),
-    modelId: value.slice(slash + 1),
-  };
-}
-
 /**
  * Bridge the existing CKQClaw provider env contract to Pi ModelRuntime.
  * D-2 ② (THESIS-04): third-party Anthropic-compatible endpoints are the only
@@ -153,8 +142,8 @@ export async function resolvePiProvider(
   const rawModel = input.model?.trim() || '';
   if (!rawModel) throw new Error(MODEL_REQUIRED_MESSAGE);
 
-  const split = splitModelRef(rawModel);
-  const providerId = `ckqclaw-${split.providerId}`;
+  // The id goes out unchanged: gateways use names such as `org/model`.
+  const providerId = 'ckqclaw-anthropic';
   const registeredKey = input.apiKey?.trim() || input.authToken?.trim();
   // Model-level headers are merged by ModelRuntime.getAuth however the key
   // resolves; provider-level headers would only join API-key auth.
@@ -169,14 +158,14 @@ export async function resolvePiProvider(
         )
       : undefined;
   modelRuntime.registerProvider(providerId, {
-    name: `CKQClaw ${split.providerId} compatible provider`,
+    name: 'CKQClaw anthropic compatible provider',
     baseUrl,
     api: 'anthropic-messages',
     ...(registeredKey ? { apiKey: registeredKey } : {}),
     models: [
       {
-        id: split.modelId,
-        name: split.modelId,
+        id: rawModel,
+        name: rawModel,
         api: 'anthropic-messages',
         reasoning: true,
         input: ['text', 'image'],
@@ -189,15 +178,15 @@ export async function resolvePiProvider(
   });
   restrictAvailableModelsToProvider(modelRuntime, providerId);
 
-  const model = modelRuntime.getModel(providerId, split.modelId);
+  const model = modelRuntime.getModel(providerId, rawModel);
   if (!model) {
     throw new Error(
-      `Pi model not found: ${providerId}/${split.modelId}. Configure ANTHROPIC_MODEL or Pi models.json.`,
+      `Pi model not found: ${providerId}/${rawModel}. Configure ANTHROPIC_MODEL or Pi models.json.`,
     );
   }
   return {
     providerId,
-    modelId: split.modelId,
+    modelId: rawModel,
     model,
   };
 }
