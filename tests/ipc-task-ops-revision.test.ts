@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 /**
  * THESIS-27 R2：宿主侧 pause/resume/cancel/update/restore 五个 case 的
@@ -32,6 +36,11 @@ const mocks = vi.hoisted(() => ({
   loggerInfo: vi.fn(),
   loggerWarn: vi.fn(),
   loggerError: vi.fn(),
+}));
+
+vi.mock('../src/ipc/safe-ipc-fs.js', () => ({
+  writeIpcResultFile: (file: string, data: string) =>
+    fs.writeFileSync(file, data),
 }));
 
 vi.mock('../src/logger.js', () => ({
@@ -502,5 +511,36 @@ describe('IPC task revision failure contract (THESIS-27 R2)', () => {
     ]);
     expect(mocks.notifyTaskSchedulerChanged).toHaveBeenCalledTimes(1);
     expect(mocks.loggerInfo).not.toHaveBeenCalled();
+  });
+});
+
+describe('ISSUE-82: list_tasks', () => {
+  const tasksDir = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'list-tasks-')),
+  );
+  afterAll(() => fs.rmSync(tasksDir, { recursive: true, force: true }));
+
+  async function listedIds(includeDeleted: boolean): Promise<string[]> {
+    mocks.getAllTasks.mockReturnValue([
+      baseTask({ id: 'live' }),
+      baseTask({ id: 'done', schedule_type: 'once', status: 'completed' }),
+    ] as never);
+    await processIpcTaskOps({
+      data: { type: 'list_tasks', requestId: 'list-1', includeDeleted },
+      sourceGroup: 'workspace',
+      isHome: true,
+      tasksDir,
+      ipcActorCanManageTask: () => true,
+      SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]{1,128}$/,
+    } as never);
+    const file = path.join(tasksDir, 'list_tasks_result_list-1.json');
+    return JSON.parse(fs.readFileSync(file, 'utf8')).tasks.map(
+      (t: { id: string }) => t.id,
+    );
+  }
+
+  test('hides completed tasks unless include_deleted is set', async () => {
+    expect(await listedIds(false)).toEqual(['live']);
+    expect(await listedIds(true)).toEqual(['live', 'done']);
   });
 });

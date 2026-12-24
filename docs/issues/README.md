@@ -110,6 +110,7 @@
 | [ISSUE-79](ISSUE-79-named-pipe-freeze.md)                                | 在文件面板打开命名管道会卡死服务                                     | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-80](ISSUE-80-env-save-restarts-all-runners.md)                    | 保存工作区环境变量后，别的会话还在用旧值                             | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-81](ISSUE-81-script-task-survives-shutdown.md)                    | 停服后长脚本任务继续在后台跑，重启后可能跑出第二份                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-82](ISSUE-82-list-tasks-completed-forever.md)                     | list_tasks 永远返回所有执行完的一次性任务                            | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

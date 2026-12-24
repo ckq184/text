@@ -1356,7 +1356,7 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
             content: [
               {
                 type: 'text' as const,
-                text: 'Timeout waiting for schedule_task confirmation. 任务可能已创建也可能未创建——请先用 list_tasks 核实，不要直接重试以免重复创建。',
+                text: 'Timeout waiting for schedule_task confirmation. 任务可能已创建也可能未创建——请先用 list_tasks（include_deleted=true，已执行完的一次性任务默认不显示）核实，不要直接重试以免重复创建。',
               },
             ],
             isError: true,
@@ -1368,13 +1368,13 @@ SCHEDULE VALUE FORMAT (all times are LOCAL timezone):
     // --- list_tasks ---
     tool(
       'list_tasks',
-      "List all scheduled tasks. From Home: shows all tasks. From other groups: shows only that group's tasks.",
+      "List all scheduled tasks. From Home: shows all tasks. From other groups: shows only that group's tasks. Finished one-time tasks are hidden unless include_deleted is true.",
       {
         include_deleted: z
           .boolean()
           .default(false)
           .describe(
-            'Include soft-deleted tasks so they can be inspected/restored',
+            'Include completed one-time tasks (to give one a new time) and soft-deleted tasks (to inspect/restore)',
           ),
       },
       async (args) => {
