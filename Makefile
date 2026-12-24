@@ -174,7 +174,8 @@ format-check: ## 检查代码格式
 
 _ensure-docker-image: ## (内部) 从镜像仓库拉取 GitHub Actions 发布的容器镜像
 	@if command -v docker >/dev/null 2>&1; then \
-	  $(MAKE) --no-print-directory docker-pull; \
+	  $(MAKE) --no-print-directory docker-pull \
+	    || echo "⚠️  镜像拉取失败，继续启动；容器模式可能不可用"; \
 	fi
 
 docker-pull: ## 拉取 GitHub Actions 发布的 Agent 镜像
