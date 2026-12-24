@@ -134,6 +134,12 @@ export function MessageList({
   const scrollStateRef = useRef({ autoScroll: true, atTop: false });
   const [autoScroll, setAutoScroll] = useState(true);
   const [atTop, setAtTop] = useState(false);
+  // 等待更早消息期间的位置：当时的首条消息和距底部的距离。
+  const prependRef = useRef<{ firstId?: string; fromBottom: number } | null>(
+    null,
+  );
+  const firstId = timelineMessages[0]?.id;
+  const lastTopRef = useRef(0);
   const prevMessageCount = useRef(timelineMessages.length);
   // Window during which the scroll handler ignores updates and the streaming
   // RAF skips its catch-up scroll, so a user-initiated smooth scroll can run
@@ -261,6 +267,20 @@ export function MessageList({
     overscan: window.innerWidth < 1024 ? 12 : 8,
   });
 
+  // 更早的消息插到顶部后，按距底部的距离回到原位置；其他列表变化只更新距离，
+  // 所以加载失败留下的值不会在以后把视图拉走。
+  useLayoutEffect(() => {
+    const saved = prependRef.current;
+    const parent = parentRef.current;
+    if (!saved || !parent) return;
+    if (timelineMessages.findIndex((m) => m.id === saved.firstId) > 0) {
+      parent.scrollTop = parent.scrollHeight - saved.fromBottom;
+      prependRef.current = null;
+    } else {
+      saved.fromBottom = parent.scrollHeight - parent.scrollTop;
+    }
+  }, [timelineMessages]);
+
   // Detect at-bottom (autoScroll) and at-top (loadMore) via the scroll event.
   // Critically, this fires only on actual scroll events — not when scrollHeight
   // grows during streaming with scrollTop unchanged. So content growth never
@@ -272,13 +292,19 @@ export function MessageList({
     if (!parent) return;
 
     const handleScroll = () => {
+      // 只有向上移动才算离开底部：虚拟列表微调时内容变高，视图向下走也会暂时
+      // 不在底部，不能因此停止跟随。
+      const movedUp = parent.scrollTop < lastTopRef.current;
+      lastTopRef.current = parent.scrollTop;
       // While a programmatic smooth scroll is animating, ignore intermediate
       // scroll events — they would briefly set autoScroll=false mid-animation
       // and flicker the floating "scroll to bottom" button.
       if (Date.now() < smoothScrollUntilRef.current) return;
 
       const { scrollTop, scrollHeight, clientHeight } = parent;
-      const isAtBottom = scrollHeight - scrollTop - clientHeight < 10;
+      const isAtBottom =
+        scrollHeight - scrollTop - clientHeight < 10 ||
+        (scrollStateRef.current.autoScroll && !movedUp);
       const isAtTop = scrollTop < 50;
 
       if (scrollStateRef.current.autoScroll !== isAtBottom) {
@@ -290,14 +316,17 @@ export function MessageList({
         setAtTop(isAtTop);
       }
 
+      const fromBottom = scrollHeight - scrollTop;
+      if (prependRef.current) prependRef.current.fromBottom = fromBottom;
       if (scrollTop < 100 && hasMore && !loading) {
+        prependRef.current = { firstId, fromBottom };
         onLoadMore();
       }
     };
 
     parent.addEventListener('scroll', handleScroll);
     return () => parent.removeEventListener('scroll', handleScroll);
-  }, [hasMore, loading, onLoadMore, groupJid]);
+  }, [hasMore, loading, onLoadMore, groupJid, firstId]);
 
   // 新消息自动滚到底部
   useEffect(() => {
@@ -366,7 +395,8 @@ export function MessageList({
       timers.push(
         window.setTimeout(() => {
           const el = parentRef.current;
-          if (!el) return;
+          // 用户已经往上翻了就不再纠正。
+          if (!el || !scrollStateRef.current.autoScroll) return;
           const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
           if (gap > 100) {
             el.scrollTop = el.scrollHeight;
