@@ -806,28 +806,12 @@ export function buildVolumeMounts(
   let feishuCliBinding: FeishuCliRuntimeBinding | null = null;
   const projectRoot = process.cwd();
 
-  if (isHome) {
-    // Home gets the entire project root mounted
-    mounts.push({
-      hostPath: projectRoot,
-      containerPath: '/workspace/project',
-      readonly: false,
-    });
-
-    // Home also gets its group folder as the working directory
-    mounts.push({
-      hostPath: path.join(GROUPS_DIR, group.folder),
-      containerPath: '/workspace/group',
-      readonly: false,
-    });
-  } else {
-    // Non-Home groups only get their own folder
-    mounts.push({
-      hostPath: path.join(GROUPS_DIR, group.folder),
-      containerPath: '/workspace/group',
-      readonly: false,
-    });
-  }
+  // Every workspace, Home included, gets only its own folder.
+  mounts.push({
+    hostPath: path.join(GROUPS_DIR, group.folder),
+    containerPath: '/workspace/group',
+    readonly: false,
+  });
 
   // Per-group Claude sessions directory (isolated from other groups)
   // Sub-agents and task sessions get their own session dir under agents/{id}/.claude/

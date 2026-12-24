@@ -317,3 +317,18 @@ describe.sequential.skipIf(process.platform === 'win32')(
     });
   },
 );
+
+describe('ISSUE-84: Home workspace mounts', () => {
+  it('mounts only its own folder, never the project root', () => {
+    const mounts = buildVolumeMounts(
+      { ...group([]), is_home: true } as any,
+      true,
+      false,
+    );
+    expect(mounts.map((m) => m.hostPath)).not.toContain(process.cwd());
+    expect(mounts.map((m) => m.containerPath)).toContain('/workspace/group');
+    expect(mounts.map((m) => m.containerPath)).not.toContain(
+      '/workspace/project',
+    );
+  });
+});
