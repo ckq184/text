@@ -20,7 +20,6 @@
 | `/api/groups`                      | `src/routes/groups.ts`           | 工作区兼容模型、消息和环境   |
 | `/api/groups`                      | `src/routes/files.ts`            | 工作区文件                   |
 | `/api/groups`                      | `src/routes/agents.ts`           | Runtime Session 与渠道绑定   |
-| `/api/groups`                      | `src/routes/workspace-config.ts` | 项目 Skills/MCP              |
 | `/api/workspaces`                  | `src/routes/workspaces.ts`       | Agent-first 工作区投影       |
 | `/api/agent-profiles`              | `src/routes/agent-profiles.ts`   | 产品级 Agent                 |
 | `/api/channel-accounts`            | `src/routes/channel-accounts.ts` | 多渠道账号                   |
@@ -209,16 +208,6 @@ CKQClaw Owner Profile 不再提供 HTTP 路由，仅由 Home Workspace 的
 `ckqclaw_owner_profile` 运行时工具管理。称呼底层复用保留的 Workspace Memory
 项 `ckqclaw.owner.preferred_address`；该保留项不能通过通用 Memory API 创建、
 更新或忘记，也不会出现在通用读取、搜索、versions 或 Runtime snapshot 中。
-
-## 工作区项目能力
-
-- `GET /api/groups/:jid/workspace-config/skills`
-- `POST /api/groups/:jid/workspace-config/skills/install`
-- `PATCH|DELETE /api/groups/:jid/workspace-config/skills/:id`
-- `GET|POST /api/groups/:jid/workspace-config/mcp-servers`
-- `PATCH|DELETE /api/groups/:jid/workspace-config/mcp-servers/:id`
-
-读写都只要求工作区存在，不存在返回 404。
 
 ## 渠道账号
 

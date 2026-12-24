@@ -129,6 +129,7 @@
 | [ISSUE-89](ISSUE-89-composer-text-erased-or-shared.md)                   | 发送中输入的字被清掉，主对话没发出的字出现在会话标签                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-90](ISSUE-90-streaming-answer-rebuilt.md)                         | 回答流式更新时整段重建，选中的文字丢失                               | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-91](ISSUE-91-terminal-ime-input-dropped.md)                       | 网页终端收不到中文输入法输入的文字                                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-92](ISSUE-92-remove-workspace-config-routes.md)                   | 删除没有调用方的 workspace-config 接口                               | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

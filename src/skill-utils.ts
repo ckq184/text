@@ -1,6 +1,5 @@
 /**
  * Shared skill utility functions.
- * Used by both src/routes/skills.ts (user-level) and src/routes/workspace-config.ts (workspace-level).
  */
 import fs from 'fs';
 import path from 'path';

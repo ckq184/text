@@ -7,8 +7,8 @@
  *   - existing workspace → POST creates a session (200)
  *   - unknown workspace  → routes return 404
  *
- * Mirrors tests/routes-workspace-config-acl.test.ts. web.js's broadcast is
- * mocked so the success path doesn't pull in the full Hono app / WebSocket.
+ * web.js's broadcast is mocked so the success path doesn't pull in the full
+ * Hono app / WebSocket.
  *
  * The /:jid/agents write aliases were removed by ISSUE-11 (A3) — write cases
  * run against the formal /:jid/sessions routes; GET /:jid/agents stays.

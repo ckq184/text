@@ -25,6 +25,6 @@
 ## 遗留
 
 - 宿主机的 `CLAUDE.md` 仍然不传给智能体。要不要传，由主人决定。
-- 八个 `workspace-config` 路由未处理，等主人答复。
+- 八个 `workspace-config` 路由已由 ISSUE-92 删除。
 - `src/index.ts` 清理会话时保留 `settings.json` 的代码没有改（现在没有实际作用，无害）。
 - 未用真实 Docker 和真实模型实测。
