@@ -481,7 +481,8 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
 
   // Auto-recalculate next_run when the schedule changes (avoid pulling
   // cron-parser into the frontend), OR when resuming a task whose next_run was
-  // cleared. A recurring task that couldn't compute a next run is paused with
+  // cleared or has passed (keeping a past one would run it at once). A recurring
+  // task that couldn't compute a next run is paused with
   // next_run=NULL; the UI resume sends only {status:'active'}, so without this
   // it would flip to active-but-never-scheduled (getDueTaskDefinitionsV2
   // requires next_run IS NOT NULL). If the schedule is genuinely corrupt the recompute throws and
@@ -489,13 +490,14 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
   const scheduleChanged =
     patchData.schedule_type !== undefined ||
     patchData.schedule_value !== undefined;
-  // Rebuild a missing cursor when resuming. This includes future one-shot tasks
-  // restored from soft deletion; restore deliberately clears next_run and leaves
+  // Rebuild a missing or stale cursor when resuming. This includes future
+  // one-shot tasks restored from soft deletion; restore deliberately clears next_run and leaves
   // the definition paused until the user explicitly enables it.
-  const resumingWithoutNextRun =
+  const resumingWithStaleNextRun =
     patchData.status === 'active' &&
     existing.status !== 'active' &&
-    existing.next_run == null &&
+    (existing.next_run == null ||
+      Date.parse(existing.next_run) <= Date.now()) &&
     patchData.next_run === undefined;
   // A completed once-task can't be "resumed": its schedule is a past one-shot
   // timestamp. Re-activating it would either re-fire the one-shot action or
@@ -513,13 +515,18 @@ tasksRoutes.patch('/:id', authMiddleware, async (c) => {
       400,
     );
   }
+  // A new time on a completed task is a fresh run; only 'active' tasks are picked
+  // up. Set before enablingOnce so a past time is rejected.
+  if (scheduleChanged && existing.status === 'completed') {
+    patchData.status ??= 'active';
+  }
   const schedType = patchData.schedule_type ?? existing.schedule_type;
   const schedValue = patchData.schedule_value ?? existing.schedule_value;
   const enablingOnce =
     schedType === 'once' &&
     (patchData.status === 'active' ||
       (scheduleChanged && existing.status === 'active'));
-  if (scheduleChanged || resumingWithoutNextRun || enablingOnce) {
+  if (scheduleChanged || resumingWithStaleNextRun || enablingOnce) {
     try {
       // Keep the existing one-year REST limit while sharing the scheduler's
       // canonical cron/interval frequency validation.

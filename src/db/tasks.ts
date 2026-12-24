@@ -837,10 +837,30 @@ export function materializeTaskOccurrence(
     if (!row) return undefined;
     const task = mapTaskRow(row);
     const occurrenceKey = `${task.id}:${input.scheduledFor}`;
+    const now = new Date().toISOString();
+    const advanceCursor = (finishOnce: boolean) => {
+      db.prepare(
+        `UPDATE scheduled_tasks
+         SET next_run = ?, updated_at = ?
+         WHERE id = ? AND next_run = ? AND deleted_at IS NULL`,
+      ).run(input.nextRun, now, task.id, input.scheduledFor);
+      if (
+        finishOnce &&
+        task.schedule_type === 'once' &&
+        input.nextRun === null
+      ) {
+        db.prepare(
+          `UPDATE scheduled_tasks SET status = 'completed', updated_at = ?
+           WHERE id = ? AND status = 'active' AND next_run IS NULL`,
+        ).run(now, task.id);
+      }
+    };
     const existing = db
       .prepare('SELECT * FROM task_runs WHERE occurrence_key = ?')
       .get(occurrenceKey) as TaskRunRow | undefined;
     if (existing) {
+      // 这个时间点已经跑过。游标不前进，任务会一直到期，调度器空转。
+      advanceCursor(true);
       return {
         created: false,
         reason: 'duplicate' as const,
@@ -871,22 +891,7 @@ export function materializeTaskOccurrence(
       availableAt: new Date().toISOString(),
       error: missedReason,
     });
-    const now = new Date().toISOString();
-    db.prepare(
-      `UPDATE scheduled_tasks
-       SET next_run = ?, updated_at = ?
-       WHERE id = ? AND next_run = ? AND deleted_at IS NULL`,
-    ).run(input.nextRun, now, task.id, input.scheduledFor);
-    if (
-      status === 'missed' &&
-      task.schedule_type === 'once' &&
-      input.nextRun === null
-    ) {
-      db.prepare(
-        `UPDATE scheduled_tasks SET status = 'completed', updated_at = ?
-         WHERE id = ? AND status = 'active' AND next_run IS NULL`,
-      ).run(now, task.id);
-    }
+    advanceCursor(status === 'missed');
     return { created: true, run: getTaskRunById(runId)! };
   })();
 }
