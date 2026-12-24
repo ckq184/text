@@ -156,7 +156,6 @@ describe('runner loop diagnostics (runPiQueryAttempt)', () => {
         }
       },
       async steer() {},
-      async followUp() {},
       async abort() {},
       async compact() {},
       dispose() {},
@@ -170,12 +169,10 @@ describe('runner loop diagnostics (runPiQueryAttempt)', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: () => {},
       log: (line) => logs.push(line),
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
     expect(logs).toContain(

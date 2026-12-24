@@ -68,7 +68,6 @@ function fakeRuntimeSession(
       }
     },
     async steer() {},
-    async followUp() {},
     async abort() {},
     async compact() {},
     dispose() {},
@@ -91,12 +90,10 @@ async function runTurnWith(
     tracker: new IpcTurnDeliveryTracker(),
     emit: (output) => outputs.push(output),
     log: () => {},
-    drainInput: () => [],
+    hasWaitingInput: () => false,
     shouldClose: () => false,
     shouldInterrupt: () => false,
-    acceptIpcMessagesDuringQuery: false,
     onSessionId: () => {},
-    onTurnActivated: () => {},
     onTurnCompleted: () => {},
   });
   return {
@@ -277,7 +274,6 @@ function fakeAgentSession(sessionId: string) {
       }
     },
     async steer() {},
-    async followUp() {},
     async abort() {},
     async compact() {},
     dispose() {},

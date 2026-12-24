@@ -225,7 +225,6 @@ describe('Pi session mapping (PiRuntimeSession agent_end)', () => {
       },
       async prompt() {},
       async steer() {},
-      async followUp() {},
       async abort() {},
       async compact() {},
       dispose() {},
@@ -325,7 +324,6 @@ describe('Pi runner usage stream emission (runPiQueryAttempt)', () => {
           }
         },
         async steer() {},
-        async followUp() {},
         async abort() {},
         async compact() {},
         dispose() {},
@@ -350,12 +348,10 @@ describe('Pi runner usage stream emission (runPiQueryAttempt)', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
     return outputs;

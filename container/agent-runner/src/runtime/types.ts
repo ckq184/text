@@ -176,7 +176,6 @@ export interface RuntimeSession {
   readonly isStreaming: boolean;
   prompt(input: RuntimeInput): Promise<void>;
   steer(input: RuntimeInput): Promise<void>;
-  followUp(input: RuntimeInput): Promise<void>;
   abort(): Promise<void>;
   compact(instructions?: string): Promise<void>;
   subscribe(listener: RuntimeEventListener): () => void;

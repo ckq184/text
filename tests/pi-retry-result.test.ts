@@ -133,7 +133,6 @@ function fakeAgentSession(sessionId: string, script: AgentSessionEvent[] = []) {
       }
     },
     async steer() {},
-    async followUp() {},
     async abort() {},
     async compact() {},
     dispose() {},
@@ -221,12 +220,10 @@ describe('BUG-05 runner publishes the retried answer (runPiQueryAttempt)', () =>
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
     return outputs;

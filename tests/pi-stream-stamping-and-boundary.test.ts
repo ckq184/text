@@ -143,7 +143,6 @@ function scriptedAgentSession(sessionId: string, events: AgentSessionEvent[]) {
       }
     },
     async steer() {},
-    async followUp() {},
     async abort() {},
     async compact() {},
     dispose() {},
@@ -177,7 +176,6 @@ function hangingAgentSession(
       });
     },
     async steer() {},
-    async followUp() {},
     async abort() {
       streaming = false;
       releaseHang?.();
@@ -225,12 +223,10 @@ async function runTurnWith(options: RunTurnOptions): Promise<{
       outputs.push(output);
     },
     log: () => {},
-    drainInput: () => [],
+    hasWaitingInput: () => false,
     shouldClose: () => false,
     shouldInterrupt: options.shouldInterrupt ?? (() => false),
-    acceptIpcMessagesDuringQuery: false,
     onSessionId: () => {},
-    onTurnActivated: () => {},
     onTurnCompleted: () => {},
   });
   return {

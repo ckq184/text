@@ -20,6 +20,7 @@ let inputDir: string;
 let server: http.Server;
 let runner: ChildProcess | undefined;
 let modelCalls: number;
+let requests: string[];
 
 /** First call asks for a slow shell command; the next one answers. */
 function reply(call: number, res: http.ServerResponse): void {
@@ -130,9 +131,14 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(root, 'group'));
   fs.mkdirSync(path.join(root, '.claude'));
   modelCalls = 0;
+  requests = [];
   server = http.createServer((req, res) => {
-    req.resume();
-    req.on('end', () => reply(++modelCalls, res));
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      requests.push(body);
+      reply(++modelCalls, res);
+    });
   });
   // Providers keep idle connections open for minutes; that must not hold the
   // finished runner process.
@@ -188,6 +194,27 @@ describe('agent runner sentinels', () => {
       JSON.stringify({ type: 'message', text: '还在吗' }),
     );
     await until(() => outputs.some((o) => o.status === 'success'));
+    sentinel('_drain');
+    expect(await exited).toBe(0);
+  }, 15_000);
+
+  test('ISSUE-53: input that arrives during a turn gets its own turn', async () => {
+    const { outputs, exited } = startRunner();
+    await until(() => modelCalls === 1);
+    fs.writeFileSync(
+      path.join(inputDir, '1.json'),
+      JSON.stringify({ type: 'message', text: 'second-question' }),
+    );
+    const results = () => outputs.filter((o) => o.status !== 'stream');
+    await until(() => results().length === 2);
+    // The host must not treat the runner as idle while the file is waiting.
+    expect(results().map((o) => [o.status, o.queryIdle])).toEqual([
+      ['success', false],
+      ['success', true],
+    ]);
+    expect(modelCalls).toBe(3);
+    expect(requests[1]).not.toContain('second-question');
+    expect(requests[2]).toContain('second-question');
     sentinel('_drain');
     expect(await exited).toBe(0);
   }, 15_000);

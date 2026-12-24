@@ -316,7 +316,7 @@ function mapPiEvent(
 
 /**
  * RuntimeSession 的 Pi 实现：订阅 SDK 事件并转发给监听器，提供
- * prompt/steer/followUp/abort/compact 五个操作。dispose 须先退订两个事件
+ * prompt/steer/abort/compact 四个操作。dispose 须先退订两个事件
  * 源（SDK + 子代理总线）再释放会话，防 disposed 后仍收到回调。
  */
 export class PiRuntimeSession implements RuntimeSession {
@@ -417,10 +417,6 @@ export class PiRuntimeSession implements RuntimeSession {
 
   async steer(input: RuntimeInput): Promise<void> {
     await this.session.steer(input.text);
-  }
-
-  async followUp(input: RuntimeInput): Promise<void> {
-    await this.session.followUp(input.text);
   }
 
   async abort(): Promise<void> {

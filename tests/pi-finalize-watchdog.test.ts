@@ -86,7 +86,6 @@ function fakeSession(
       }
     },
     async steer() {},
-    async followUp() {},
     async abort() {
       aborted = true;
       if (options.resolveOnAbort) releasePrompt();
@@ -101,15 +100,11 @@ function fakeSession(
 
 async function run(
   session: RuntimeSession,
-  ipc: {
-    initial?: IpcInputMessage[];
-    followUps?: IpcInputMessage[];
-  } = {},
+  ipc: { initial?: IpcInputMessage[]; waiting?: boolean } = {},
 ) {
   const outputs: ContainerOutput[] = [];
   const logs: string[] = [];
   const startedAt = Date.now();
-  let pendingFollowUps = [...(ipc.followUps ?? [])];
   const attempt = await runPiQueryAttempt({
     runtime: { createSession: async () => session } as never,
     sessionOptions: { cwd: '/tmp', sessionDir: '/tmp/pi' },
@@ -118,16 +113,10 @@ async function run(
     tracker: new IpcTurnDeliveryTracker(ipc.initial ?? []),
     emit: (output) => outputs.push(output),
     log: (line) => logs.push(line),
-    drainInput: () => {
-      const drained = pendingFollowUps;
-      pendingFollowUps = [];
-      return drained;
-    },
+    hasWaitingInput: () => ipc.waiting === true,
     shouldClose: () => false,
     shouldInterrupt: () => false,
-    acceptIpcMessagesDuringQuery: ipc.followUps !== undefined,
     onSessionId: () => {},
-    onTurnActivated: () => {},
     onTurnCompleted: () => {},
     finalMessageStallMs: STALL_MS,
     stalledPromptSettleMs: SETTLE_MS,
@@ -205,9 +194,8 @@ describe('final-message stall watchdog', () => {
     expect(watchdogLog(logs)).toHaveLength(1);
   });
 
-  test('a late result with a queued follow-up neither duplicates nor acks it', async () => {
+  test('a late result neither duplicates the answer nor claims waiting input', async () => {
     const first: IpcInputMessage = { text: '取消任务' };
-    const followUp: IpcInputMessage = { text: '在吗' };
     const { terminals, attempt } = await run(
       fakeSession([
         start,
@@ -215,14 +203,14 @@ describe('final-message stall watchdog', () => {
         { wait: STALL_MS * 1.5 },
         result,
       ]),
-      { initial: [first], followUps: [followUp] },
+      { initial: [first], waiting: true },
     );
 
     expect(terminals).toEqual([
       expect.objectContaining({ status: 'success', result: '回复1' }),
     ]);
-    // The follow-up stays unacknowledged so pi-index requeues it.
-    expect(attempt.pipedMessagesDuringQuery).toEqual([followUp]);
+    // The waiting input is still on disk, so there is nothing to requeue.
+    expect(attempt.pipedMessagesDuringQuery).toEqual([]);
   });
 
   test('does not fire when the result arrives in time', async () => {

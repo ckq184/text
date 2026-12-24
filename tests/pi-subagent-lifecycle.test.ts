@@ -147,12 +147,10 @@ test.each(['completes', 'stopped'])(
           if (o.streamEvent?.eventType === 'tool_progress') progress += 1;
         },
         log: () => {},
-        drainInput: () => [],
+        hasWaitingInput: () => false,
         shouldClose: () => false,
         shouldInterrupt: () => stop,
-        acceptIpcMessagesDuringQuery: false,
         onSessionId: () => {},
-        onTurnActivated: () => {},
         onTurnCompleted: () => {},
       });
       const doneAtReturn = fs.existsSync(marker);
