@@ -200,13 +200,14 @@ describe('agent runner sentinels', () => {
 
   test('ISSUE-53: input that arrives during a turn gets its own turn', async () => {
     const { outputs, exited } = startRunner();
-    await until(() => modelCalls === 1);
+    // Runner start-up alone can pass 10s when the whole suite is running.
+    await until(() => modelCalls === 1, 30_000);
     fs.writeFileSync(
       path.join(inputDir, '1.json'),
       JSON.stringify({ type: 'message', text: 'second-question' }),
     );
     const results = () => outputs.filter((o) => o.status !== 'stream');
-    await until(() => results().length === 2);
+    await until(() => results().length === 2, 30_000);
     // The host must not treat the runner as idle while the file is waiting.
     expect(results().map((o) => [o.status, o.queryIdle])).toEqual([
       ['success', false],
@@ -217,7 +218,7 @@ describe('agent runner sentinels', () => {
     expect(requests[2]).toContain('second-question');
     sentinel('_drain');
     expect(await exited).toBe(0);
-  }, 15_000);
+  }, 60_000);
 
   test('ISSUE-54: the system prompt carries the true security and web rules', async () => {
     sentinel('_drain');
