@@ -8,6 +8,7 @@ import {
   createStdoutParserState,
   createStderrState,
   attachStdoutHandler,
+  attachStderrHandler,
   handleNonZeroExit,
 } from '../src/agent-output-parser.js';
 import type { ContainerOutput } from '../src/container-runner.js';
@@ -541,5 +542,69 @@ describe('handleNonZeroExit — 退出错误串（ISSUE-20）', () => {
     expect(
       out.error!.startsWith(CONTAINER_IMAGE_UNAVAILABLE_ERROR_PREFIX),
     ).toBe(true);
+  });
+});
+
+describe('runner output decoding and size cap (ISSUE-70)', () => {
+  const S = '---CKQCLAW_OUTPUT_START---';
+  const E = '---CKQCLAW_OUTPUT_END---';
+  const attach = () => {
+    const stream = new PassThrough();
+    const state = createStdoutParserState();
+    const results: unknown[] = [];
+    attachStdoutHandler(stream, state, {
+      groupName: 'test',
+      label: 'Test',
+      resetTimeout: () => {},
+      onOutput: async (o) => {
+        results.push(o.result);
+      },
+    });
+    const flush = async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      await state.outputChain;
+    };
+    return { stream, state, results, flush };
+  };
+  const frame = (result: string) =>
+    `${S}${JSON.stringify({ status: 'success', result })}${E}`;
+
+  test('a character split across two reads stays whole', async () => {
+    const { stream, results, flush } = attach();
+    const bytes = Buffer.from(frame('中文'));
+    const cut = bytes.indexOf('文') + 1;
+    stream.write(bytes.subarray(0, cut));
+    stream.write(bytes.subarray(cut));
+    await flush();
+    expect(results).toEqual(['中文']);
+  });
+
+  test('stderr keeps a split character too', async () => {
+    const stream = new PassThrough();
+    const state = createStderrState();
+    attachStderrHandler(stream, state, 'test', { host: 'test' });
+    const bytes = Buffer.from('中');
+    stream.write(bytes.subarray(0, 1));
+    stream.write(bytes.subarray(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(state.stderr).toBe('中');
+  });
+
+  test('an unfinished frame above 10 MB is dropped', async () => {
+    const { stream, state, results, flush } = attach();
+    stream.write(`${S}{"result":"`);
+    for (let i = 0; i < 11; i++) stream.write('x'.repeat(1024 * 1024));
+    await flush();
+    expect(state.parseBuffer.length).toBeLessThan(2 * 1024 * 1024);
+    stream.write(frame('next'));
+    await flush();
+    expect(results).toEqual(['next']);
+  });
+
+  test('a complete frame above 10 MB still arrives', async () => {
+    const { stream, results, flush } = attach();
+    stream.write(frame('y'.repeat(11 * 1024 * 1024)));
+    await flush();
+    expect((results[0] as string).length).toBe(11 * 1024 * 1024);
   });
 });

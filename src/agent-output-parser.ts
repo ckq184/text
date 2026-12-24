@@ -104,8 +104,10 @@ export function attachStdoutHandler(
   state: StdoutParserState,
   opts: StdoutParserOptions,
 ): void {
+  // A character can straddle two reads.
+  stream.setEncoding('utf8');
   stream.on('data', (data) => {
-    const chunk = data.toString();
+    const chunk = data as string;
 
     // Always accumulate for logging
     if (!state.stdoutTruncated) {
@@ -126,19 +128,6 @@ export function attachStdoutHandler(
     // Stream-parse for output markers
     if (opts.onOutput) {
       state.parseBuffer += chunk;
-      const MAX_PARSE_BUFFER = 10 * 1024 * 1024; // 10MB
-      if (state.parseBuffer.length > MAX_PARSE_BUFFER) {
-        logger.warn(
-          { group: opts.groupName },
-          'Parse buffer overflow, truncating',
-        );
-        const lastMarkerIdx =
-          state.parseBuffer.lastIndexOf(OUTPUT_START_MARKER);
-        state.parseBuffer =
-          lastMarkerIdx >= 0
-            ? state.parseBuffer.slice(lastMarkerIdx)
-            : state.parseBuffer.slice(-512);
-      }
       let startIdx: number;
       while (
         (startIdx = state.parseBuffer.indexOf(OUTPUT_START_MARKER)) !== -1
@@ -277,6 +266,20 @@ export function attachStdoutHandler(
             );
           });
       }
+      // Cap only what is left unparsed, so a complete large frame still arrives.
+      const MAX_PARSE_BUFFER = 10 * 1024 * 1024; // 10MB
+      if (state.parseBuffer.length > MAX_PARSE_BUFFER) {
+        logger.warn(
+          { group: opts.groupName },
+          'Parse buffer overflow, truncating',
+        );
+        const lastMarkerIdx =
+          state.parseBuffer.lastIndexOf(OUTPUT_START_MARKER);
+        state.parseBuffer =
+          lastMarkerIdx > 0
+            ? state.parseBuffer.slice(lastMarkerIdx)
+            : state.parseBuffer.slice(-512);
+      }
     }
   });
 }
@@ -302,8 +305,10 @@ export function attachStderrHandler(
   /** Log context key: { container: folder } or { host: folder } */
   logContext: Record<string, string>,
 ): void {
+  // A character can straddle two reads.
+  stream.setEncoding('utf8');
   stream.on('data', (data) => {
-    const chunk = data.toString();
+    const chunk = data as string;
     // Runner-side operational failures are prefixed so they survive the
     // debug-level default; without this they are invisible in production
     // (observed: every workspace-memory snapshot failure was dropped).

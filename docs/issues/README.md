@@ -106,6 +106,7 @@
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-67](ISSUE-67-web-task-notify.md)                                  | 网页创建的任务结果发不到聊天软件                                     | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-68](ISSUE-68-main-pipeline-test.md)                               | 主消息流程没有测试                                                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-70](ISSUE-70-runner-output-decoding.md)                           | 回答里偶尔出现乱码，10 MB 上限不起作用                               | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
