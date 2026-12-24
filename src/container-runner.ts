@@ -1045,6 +1045,19 @@ export function buildVolumeMounts(
       )
     : path.join(DATA_DIR, 'sessions', group.folder, '.claude');
   mkdirForContainer(groupSessionsDir);
+  // The container writes this directory. Drop links and pipes it left at names
+  // the server reads or rewrites below, so they are never followed or opened.
+  for (const name of [
+    'rules',
+    'skills',
+    'orphaned-skills',
+    'settings.json',
+    '.ckqclaw-native-settings.json',
+  ]) {
+    const entry = path.join(groupSessionsDir, name);
+    const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
+    if (stat && !stat.isFile() && !stat.isDirectory()) fs.unlinkSync(entry);
+  }
   const userSkillsPolicy = resolveAgentProfileUserSkillsPolicy(agentProfile);
   const claudeContextPlan = buildClaudeContextPlan({
     executionMode: 'container',
