@@ -26,23 +26,6 @@ describe('run context explainability snapshot', () => {
         },
         cwd: '/secret/workspace',
         claudeConfigDir: '/secret/.claude',
-        claudeMd: {
-          sourcePath: '/secret/.claude/CLAUDE.md',
-          runtimePath: '/runtime/CLAUDE.md',
-          status: 'linked',
-          loaded: true,
-          tokens: 120,
-        },
-        rules: {
-          sourcePath: '/secret/.claude/rules',
-          runtimePath: '/runtime/rules',
-          status: 'linked',
-          fileCount: 2,
-          loadedFileCount: 2,
-          loadedFiles: [
-            { path: '/secret/.claude/rules/private.md', tokens: 8 },
-          ],
-        },
         skills: {
           manifestHash: 'skills-a',
           selectedSkillIds: ['alpha', 'beta'],
@@ -147,8 +130,6 @@ describe('run context explainability snapshot', () => {
   test('keeps main and conversation-Agent observations independently', () => {
     const baseAudit = {
       executionMode: 'container' as const,
-      claudeMd: { status: 'missing' as const },
-      rules: { status: 'missing' as const, fileCount: 0 },
       skills: { sources: [] },
       ckqclawPrompt: { totalBytes: 0, files: [] },
       warnings: [],
@@ -179,8 +160,6 @@ describe('run context explainability snapshot', () => {
             mcp: { mode: 'custom', ids: ['mcp-a'] },
           }),
         },
-        claudeMd: { status: 'missing' },
-        rules: { status: 'missing', fileCount: 0 },
         skills: {
           manifestHash: 'manifest-a',
           selectedSkillIds: ['skill-a'],

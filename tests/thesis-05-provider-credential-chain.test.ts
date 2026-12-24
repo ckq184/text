@@ -148,9 +148,10 @@ describe('凭据链：宿主写入与刷新函数已删除', () => {
     );
   });
 
-  test('第三方防护保留：oauthAccount 剥离与残留凭据清理', () => {
+  test('第三方防护保留：不读宿主机 .claude.json，清理残留凭据', () => {
     const runner = readSource('src/container-runner.ts');
-    expect(runner).toMatch(/delete claudeJson\.oauthAccount/);
+    // 宿主机的 OAuth 账号只在这个文件里；runner 不读也不复制它。
+    expect(runner).not.toMatch(/homedir\(\), '\.claude\.json'/);
     expect(runner).toMatch(/unlinkSync\(staleCreds\)/);
     expect(runner).toMatch(/unlinkSync\(credsPath\)/);
   });

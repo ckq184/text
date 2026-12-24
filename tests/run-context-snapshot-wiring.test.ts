@@ -28,8 +28,6 @@ function minimalAudit(
 ): ClaudeContextAudit {
   return {
     executionMode: 'host',
-    claudeMd: { status: 'linked', loaded: true },
-    rules: { fileCount: 0, status: 'linked' },
     skills: { manifestHash: 'skills-hash', sources: [] },
     ckqclawPrompt: { totalBytes: 0, files: [] },
     warnings: [],
