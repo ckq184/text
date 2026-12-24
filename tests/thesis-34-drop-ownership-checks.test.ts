@@ -117,6 +117,8 @@ beforeAll(() => {
       interruptQuery: () => false,
       restartGroup: async () => {},
       listDescendantJids: () => [],
+      pauseGroupsForMutation: () => 1,
+      resumeGroupsAfterMutation: () => {},
     },
     getSessions: () => ({}),
     setLastAgentTimestamp: () => {},

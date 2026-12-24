@@ -2211,16 +2211,18 @@ groupRoutes.put('/:jid/env', authMiddleware, async (c) => {
   if (data.customEnv !== undefined) updated.customEnv = data.customEnv;
 
   try {
-    saveContainerEnvConfig(group.folder, updated);
-
-    // Restart container so it picks up the new env immediately
+    // Every runner of the workspace reads env only at start, so stop them all.
+    const save = () => saveContainerEnvConfig(group.folder, updated);
     const deps = getWebDeps();
     if (deps) {
-      await deps.queue.restartGroup(jid);
-      logger.info(
-        { jid, folder: group.folder },
-        'Restarted container after env config update',
+      await quiesceWorkspaceRunnersAroundCommit(
+        deps,
+        [{ folder: group.folder, primaryJid: jid }],
+        { reason: `Workspace ${jid} env config changed` },
+        save,
       );
+    } else {
+      save();
     }
 
     return c.json(toPublicContainerEnvConfig(updated));

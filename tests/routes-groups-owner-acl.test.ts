@@ -1353,7 +1353,12 @@ describe('GET/PUT /:jid/env', () => {
   beforeEach(() => {
     webContext.setWebDeps({
       getRegisteredGroups: () => webDepsCache,
-      queue: { restartGroup: vi.fn(async () => {}) },
+      queue: {
+        stopGroup: vi.fn(async () => {}),
+        listDescendantJids: () => [],
+        pauseGroupsForMutation: () => 1,
+        resumeGroupsAfterMutation: () => {},
+      },
     } as unknown as Parameters<typeof webContext.setWebDeps>[0]);
     db.setRegisteredGroup(JID, {
       name: 'Env Owner Group',
@@ -1371,6 +1376,32 @@ describe('GET/PUT /:jid/env', () => {
     } catch {
       /* ignore */
     }
+  });
+
+  test('ISSUE-80: saving stops every runner of the workspace', async () => {
+    const stopGroup = vi.fn(async (_jid: string) => {});
+    webContext.setWebDeps({
+      getRegisteredGroups: () => webDepsCache,
+      queue: {
+        restartGroup: vi.fn(async () => {}),
+        stopGroup,
+        listDescendantJids: (jid: string) => [`${jid}#agent:a1`],
+        pauseGroupsForMutation: () => 1,
+        resumeGroupsAfterMutation: () => {},
+      },
+    } as unknown as Parameters<typeof webContext.setWebDeps>[0]);
+    asRouteTestUser(OWNER_ID);
+
+    const put = await groupRoutes.request(`/${encodeURIComponent(JID)}/env`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ customEnv: { TOKEN: 'new' } }),
+    });
+
+    expect(put.status).toBe(200);
+    expect(stopGroup.mock.calls.map(([jid]) => jid)).toContain(
+      `${JID}#agent:a1`,
+    );
   });
 
   test('the signed-in account can read and write customEnv without a permission grant', async () => {
