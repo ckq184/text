@@ -105,6 +105,7 @@
 | [ISSUE-65](ISSUE-65-qq-group-pair-owner.md)                              | QQ 群配对后没有记录主人                                              | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-86](ISSUE-86-backup-never-finishes.md)                            | 数据库一直在写时 make backup 不结束                                  | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-87](ISSUE-87-backup-blocked-by-special-file.md)                   | 工作区里一个硬链接文件或命名管道让所有备份失败                       | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

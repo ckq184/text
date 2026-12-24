@@ -74,17 +74,14 @@ function walk(current) {
       walk(candidate);
       continue;
     }
+    // Pipes and sockets cannot be restored: drop them from the staged copy.
     if (!stat.isFile()) {
-      throw new Error(
-        `Unsafe runtime special file: ${toArchivePath(candidate)}`,
-      );
+      fs.unlinkSync(candidate);
+      console.log(`ℹ️  已跳过无法备份的特殊文件：${toArchivePath(candidate)}`);
+      continue;
     }
-    // A regular file with more than one hard link is stored by tar as a
-    // link-type ('h') entry pointing at its first-seen sibling instead of
-    // a full copy. restore-backup.mjs's validateArchiveEntries rejects
-    // link-type entries outright, so a hard link that slips through here
-    // produces a backup that reports success but can never be restored —
-    // fail fast during creation instead of failing silently at restore.
+    // Safety net: tar stores a second hard link as a link entry, which restore
+    // rejects. `cp -RpP` into the staging folder should never leave one.
     if (stat.nlink > 1) {
       throw new Error(
         `Unsafe runtime hard-linked file (nlink=${stat.nlink}): ${toArchivePath(candidate)}`,

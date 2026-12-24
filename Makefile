@@ -248,11 +248,6 @@ backup: ## 备份运行时数据到 ckqclaw-backup-{date}.tar.gz
 	TMP_FILE="$$FILE.tmp-$$$$"; \
 	TMP_ROOT=$$(mktemp -d "$${TMPDIR:-/tmp}/ckqclaw-backup.XXXXXX"); \
 	trap 'rm -rf "$$TMP_ROOT" "$$TMP_FILE"' EXIT INT TERM; \
-	HARDLINK_SOURCE=$$(find "$(RUNTIME_DATA_DIR)" -xdev -type f -links +1 -print -quit 2>/dev/null || true); \
-	if [ -n "$$HARDLINK_SOURCE" ]; then \
-	  echo "❌ 运行时数据包含硬链接文件，tar 会将其存为不完整的链接条目导致备份无法恢复，拒绝创建：$$HARDLINK_SOURCE"; \
-	  exit 1; \
-	fi; \
 	mkdir -p "$$TMP_ROOT/data/db"; \
 	echo "📦 正在创建 SQLite 一致性快照..."; \
 	node scripts/sqlite-snapshot.mjs \
@@ -261,7 +256,7 @@ backup: ## 备份运行时数据到 ckqclaw-backup-{date}.tar.gz
 	for DIR in config groups sessions skills mcp-servers memory avatars extra builtin-skills; do \
 	  if [ -d "$(RUNTIME_DATA_DIR)/$$DIR" ]; then \
 	    mkdir -p "$$TMP_ROOT/data/$$DIR"; \
-	    cp -a "$(RUNTIME_DATA_DIR)/$$DIR/." "$$TMP_ROOT/data/$$DIR/"; \
+	    cp -RpP "$(RUNTIME_DATA_DIR)/$$DIR/." "$$TMP_ROOT/data/$$DIR/"; \
 	  fi; \
 	done; \
 	node scripts/prepare-backup-tree.mjs "$$TMP_ROOT/data"; \

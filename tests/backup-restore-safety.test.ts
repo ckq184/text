@@ -137,39 +137,58 @@ describe.skipIf(process.platform === 'win32')(
       ).toHaveLength(0);
     });
 
-    test('refuses to create an unrestorable archive from hard-linked runtime files', async () => {
-      // A regular file with nlink > 1 is stored by tar as a link-type ('h')
-      // entry pointing at its first-seen sibling instead of a full copy.
-      // restore-backup.mjs's validateArchiveEntries rejects link-type entries
-      // outright, so a hard link that makes it into a backup produces an
-      // archive that reports "backup complete" but can never be restored.
-      // Must be caught at backup time, not discovered during a real restore.
+    // ISSUE-87：硬链接和命名管道不能让整个备份失败。
+    test('backs up hard-linked files as separate files and skips named pipes', async () => {
       const sourceData = path.join(tmp, 'hardlink-source-data');
       const backupDir = path.join(tmp, 'hardlink-backups');
+      const restoreData = path.join(tmp, 'hardlink-restore');
       const dbDir = path.join(sourceData, 'db');
       fs.mkdirSync(dbDir, { recursive: true });
       const db = new Database(path.join(dbDir, 'messages.db'));
       db.exec('CREATE TABLE sample (id INTEGER PRIMARY KEY)');
       db.close();
-      fs.mkdirSync(path.join(sourceData, 'config'), { recursive: true });
-      const original = path.join(sourceData, 'config', 'settings.json');
-      fs.writeFileSync(original, '{}');
-      fs.linkSync(original, path.join(sourceData, 'config', 'settings-2.json'));
+      const workspace = path.join(sourceData, 'groups', 'w1');
+      fs.mkdirSync(workspace, { recursive: true });
+      const original = path.join(workspace, 'a.txt');
+      fs.writeFileSync(original, 'same bytes');
+      fs.linkSync(original, path.join(workspace, 'b.txt'));
+      // data/ipc 不在备份范围内，里面的硬链接也不能拦住备份。
+      fs.mkdirSync(path.join(sourceData, 'ipc'), { recursive: true });
+      fs.linkSync(original, path.join(sourceData, 'ipc', 'c.txt'));
+      await execFileAsync('mkfifo', [path.join(workspace, 'pipe')]);
 
-      await expect(
-        execFileAsync(
-          'make',
-          [
-            'backup',
-            `RUNTIME_DATA_DIR=${sourceData}`,
-            `BACKUP_DIR=${backupDir}`,
-          ],
-          { cwd: root },
-        ),
-      ).rejects.toThrow();
+      const { stdout } = await execFileAsync(
+        'make',
+        ['backup', `RUNTIME_DATA_DIR=${sourceData}`, `BACKUP_DIR=${backupDir}`],
+        { cwd: root },
+      );
+      expect(stdout).toContain('已跳过无法备份的特殊文件：groups/w1/pipe');
+
+      const portProbe = net.createServer();
+      const port = await listen(portProbe);
+      await close(portProbe);
+      await execFileAsync(
+        'node',
+        [
+          'scripts/restore-backup.mjs',
+          'restore',
+          path.join(backupDir, fs.readdirSync(backupDir)[0]!),
+          restoreData,
+          String(port),
+        ],
+        { cwd: root },
+      );
+      for (const name of ['a.txt', 'b.txt']) {
+        const restored = path.join(restoreData, 'groups', 'w1', name);
+        expect(fs.readFileSync(restored, 'utf8')).toBe('same bytes');
+        expect(fs.statSync(restored).nlink).toBe(1);
+      }
       expect(
-        fs.existsSync(backupDir) ? fs.readdirSync(backupDir) : [],
-      ).toHaveLength(0);
+        fs.existsSync(path.join(restoreData, 'groups', 'w1', 'pipe')),
+      ).toBe(false);
+      // 源数据原样保留。
+      expect(fs.statSync(original).nlink).toBe(3);
+      expect(fs.lstatSync(path.join(workspace, 'pipe')).isFIFO()).toBe(true);
     });
 
     test('rejects symbolic links and other special archive entries before extraction', async () => {
