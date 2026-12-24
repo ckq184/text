@@ -325,8 +325,8 @@ export class PiRuntimeSession implements RuntimeSession {
   private readonly unsubscribeFromPi: () => void;
   private readonly unsubscribeFromSubagents: () => void;
   private disposed = false;
-  /** Messages of attempts Pi will auto-retry; billed with the turn's final result. */
-  private retriedAttemptMessages: Extract<
+  /** Messages of attempts Pi may still retry; billed with the turn's final result. */
+  private heldAttemptMessages: Extract<
     AgentSessionEvent,
     { type: 'agent_end' }
   >['messages'] = [];
@@ -340,20 +340,40 @@ export class PiRuntimeSession implements RuntimeSession {
       const lifecycle = describePiLifecycleEvent(event);
       if (lifecycle) lifecycleSink(lifecycle);
       if (event.type === 'agent_end') {
-        // BUG-05: Pi emits agent_end for a failed attempt before auto-retrying
-        // it. That attempt does not end the turn — publishing it as the result
-        // dropped the retried answer — so hold its messages for the final one.
-        if (event.willRetry) {
-          this.retriedAttemptMessages.push(...event.messages);
+        // BUG-05 / ISSUE-52: an attempt Pi retries does not end the turn, and
+        // publishing it drops the retried answer. willRetry marks only the
+        // provider-error retry; overflow and cut-off recovery (compact, then
+        // continue) are known only by the next agent_end, so hold those too.
+        const messages = [...this.heldAttemptMessages, ...event.messages];
+        const last = [...event.messages]
+          .reverse()
+          .find((message) => message.role === 'assistant');
+        const stopReason = last && 'stopReason' in last && last.stopReason;
+        if (
+          event.willRetry ||
+          stopReason === 'error' ||
+          stopReason === 'length'
+        ) {
+          this.heldAttemptMessages = messages;
           return;
         }
-        if (this.retriedAttemptMessages.length > 0) {
-          event = {
-            ...event,
-            messages: [...this.retriedAttemptMessages, ...event.messages],
-          };
-          this.retriedAttemptMessages = [];
-        }
+        this.heldAttemptMessages = [];
+        event = { ...event, messages };
+      } else if (
+        event.type === 'agent_settled' &&
+        this.heldAttemptMessages.length > 0
+      ) {
+        // No later attempt came: the held one is the turn's result.
+        const held = mapPiEvent(
+          {
+            type: 'agent_end',
+            willRetry: false,
+            messages: this.heldAttemptMessages,
+          },
+          session.sessionId,
+        );
+        this.heldAttemptMessages = [];
+        if (held) this.emit(held);
       }
       const mapped = mapPiEvent(event, session.sessionId);
       if (mapped) this.emit(mapped);

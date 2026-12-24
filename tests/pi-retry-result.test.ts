@@ -17,7 +17,7 @@ import { runPiQueryAttempt } from '../container/agent-runner/src/runtime/pi/pi-r
 
 function assistant(options: {
   text?: string;
-  stopReason: 'stop' | 'toolUse' | 'error';
+  stopReason: 'stop' | 'toolUse' | 'error' | 'length';
   errorMessage?: string;
   timestamp: number;
   input: number;
@@ -74,6 +74,38 @@ function finalAttempt(
         timestamp: 3000,
         input: 10,
         output: 6,
+      }),
+    ],
+  } as unknown as AgentSessionEvent;
+}
+
+/** Real Pi emits this once it will not continue the run any further. */
+const settled = {
+  type: 'agent_settled',
+  aborted: false,
+} as unknown as AgentSessionEvent;
+
+/**
+ * ISSUE-52: context overflow and a cut-off reply are recovered by compaction,
+ * a second retry path that leaves willRetry unset on the failed attempt.
+ */
+function recoveredAttempt(
+  stopReason: 'error' | 'length',
+  text?: string,
+): AgentSessionEvent {
+  return {
+    type: 'agent_end',
+    willRetry: false,
+    messages: [
+      assistant({
+        text,
+        stopReason,
+        ...(stopReason === 'error'
+          ? { errorMessage: 'prompt is too long' }
+          : {}),
+        timestamp: 1000,
+        input: 40,
+        output: 4,
       }),
     ],
   } as unknown as AgentSessionEvent;
@@ -157,6 +189,7 @@ describe('BUG-05 Pi auto-retry result mapping (PiRuntimeSession)', () => {
 
     agentSession.emit(failedAttempt);
     agentSession.emit(finalAttempt('error'));
+    agentSession.emit(settled);
 
     const [result, ...rest] = results(events);
     expect(rest).toEqual([]);
@@ -219,7 +252,11 @@ describe('BUG-05 runner publishes the retried answer (runPiQueryAttempt)', () =>
   });
 
   test('exhausted retries end in exactly one error output', async () => {
-    const outputs = await runScript([failedAttempt, finalAttempt('error')]);
+    const outputs = await runScript([
+      failedAttempt,
+      finalAttempt('error'),
+      settled,
+    ]);
 
     expect(terminal(outputs)).toEqual([
       expect.objectContaining({
@@ -227,6 +264,37 @@ describe('BUG-05 runner publishes the retried answer (runPiQueryAttempt)', () =>
         finalizationReason: 'error',
         error: 'Request timed out.',
       }),
+    ]);
+  });
+
+  test.each([
+    ['context overflow', recoveredAttempt('error')],
+    ['a cut-off reply', recoveredAttempt('length', 'LONG ANSWER CUT IN THE')],
+  ])('recovery from %s publishes only the good answer', async (_, first) => {
+    const outputs = await runScript([
+      first,
+      finalAttempt('stop', 'full answer'),
+      settled,
+    ]);
+
+    expect(terminal(outputs)).toEqual([
+      expect.objectContaining({ status: 'success', result: 'full answer' }),
+    ]);
+    // The dropped attempt is still billed with the turn.
+    expect(outputs.at(-1)?.streamEvent?.usage).toMatchObject({
+      inputTokens: 50,
+      outputTokens: 10,
+    });
+  });
+
+  test('a cut-off reply Pi does not retry is published once it settles', async () => {
+    const outputs = await runScript([
+      recoveredAttempt('length', 'cut off'),
+      settled,
+    ]);
+
+    expect(terminal(outputs)).toEqual([
+      expect.objectContaining({ status: 'success', result: 'cut off' }),
     ]);
   });
 });
