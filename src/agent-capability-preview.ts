@@ -13,11 +13,6 @@ import {
 } from './mcp-context.js';
 import { resolveEffectiveSkills } from './effective-skill-resolver.js';
 import { resolveHostSkillPolicy } from './agent-profile-policy.js';
-import {
-  HOST_CLAUDE_NATIVE_DIRECTORIES,
-  HOST_CLAUDE_NATIVE_FILES,
-  HOST_CLAUDE_SETTINGS_FILES,
-} from './claude-context-resolver.js';
 import type { AgentProfile, RegisteredGroup } from './types.js';
 
 export type CapabilityLayerSource =
@@ -38,16 +33,6 @@ export interface AgentCapabilityPreview {
   workspace: { jid: string; name: string; folder: string } | null;
   context: {
     source: 'managed' | 'host_claude';
-    claudeMd: boolean;
-    rules: number;
-    nativeConfig: {
-      settingsFiles: string[];
-      entries: Array<{
-        name: string;
-        kind: 'file' | 'directory';
-        entryCount?: number;
-      }>;
-    };
   };
   skills: {
     mode: AgentProfile['runtime_policy']['skills']['mode'];
@@ -63,19 +48,6 @@ export interface AgentCapabilityPreview {
     conflicts: string[];
   };
   notes: string[];
-}
-
-function countEntries(root: string): number {
-  try {
-    return fs
-      .readdirSync(root, { withFileTypes: true })
-      .filter(
-        (entry) =>
-          entry.isFile() || entry.isDirectory() || entry.isSymbolicLink(),
-      ).length;
-  } catch {
-    return 0;
-  }
 }
 
 function mergeLayers(
@@ -231,7 +203,7 @@ export function buildAgentCapabilityPreview(options: {
   );
   if (hostContext) {
     notes.push(
-      '运行 cwd 仍是所选工作区；宿主机 ~/.claude 作为完整用户配置层叠加，不会把文件与命令操作切换到配置目录。',
+      '宿主机 ~/.claude 只提供 MCP 与 Skills；其中的 CLAUDE.md、Rules、Agents、Commands、Hooks 和设置不会传给智能体。',
     );
   }
   if (mcp.conflicts.length > 0)
@@ -245,36 +217,7 @@ export function buildAgentCapabilityPreview(options: {
           folder: workspace.group.folder,
         }
       : null,
-    context: {
-      source: policy.context.source,
-      claudeMd:
-        hostContext && fs.existsSync(path.join(externalClaudeDir, 'CLAUDE.md')),
-      rules: hostContext
-        ? countEntries(path.join(externalClaudeDir, 'rules'))
-        : 0,
-      nativeConfig: {
-        settingsFiles: hostContext
-          ? HOST_CLAUDE_SETTINGS_FILES.filter((name) =>
-              fs.existsSync(path.join(externalClaudeDir, name)),
-            )
-          : [],
-        entries: hostContext
-          ? [
-              ...HOST_CLAUDE_NATIVE_DIRECTORIES.map((name) => ({
-                name,
-                kind: 'directory' as const,
-                entryCount: countEntries(path.join(externalClaudeDir, name)),
-              })),
-              ...HOST_CLAUDE_NATIVE_FILES.map((name) => ({
-                name,
-                kind: 'file' as const,
-              })),
-            ].filter((entry) =>
-              fs.existsSync(path.join(externalClaudeDir, entry.name)),
-            )
-          : [],
-      },
-    },
+    context: { source: policy.context.source },
     skills: {
       mode: policy.skills.mode,
       host: hostSkillPolicy,

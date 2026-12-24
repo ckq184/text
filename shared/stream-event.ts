@@ -41,43 +41,6 @@ export type StreamAgentScope = 'main' | 'task' | 'subagent' | 'system';
 /** 前端展示层级：primary 内联展示，detail 进轨迹面板，debug 仅开发者轨迹。 */
 export type StreamDisplayLevel = 'primary' | 'detail' | 'debug';
 
-/** 单个 Claude 上下文文件（如 CLAUDE.md / 记忆文件）的审计快照。 */
-export interface ClaudeContextFileAudit {
-  /** 源头路径（宿主/仓库侧）。 */
-  sourcePath?: string;
-  /** 运行时实际生效路径（容器/运行目录侧）。 */
-  runtimePath?: string;
-  /** 装配状态：linked=已链接，mounted=已挂载，missing=缺失，
-   *  shadowed=被遮蔽，unavailable=不可用，unknown=未知。 */
-  status:
-    | 'linked'
-    | 'mounted'
-    | 'missing'
-    | 'shadowed'
-    | 'unavailable'
-    | 'unknown';
-  /** token 占用估算。 */
-  tokens?: number;
-  /** 是否实际载入了上下文。 */
-  loaded?: boolean;
-}
-
-/** Claude 规则目录（rules）的审计快照。 */
-export interface ClaudeContextRulesAudit {
-  /** 源头路径（宿主/仓库侧）。 */
-  sourcePath?: string;
-  /** 运行时实际生效路径。 */
-  runtimePath?: string;
-  /** 装配状态。 */
-  status: 'linked' | 'mounted' | 'missing' | 'unavailable' | 'unknown';
-  /** 发现的规则文件总数。 */
-  fileCount: number;
-  /** 实际载入的文件数。 */
-  loadedFileCount?: number;
-  /** 实际载入的文件清单（含各自 token 估算）。 */
-  loadedFiles?: Array<{ path: string; tokens?: number }>;
-}
-
 /** 单个技能来源的审计快照。 */
 export interface ClaudeContextSkillsSourceAudit {
   /** 来源类别：builtin=内置，external=外部，project=项目，managed=托管，
@@ -277,22 +240,6 @@ export interface ClaudeContextAudit {
   externalClaudeDir?: string;
   /** SDK memory exclusion patterns applied for this run. */
   claudeMdExcludes?: string[];
-  /** CLAUDE.md 记忆文件审计。 */
-  claudeMd: ClaudeContextFileAudit;
-  /** 规则目录审计。 */
-  rules: ClaudeContextRulesAudit;
-  nativeConfig?: {
-    enabled: boolean;
-    settingSources: Array<'user' | 'project' | 'local'>;
-    entries: Array<{
-      name: string;
-      kind: 'file' | 'directory' | 'settings';
-      sourcePath?: string;
-      runtimePath?: string;
-      status: 'linked' | 'mounted' | 'merged' | 'missing' | 'unavailable';
-      entryCount?: number;
-    }>;
-  };
   /** 技能装配审计。 */
   skills: ClaudeContextSkillsAudit;
   /** MCP 清单哈希与本轮启用的服务 ID。 */

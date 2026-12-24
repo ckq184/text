@@ -238,15 +238,6 @@ describe('buildAgentCapabilityPreview', () => {
 
     expect(preview.context).toEqual({
       source: 'host_claude',
-      claudeMd: true,
-      rules: 1,
-      nativeConfig: {
-        settingsFiles: ['settings.json'],
-        entries: [
-          { name: 'agents', kind: 'directory', entryCount: 1 },
-          { name: 'keybindings.json', kind: 'file' },
-        ],
-      },
     });
     expect(preview.skills.entries).toEqual(
       expect.arrayContaining([

@@ -90,7 +90,6 @@ import {
 } from './agent-capabilities.js';
 import {
   buildClaudeContextPlan,
-  loadHostClaudeSettings,
   syncHostClaudeContext,
 } from './claude-context-resolver.js';
 import { RegisteredGroup, StreamEvent } from './types.js';
@@ -131,181 +130,20 @@ import {
 const execFileAsync = promisify(execFile);
 
 /**
- * 宿主机的 ~/.claude.json 路径。
- * 所有工作区共享此文件，确保 deviceId (userID) 一致。
- * 即使 CKQClaw 项目删除重建，此文件始终存在于宿主机上。
+ * Copies of host settings and MCP secrets that older versions wrote into the
+ * session folder. Nothing reads them, and a container can see that folder.
+ * unlink removes a link itself, never its target.
  */
-function getHostClaudeJsonPath(): string {
-  return path.join(os.homedir(), '.claude.json');
-}
-
-/**
- * 确保宿主机 ~/.claude.json 存在。
- * 如不存在则创建空 JSON，Claude Code 首次运行时会自动生成 userID。
- */
-function ensureHostClaudeJson(): string {
-  const p = getHostClaudeJsonPath();
-  try {
-    fs.writeFileSync(p, '{}', { mode: 0o600, flag: 'wx' });
-  } catch (err: any) {
-    if (err.code !== 'EEXIST') throw err;
-  }
-  return p;
-}
-
-/**
- * 确保 localPath 是指向 targetPath 的 symlink。
- * 如果 localPath 是普通文件或指向错误目标的 symlink，替换它。
- */
-function ensureSymlinkTo(localPath: string, targetPath: string): void {
-  try {
-    const st = fs.lstatSync(localPath);
-    if (st.isSymbolicLink() && fs.readlinkSync(localPath) === targetPath) {
-      return; // 已经是正确的 symlink
-    }
-    fs.unlinkSync(localPath); // 普通文件或错误 symlink，删除
-  } catch {
-    // 文件不存在，继续创建
-  }
-  try {
-    fs.symlinkSync(targetPath, localPath);
-  } catch (err) {
-    logger.warn(
-      { err, localPath, targetPath },
-      'Failed to create symlink for .claude.json, deviceId may differ',
-    );
-  }
-}
-
-/** Required env flags for settings.json — 每次启动时强制写入，不可被宿主机配置覆盖。 */
-const REQUIRED_SETTINGS_ENV: Record<string, string> = {
-  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '0',
-  // Workspace Memory is the sole managed long-term store. Additional
-  // directories must not smuggle user-global/date files into SDK context,
-  // and Claude's native auto-memory must not create a second truth source.
-  CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '0',
-  CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
-  // 禁用 SDK 附件注入（token_usage, changed_files, todo_reminders 等 20+ 种动态消息）。
-  // 这些附件在每次 query() 时动态生成但不持久化到 JSONL，导致跨进程的消息数组
-  // 前缀不匹配，prompt cache 永远失效（cache_read 始终 = 11224 静态 system prompt）。
-  // 禁用后历史消息的缓存前缀跨 query() 保持一致，实现 1M 上下文下的增量缓存。
-  CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
-};
-
-function isSettingsRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function mergeSettingsRecord(
-  base: Record<string, unknown>,
-  overlay: Record<string, unknown>,
-): Record<string, unknown> {
-  const merged = { ...base };
-  for (const [key, value] of Object.entries(overlay)) {
-    const previous = merged[key];
-    merged[key] =
-      isSettingsRecord(previous) && isSettingsRecord(value)
-        ? mergeSettingsRecord(previous, value)
-        : value;
-  }
-  return merged;
-}
-
-function removePreviousSettingsProjection(
-  current: Record<string, unknown>,
-  previousProjection: Record<string, unknown>,
-): Record<string, unknown> {
-  const cleaned = { ...current };
-  for (const [key, projectedValue] of Object.entries(previousProjection)) {
-    const currentValue = cleaned[key];
-    if (isSettingsRecord(currentValue) && isSettingsRecord(projectedValue)) {
-      const nested = removePreviousSettingsProjection(
-        currentValue,
-        projectedValue,
-      );
-      if (Object.keys(nested).length === 0) delete cleaned[key];
-      else cleaned[key] = nested;
-      continue;
-    }
-    // Preserve a value edited after projection; it is now a session-owned
-    // override rather than stale native state.
-    if (JSON.stringify(currentValue) === JSON.stringify(projectedValue)) {
-      delete cleaned[key];
-    }
-  }
-  return cleaned;
-}
-
-function readSettingsRecord(filePath: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return isSettingsRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-/** Merge the selected native layer into the isolated session settings. */
-function ensureSettingsJson(
-  settingsFile: string,
-  mcpServers?: Record<string, Record<string, unknown>>,
-  options?: {
-    replaceMcpServers?: boolean;
-    baseSettings?: Record<string, unknown>;
-  },
-): void {
-  const projectionFile = path.join(
-    path.dirname(settingsFile),
+function removeRetiredSessionFiles(sessionDir: string): void {
+  for (const name of [
+    'settings.json',
     '.ckqclaw-native-settings.json',
-  );
-  const current = readSettingsRecord(settingsFile);
-  const previousProjection = readSettingsRecord(projectionFile);
-  const existing = mergeSettingsRecord(
-    removePreviousSettingsProjection(current, previousProjection),
-    options?.baseSettings ?? {},
-  );
-
-  const existingEnv = (existing.env as Record<string, string>) || {};
-  const mergedEnv = { ...existingEnv, ...REQUIRED_SETTINGS_ENV };
-  const merged: Record<string, unknown> = { ...existing, env: mergedEnv };
-
-  // Merge user-configured MCP servers into settings by default. AgentProfile
-  // policy uses replace mode so disabled/custom MCP does not leave stale
-  // servers from an earlier run in the session settings.
-  if (options?.replaceMcpServers) {
-    merged.mcpServers = mcpServers ?? {};
-  } else if (mcpServers && Object.keys(mcpServers).length > 0) {
-    const existingMcp = (existing.mcpServers as Record<string, unknown>) || {};
-    merged.mcpServers = { ...existingMcp, ...mcpServers };
+    '.claude.json',
+  ]) {
+    const file = path.join(sessionDir, name);
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) fs.unlinkSync(file);
   }
-
-  const newContent = JSON.stringify(merged, null, 2) + '\n';
-
-  let settingsChanged = true;
-  try {
-    if (fs.existsSync(settingsFile)) {
-      const current = fs.readFileSync(settingsFile, 'utf8');
-      settingsChanged = current !== newContent;
-    }
-  } catch {
-    /* write anyway */
-  }
-  if (settingsChanged) {
-    fs.writeFileSync(settingsFile, newContent, { mode: 0o644 });
-  }
-
-  const projectionContent = `${JSON.stringify(options?.baseSettings ?? {}, null, 2)}\n`;
-  try {
-    if (
-      fs.existsSync(projectionFile) &&
-      fs.readFileSync(projectionFile, 'utf8') === projectionContent
-    ) {
-      return;
-    }
-  } catch {
-    /* write anyway */
-  }
-  fs.writeFileSync(projectionFile, projectionContent, { mode: 0o600 });
 }
 
 export interface ContainerInput {
@@ -968,28 +806,12 @@ export function buildVolumeMounts(
   let feishuCliBinding: FeishuCliRuntimeBinding | null = null;
   const projectRoot = process.cwd();
 
-  if (isHome) {
-    // Home gets the entire project root mounted
-    mounts.push({
-      hostPath: projectRoot,
-      containerPath: '/workspace/project',
-      readonly: false,
-    });
-
-    // Home also gets its group folder as the working directory
-    mounts.push({
-      hostPath: path.join(GROUPS_DIR, group.folder),
-      containerPath: '/workspace/group',
-      readonly: false,
-    });
-  } else {
-    // Non-Home groups only get their own folder
-    mounts.push({
-      hostPath: path.join(GROUPS_DIR, group.folder),
-      containerPath: '/workspace/group',
-      readonly: false,
-    });
-  }
+  // Every workspace, Home included, gets only its own folder.
+  mounts.push({
+    hostPath: path.join(GROUPS_DIR, group.folder),
+    containerPath: '/workspace/group',
+    readonly: false,
+  });
 
   // Per-group Claude sessions directory (isolated from other groups)
   // Sub-agents and task sessions get their own session dir under agents/{id}/.claude/
@@ -1006,13 +828,7 @@ export function buildVolumeMounts(
   mkdirForContainer(groupSessionsDir);
   // The container writes this directory. Drop links and pipes it left at names
   // the server reads or rewrites below, so they are never followed or opened.
-  for (const name of [
-    'rules',
-    'skills',
-    'orphaned-skills',
-    'settings.json',
-    '.ckqclaw-native-settings.json',
-  ]) {
+  for (const name of ['skills', 'orphaned-skills']) {
     const entry = path.join(groupSessionsDir, name);
     const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
     if (stat && !stat.isFile() && !stat.isDirectory()) fs.unlinkSync(entry);
@@ -1034,37 +850,13 @@ export function buildVolumeMounts(
   syncHostClaudeContext(claudeContextPlan, groupSessionsDir, {
     materializeLinks: false,
   });
-  const settingsFile = path.join(groupSessionsDir, 'settings.json');
-  ensureSettingsJson(
-    settingsFile,
-    resolveRuntimeMcpServers(group, agentProfile),
-    {
-      // The session settings file is CKQClaw-owned. Always replace this map
-      // with the resolved layers so removed/unselected managed MCP cannot
-      // survive from a previous Agent run.
-      replaceMcpServers: true,
-      baseSettings: loadHostClaudeSettings(claudeContextPlan),
-    },
-  );
+  removeRetiredSessionFiles(groupSessionsDir);
 
   mounts.push({
     hostPath: groupSessionsDir,
     containerPath: '/home/node/.claude',
     readonly: false,
   });
-
-  // 清理 session 目录中 SDK 遗留的 .claude.json（含 cachedGrowthBookFeatures，会导致初始化挂起）。
-  // 精简版（不含 feature flags）约 200-400B，SDK 写回的完整版通常 > 10KB。
-  const STRIPPED_CLAUDE_JSON_MAX_SIZE = 500;
-  const sessionClaudeJson = path.join(groupSessionsDir, '.claude.json');
-  try {
-    const st = fs.lstatSync(sessionClaudeJson);
-    if (!st.isSymbolicLink() && st.size > STRIPPED_CLAUDE_JSON_MAX_SIZE) {
-      fs.unlinkSync(sessionClaudeJson);
-    }
-  } catch {
-    /* not found, ok */
-  }
 
   // Skills are exposed only through explicit per-Skill read-only mounts below.
   const userSkillsDir = claudeContextPlan.userSkillsDir ?? null;
@@ -1168,9 +960,8 @@ export function buildVolumeMounts(
   );
   const agentEffort = resolveAgentSdkEffort(agentProfile?.runtimePolicy);
   removeProviderEffortEnv(envLines, agentEffort);
-  // Pi runner external MCP config: the same effective server set written to
-  // the session settings.json, shipped as env for the in-process MCP
-  // extension (pi-mcp.ts). Replace, never merge, so disabled/custom policy
+  // Pi runner external MCP config: the effective server set, shipped as env
+  // for the in-process MCP extension (pi-mcp.ts). Replace, never merge, so disabled/custom policy
   // cannot inherit servers from an earlier env file.
   for (let index = envLines.length - 1; index >= 0; index -= 1) {
     if (envLines[index]?.startsWith('CKQCLAW_USER_MCP_SERVERS_JSON=')) {
@@ -1241,40 +1032,6 @@ export function buildVolumeMounts(
     containerPath: '/app/prompts',
     readonly: true,
   });
-
-  // Native Claude user config overlays the isolated session config. Workspace
-  // remains the SDK cwd; these read-only mounts provide the same user-level
-  // capabilities without redirecting file and shell operations into ~/.claude.
-  if (claudeContextPlan.isAdminOwned) {
-    if (
-      claudeContextPlan.claudeMdSource &&
-      fs.existsSync(claudeContextPlan.claudeMdSource)
-    ) {
-      mounts.push({
-        hostPath: claudeContextPlan.claudeMdSource,
-        containerPath: '/home/node/.claude/CLAUDE.md',
-        readonly: true,
-      });
-    }
-    if (
-      claudeContextPlan.rulesSourceDir &&
-      fs.existsSync(claudeContextPlan.rulesSourceDir)
-    ) {
-      mounts.push({
-        hostPath: claudeContextPlan.rulesSourceDir,
-        containerPath: '/home/node/.claude/rules',
-        readonly: true,
-      });
-    }
-    for (const entry of claudeContextPlan.nativeConfigEntries) {
-      if (!fs.existsSync(entry.sourcePath)) continue;
-      mounts.push({
-        hostPath: entry.sourcePath,
-        containerPath: entry.runtimePath,
-        readonly: true,
-      });
-    }
-  }
 
   // Per-group persistent extra directory: provides a durable /workspace/extra/ even when
   // no additionalMounts are configured. User-configured additionalMounts from the allowlist
@@ -2105,14 +1862,10 @@ export async function runHostAgent(
     : path.join(DATA_DIR, 'sessions', group.folder, '.claude');
   fs.mkdirSync(groupSessionsDir, { recursive: true });
 
-  // Symlink .claude.json 到宿主机 ~/.claude.json，确保 deviceId 一致
-  const localJson = path.join(groupSessionsDir, '.claude.json');
-  ensureSymlinkTo(localJson, ensureHostClaudeJson());
+  removeRetiredSessionFiles(groupSessionsDir);
 
-  // 3. Resolve the selected native Claude user layer. Workspace remains cwd.
-  // 4. Skills / Rules / CLAUDE.md / native capabilities project into session.
-  // Native instructions remain distinct from the host-authorized Workspace
-  // Memory snapshot; Claude native auto-memory is disabled in settings.
+  // 3. Resolve the selected Skills. Workspace remains cwd.
+  // 4. Project them into the session folder.
   const hostUserSkillsPolicy = resolveAgentProfileUserSkillsPolicy(
     input.agentProfile,
   );
@@ -2135,18 +1888,7 @@ export async function runHostAgent(
     hostClaudeContextPlan,
     groupSessionsDir,
   );
-  hostClaudeContextPlan.audit.claudeMd.status =
-    hostClaudeContextSync.claudeMdStatus;
   hostClaudeContextPlan.audit.warnings = hostClaudeContextSync.warnings;
-  const settingsFile = path.join(groupSessionsDir, 'settings.json');
-  ensureSettingsJson(
-    settingsFile,
-    resolveRuntimeMcpServers(group, input.agentProfile),
-    {
-      replaceMcpServers: true,
-      baseSettings: loadHostClaudeSettings(hostClaudeContextPlan),
-    },
-  );
   const hostMcpManifest = buildRuntimeMcpManifest(group, input.agentProfile);
   hostClaudeContextPlan.audit.mcp = {
     manifestHash: hostMcpManifest.hash,
@@ -2237,8 +1979,7 @@ export async function runHostAgent(
         hostEnv[line.slice(0, eqIdx)] = line.slice(eqIdx + 1);
       }
     }
-    // Pi runner external MCP config for host mode — same effective server set
-    // as the session settings.json. replaceHostMcpServersEnv strips any stale
+    // Pi runner external MCP config for host mode. replaceHostMcpServersEnv strips any stale
     // inherited value before setting, so per-run policy stays authoritative.
     replaceHostMcpServersEnv(
       hostEnv,
@@ -2253,40 +1994,7 @@ export async function runHostAgent(
         delete hostEnv['ANTHROPIC_AUTH_TOKEN'];
       }
 
-      // Also strip oauthAccount from session .claude.json: the SDK detects
-      // OAuth credentials in .claude.json and takes the OAuth code path even
-      // when ANTHROPIC_AUTH_TOKEN is absent. This causes the same 404 on
-      // third-party endpoints. Remove the symlink and write a standalone
-      // .claude.json without oauthAccount so the SDK falls back to API key mode.
-      try {
-        const sessionClaudeJson = path.join(groupSessionsDir, '.claude.json');
-        try {
-          fs.unlinkSync(sessionClaudeJson);
-        } catch {
-          /* ignore */
-        }
-        let claudeJson: Record<string, unknown> = {};
-        try {
-          claudeJson = JSON.parse(
-            fs.readFileSync(getHostClaudeJsonPath(), 'utf-8'),
-          );
-        } catch {
-          /* ignore */
-        }
-        delete claudeJson.oauthAccount;
-        fs.writeFileSync(
-          sessionClaudeJson,
-          JSON.stringify(claudeJson, null, 2) + '\n',
-          { mode: 0o600 },
-        );
-      } catch (err) {
-        logger.warn(
-          { folder: group.folder, err },
-          'Failed to strip oauthAccount from session .claude.json',
-        );
-      }
-
-      // Also remove .credentials.json: it contains valid OAuth tokens that the
+      // Remove .credentials.json: it contains valid OAuth tokens that the
       // SDK uses regardless of env vars, forcing the OAuth auth path.
       try {
         const credsPath = path.join(groupSessionsDir, '.credentials.json');
@@ -2305,7 +2013,7 @@ export async function runHostAgent(
 
     // Resolve symlinks so CLAUDE_CONFIG_DIR ends up as the real on-disk path.
     // Host mode also goes through the synchronized session .claude directory so
-    // explicit externalClaudeDir is authoritative for CLAUDE.md/rules/skills.
+    // explicit externalClaudeDir is authoritative for host Skills.
     let resolvedSessionsDir = groupSessionsDir;
     try {
       resolvedSessionsDir = fs.realpathSync(groupSessionsDir);

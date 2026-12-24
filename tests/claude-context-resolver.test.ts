@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import {
   buildClaudeContextPlan,
-  loadHostClaudeSettings,
   syncHostClaudeContext,
 } from '../src/claude-context-resolver.js';
 
@@ -40,28 +39,13 @@ afterEach(() => {
 });
 
 describe('ClaudeContextResolver', () => {
-  test('host sync links admin CLAUDE.md/rules/skills from the effective external dir', () => {
+  test('host sync links Skills only, from the effective external dir', () => {
     const external = path.join(tmp, 'external-claude');
     const dataDir = path.join(tmp, 'data');
     const projectRoot = path.join(tmp, 'project');
     const sessionDir = path.join(tmp, 'sessions', 'main', '.claude');
 
     writeFile(path.join(external, 'CLAUDE.md'), '# admin playbook');
-    writeFile(path.join(external, 'rules', 'browser.md'), '# browser rule');
-    writeFile(path.join(external, 'agents', 'researcher.md'), '# researcher');
-    writeFile(path.join(external, 'commands', 'review.md'), '# review');
-    writeFile(path.join(external, 'hooks', 'on-stop.sh'), '#!/bin/sh');
-    writeFile(path.join(external, 'workflows', 'research.md'), '# workflow');
-    writeFile(path.join(external, 'output-styles', 'concise.md'), '# concise');
-    writeFile(path.join(external, 'keybindings.json'), '{}');
-    writeFile(
-      path.join(external, 'settings.json'),
-      JSON.stringify({ env: { HOST_BASE: '1' }, hooks: { Stop: ['base'] } }),
-    );
-    writeFile(
-      path.join(external, 'settings.local.json'),
-      JSON.stringify({ env: { HOST_LOCAL: '1' }, model: 'opus' }),
-    );
     makeSkill(path.join(external, 'skills'), 'external-skill');
     makeSkill(path.join(dataDir, 'builtin-skills'), 'builtin-skill');
     makeSkill(path.join(projectRoot, 'container', 'skills'), 'project-skill');
@@ -76,7 +60,7 @@ describe('ClaudeContextResolver', () => {
       groupSessionsDir: sessionDir,
       includeHostClaudeContext: true,
     });
-    const sync = syncHostClaudeContext(plan, sessionDir);
+    syncHostClaudeContext(plan, sessionDir);
 
     expect(plan.audit.skills.includedSkills).toBe(4);
     expect(plan.audit.skills.sources).toEqual(
@@ -89,34 +73,8 @@ describe('ClaudeContextResolver', () => {
       ]),
     );
 
-    expect(sync.claudeMdStatus).toBe('linked');
-    expect(fs.readlinkSync(path.join(sessionDir, 'CLAUDE.md'))).toBe(
-      path.join(external, 'CLAUDE.md'),
-    );
-    for (const name of [
-      'agents',
-      'commands',
-      'hooks',
-      'workflows',
-      'output-styles',
-      'keybindings.json',
-    ]) {
-      expect(fs.readlinkSync(path.join(sessionDir, name))).toBe(
-        path.join(external, name),
-      );
-    }
-    expect(loadHostClaudeSettings(plan)).toMatchObject({
-      env: { HOST_BASE: '1', HOST_LOCAL: '1' },
-      hooks: { Stop: ['base'] },
-      model: 'opus',
-    });
-    expect(plan.audit.nativeConfig).toMatchObject({
-      enabled: true,
-      settingSources: ['user', 'project', 'local'],
-    });
-    expect(fs.readlinkSync(path.join(sessionDir, 'rules', 'browser.md'))).toBe(
-      path.join(external, 'rules', 'browser.md'),
-    );
+    // ~/.claude 里的其他文件 Pi 读不到，不再投进会话目录。
+    expect(fs.readdirSync(sessionDir)).toEqual(['skills']);
     expect(
       fs.readlinkSync(path.join(sessionDir, 'skills', 'builtin-skill')),
     ).toBe(path.join(dataDir, 'builtin-skills', 'builtin-skill'));
@@ -131,31 +89,37 @@ describe('ClaudeContextResolver', () => {
     );
   });
 
-  test('host sync preserves a real session CLAUDE.md and reports shadowed', () => {
+  test('leftover links from older versions never reach the host files', () => {
     const external = path.join(tmp, 'external-claude');
     const sessionDir = path.join(tmp, 'sessions', 'main', '.claude');
     writeFile(path.join(external, 'CLAUDE.md'), '# external');
-    writeFile(path.join(sessionDir, 'CLAUDE.md'), '# local');
+    writeFile(path.join(external, 'commands', 'private.md'), '# private');
+    fs.mkdirSync(sessionDir, { recursive: true });
+    for (const name of ['CLAUDE.md', 'commands']) {
+      fs.symlinkSync(path.join(external, name), path.join(sessionDir, name));
+    }
 
-    const plan = buildClaudeContextPlan({
-      executionMode: 'host',
-      group: fakeGroup('main', 'admin', true) as any,
-      externalClaudeDir: external,
-      projectRoot: path.join(tmp, 'project'),
-      dataDir: path.join(tmp, 'data'),
-      groupSessionsDir: sessionDir,
-      includeHostClaudeContext: true,
-    });
-    const sync = syncHostClaudeContext(plan, sessionDir);
+    syncHostClaudeContext(
+      buildClaudeContextPlan({
+        executionMode: 'host',
+        group: fakeGroup('main', 'admin', true) as any,
+        externalClaudeDir: external,
+        projectRoot: path.join(tmp, 'project'),
+        dataDir: path.join(tmp, 'data'),
+        groupSessionsDir: sessionDir,
+      }),
+      sessionDir,
+    );
 
-    expect(sync.claudeMdStatus).toBe('shadowed');
-    expect(sync.warnings).toContain('CLAUDE.md shadowed by session file');
-    expect(
-      fs.lstatSync(path.join(sessionDir, 'CLAUDE.md')).isSymbolicLink(),
-    ).toBe(false);
+    expect(fs.readFileSync(path.join(external, 'CLAUDE.md'), 'utf8')).toBe(
+      '# external',
+    );
+    expect(fs.readdirSync(path.join(external, 'commands'))).toEqual([
+      'private.md',
+    ]);
   });
 
-  test('container plan mounts admin triad but does not expose it to ordinary users', () => {
+  test('container plan exposes host Skills only with the opt-in', () => {
     const external = path.join(tmp, 'external-claude');
     writeFile(path.join(external, 'CLAUDE.md'), '# admin');
     writeFile(path.join(external, 'rules', 'r.md'), '# rule');
@@ -169,17 +133,6 @@ describe('ClaudeContextResolver', () => {
       dataDir: path.join(tmp, 'data'),
       groupSessionsDir: path.join(tmp, 'sessions', 'main', '.claude'),
       includeHostClaudeContext: true,
-    });
-    expect(adminPlan.audit.claudeMd).toMatchObject({
-      sourcePath: path.join(external, 'CLAUDE.md'),
-      runtimePath: '/home/node/.claude/CLAUDE.md',
-      status: 'mounted',
-    });
-    expect(adminPlan.audit.rules).toMatchObject({
-      sourcePath: path.join(external, 'rules'),
-      runtimePath: '/home/node/.claude/rules',
-      status: 'mounted',
-      fileCount: 1,
     });
     expect(
       adminPlan.audit.skills.sources.some(
@@ -195,10 +148,7 @@ describe('ClaudeContextResolver', () => {
       dataDir: path.join(tmp, 'data'),
       groupSessionsDir: path.join(tmp, 'sessions', 'alice-home', '.claude'),
     });
-    expect(userPlan.audit.claudeMd.status).toBe('unavailable');
     expect(userPlan.audit.externalClaudeDir).toBeUndefined();
-    expect(userPlan.audit.claudeMd.sourcePath).toBeUndefined();
-    expect(userPlan.audit.rules.status).toBe('unavailable');
     expect(
       userPlan.audit.skills.sources.some(
         (source) => source.name === 'external',
@@ -274,10 +224,7 @@ describe('ClaudeContextResolver', () => {
       groupSessionsDir: path.join(tmp, 'sessions', 'main', '.claude'),
     });
 
-    expect(plan.claudeMdSource).toBeUndefined();
-    expect(plan.rulesSourceDir).toBeUndefined();
     expect(plan.externalSkillsDir).toBeUndefined();
-    expect(plan.audit.claudeMd.status).toBe('unavailable');
     expect(plan.audit.skills.sources.map((source) => source.name)).toEqual([
       'builtin',
       'project',
@@ -312,17 +259,13 @@ describe('ClaudeContextResolver', () => {
     });
     syncHostClaudeContext(plan, sessionDir);
 
-    expect(plan.claudeMdSource).toBeUndefined();
-    expect(plan.rulesSourceDir).toBeUndefined();
-    expect(plan.audit.claudeMd.status).toBe('unavailable');
     expect(plan.effectiveSkills.selected.map((skill) => skill.id)).toContain(
       'selected-host-skill',
     );
     expect(
       plan.effectiveSkills.selected.map((skill) => skill.id),
     ).not.toContain('unselected-host-skill');
-    expect(fs.existsSync(path.join(sessionDir, 'CLAUDE.md'))).toBe(false);
-    expect(fs.readdirSync(path.join(sessionDir, 'rules'))).toEqual([]);
+    expect(fs.readdirSync(sessionDir)).toEqual(['skills']);
     expect(
       fs.readlinkSync(path.join(sessionDir, 'skills', 'selected-host-skill')),
     ).toBe(path.join(external, 'skills', 'selected-host-skill'));
@@ -343,45 +286,9 @@ describe('ClaudeContextResolver', () => {
       includeHostClaudeContext: true,
     });
 
-    expect(plan.claudeMdSource).toBe(path.join(external, 'CLAUDE.md'));
     expect(plan.audit.externalClaudeDir).toBe(external);
     expect(
       plan.audit.skills.sources.some((source) => source.name === 'external'),
     ).toBe(true);
-  });
-
-  test('switching away from host_claude removes its linked context only', () => {
-    const external = path.join(tmp, 'external-claude');
-    const sessionDir = path.join(tmp, 'sessions', 'main', '.claude');
-    writeFile(path.join(external, 'CLAUDE.md'), '# private admin context');
-    writeFile(path.join(external, 'commands', 'private.md'), '# private');
-
-    const base = {
-      executionMode: 'host' as const,
-      group: fakeGroup('main', 'admin', true) as any,
-      externalClaudeDir: external,
-      projectRoot: path.join(tmp, 'project'),
-      dataDir: path.join(tmp, 'data'),
-      groupSessionsDir: sessionDir,
-    };
-    syncHostClaudeContext(
-      buildClaudeContextPlan({ ...base, includeHostClaudeContext: true }),
-      sessionDir,
-    );
-    expect(
-      fs.lstatSync(path.join(sessionDir, 'CLAUDE.md')).isSymbolicLink(),
-    ).toBe(true);
-    expect(fs.existsSync(path.join(sessionDir, 'commands'))).toBe(true);
-
-    syncHostClaudeContext(buildClaudeContextPlan(base), sessionDir);
-    expect(fs.existsSync(path.join(sessionDir, 'CLAUDE.md'))).toBe(false);
-    expect(fs.existsSync(path.join(sessionDir, 'commands'))).toBe(false);
-    expect(loadHostClaudeSettings(buildClaudeContextPlan(base))).toEqual({});
-
-    writeFile(path.join(sessionDir, 'CLAUDE.md'), '# session-authored');
-    syncHostClaudeContext(buildClaudeContextPlan(base), sessionDir);
-    expect(fs.readFileSync(path.join(sessionDir, 'CLAUDE.md'), 'utf8')).toBe(
-      '# session-authored',
-    );
   });
 });

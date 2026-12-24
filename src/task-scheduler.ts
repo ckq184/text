@@ -2512,6 +2512,19 @@ export async function stopSchedulerLoop(
       }),
     ]);
   }
+  // A script runs in its own process group and would outlive the server, so a
+  // restart could start a second copy.
+  const scripts = [...activeDurableExecutions.values()].filter(
+    (execution) => execution.kind === 'script',
+  );
+  if (scripts.length > 0) {
+    for (const execution of scripts) void execution.stop?.();
+    // Give the killed runs a moment to be recorded before the process exits.
+    await Promise.race([
+      Promise.allSettled([...detachedSchedulerWork]),
+      new Promise((resolve) => setTimeout(resolve, 200)),
+    ]);
+  }
   if (detachedSchedulerWork.size > 0) {
     logger.warn(
       { pending: detachedSchedulerWork.size },

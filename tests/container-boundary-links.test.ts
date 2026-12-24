@@ -67,7 +67,7 @@ function victim(name: string): { dir: string; file: string } {
 }
 
 describe('容器可写的会话目录', () => {
-  test.each(['rules', 'skills', 'orphaned-skills'])(
+  test.each(['skills', 'orphaned-skills'])(
     '%s 是链接时只删链接，目标目录不变',
     (name) => {
       const folder = `dir-link-${name}`;
@@ -87,8 +87,8 @@ describe('容器可写的会话目录', () => {
     },
   );
 
-  test.each(['settings.json', '.ckqclaw-native-settings.json'])(
-    '%s 是链接时目标文件不被改写',
+  test.each(['settings.json', '.ckqclaw-native-settings.json', '.claude.json'])(
+    '%s 是链接时只删链接，目标文件不变',
     (name) => {
       const folder = `file-link-${name.replace(/\W/g, '')}`;
       const target = victim(folder);
@@ -98,7 +98,7 @@ describe('容器可写的会话目录', () => {
       mount(folder);
 
       expect(fs.readFileSync(target.file, 'utf8')).toBe('keep');
-      expect(fs.lstatSync(link).isSymbolicLink()).toBe(false);
+      expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
     },
   );
 
@@ -111,7 +111,7 @@ describe('容器可写的会话目录', () => {
 
       mount(folder);
 
-      expect(fs.lstatSync(pipe).isFile()).toBe(true);
+      expect(fs.lstatSync(pipe, { throwIfNoEntry: false })).toBeUndefined();
     },
   );
 });

@@ -112,6 +112,14 @@
 | [ISSUE-73](ISSUE-73-failed-tool-shown-as-success.md)                     | CKQClaw 工具失败却显示成功                                           | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-74](ISSUE-74-model-id-with-slash.md)                              | 带 / 的模型名被截掉                                                  | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-75](ISSUE-75-qq-offline-after-first-connect.md)                   | QQ 首次连接失败后一直离线                                            | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-69](ISSUE-69-host-claude-config-promise.md)                       | 宿主机配置开关承诺了传不到智能体的内容                               | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-83](ISSUE-83-foreign-task-id-delivery.md)                         | 访客智能体填别的任务编号，能把内容发进别的工作区聊天                 | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-84](ISSUE-84-home-docker-project-mount.md)                        | 主工作区的 Docker 任务能改写整个项目目录                             | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-79](ISSUE-79-named-pipe-freeze.md)                                | 在文件面板打开命名管道会卡死服务                                     | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-80](ISSUE-80-env-save-restarts-all-runners.md)                    | 保存工作区环境变量后，别的会话还在用旧值                             | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-81](ISSUE-81-script-task-survives-shutdown.md)                    | 停服后长脚本任务继续在后台跑，重启后可能跑出第二份                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-82](ISSUE-82-list-tasks-completed-forever.md)                     | list_tasks 永远返回所有执行完的一次性任务                            | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-85](ISSUE-85-terminal-helper-epipe.md)                            | 终端辅助进程刚退出时按键会让服务崩溃                                 | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

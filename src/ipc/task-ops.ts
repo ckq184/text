@@ -990,7 +990,8 @@ export async function processIpcTaskOps(input: IpcTaskOpsInput): Promise<void> {
         try {
           const allTasks = data.includeDeleted
             ? [...getAllTasks(), ...getDeletedTasks()]
-            : getAllTasks();
+            : // Finished one-time tasks pile up forever; hide them by default.
+              getAllTasks().filter((t) => t.status !== 'completed');
           // Visibility follows the same reachability rule as mutation
           // (ipcActorCanManageTask).
           const filteredTasks = allTasks.filter((t) =>

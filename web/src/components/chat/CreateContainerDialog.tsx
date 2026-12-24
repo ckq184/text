@@ -385,7 +385,7 @@ export function CreateContainerDialog({
                     智能体上下文
                   </div>
                   <div className="mt-1 text-sm font-medium text-foreground">
-                    {inheritsHostClaude ? '继承 ~/.claude' : 'CKQClaw 管理'}
+                    {inheritsHostClaude ? '宿主机 MCP' : 'CKQClaw 管理'}
                   </div>
                 </div>
                 <div className="min-w-0">
@@ -404,7 +404,7 @@ export function CreateContainerDialog({
                   hostMounts.length === 0 &&
                   'Docker 未运行时，工作区会建在宿主机上。'}
                 {inheritsHostClaude
-                  ? `运行位置只决定命令在哪里执行。该智能体会将完整 ~/.claude 作为用户配置层叠加，工作区仍是 cwd；宿主机 Skills：${hostSkillsMode === 'inherit' ? '全部使用' : hostSkillsMode === 'custom' ? `选择 ${selectedProfile?.runtime_policy.skills.host?.ids.length ?? 0} 项` : '不使用'}。`
+                  ? `运行位置只决定命令在哪里执行。该智能体会使用宿主机 ~/.claude 配置的 MCP；宿主机 Skills：${hostSkillsMode === 'inherit' ? '全部使用' : hostSkillsMode === 'custom' ? `选择 ${selectedProfile?.runtime_policy.skills.host?.ids.length ?? 0} 项` : '不使用'}。`
                   : '运行位置只决定命令在哪里执行。该智能体使用 CKQClaw 管理的上下文与附加能力。'}
               </p>
             </div>

@@ -486,14 +486,15 @@ export function HostIntegrationSettingsSection({
             <div className="flex min-h-16 items-start justify-between gap-6">
               <div className="min-w-0">
                 <Label htmlFor="host-integration-main-agent-context">
-                  主 CKQClaw 继承宿主机 Claude Code 配置
+                  主 CKQClaw 使用宿主机的 MCP 与 Skills
                 </Label>
                 <p
                   id="host-integration-main-agent-context-description"
                   className="mt-1 text-xs leading-5 text-muted-foreground"
                 >
-                  开启后自动继承宿主机提示词、Rules、全部 Skills 与
-                  MCP，无需再逐项选择；CKQClaw
+                  开启后使用宿主机 ~/.claude 里的全部 Skills 与
+                  MCP，无需逐项选择；CLAUDE.md、Rules、Hooks
+                  和设置不会传给智能体。CKQClaw
                   管理的能力继续附加。自定义智能体的默认 CKQClaw
                   始终使用托管配置。
                 </p>

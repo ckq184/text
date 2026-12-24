@@ -46,8 +46,6 @@ export interface RunContextSnapshot {
     }>;
   };
   mcp: { manifestHash: string | null; serverIds: string[] };
-  rules: { discovered: number; loaded: number | null };
-  claudeMd: { status: string; loaded: boolean | null; tokens: number | null };
   sdkContext: {
     model: string;
     totalTokens: number;
@@ -144,18 +142,6 @@ export function recordRunContextSnapshot(input: {
     mcp: {
       manifestHash: audit.mcp?.manifestHash ?? null,
       serverIds: [...(audit.mcp?.serverIds ?? [])],
-    },
-    rules: {
-      discovered: audit.rules.fileCount,
-      loaded: nullableNumber(audit.rules.loadedFileCount),
-    },
-    claudeMd: {
-      status: audit.claudeMd.status,
-      loaded:
-        typeof audit.claudeMd.loaded === 'boolean'
-          ? audit.claudeMd.loaded
-          : null,
-      tokens: nullableNumber(audit.claudeMd.tokens),
     },
     sdkContext: usage
       ? {

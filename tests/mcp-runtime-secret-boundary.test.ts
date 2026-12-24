@@ -69,6 +69,20 @@ function group(folder: string, ownerId: string) {
   };
 }
 
+/** The MCP servers the runner actually receives: the container env file. */
+function runtimeEnv(mounts: ReturnType<typeof buildVolumeMounts>): {
+  raw: string;
+  mcpServers: Record<string, Record<string, unknown>>;
+} {
+  const envDir = mounts.find((m) => m.containerPath === '/workspace/env-dir')!;
+  const raw = fs.readFileSync(path.join(envDir.hostPath, 'env'), 'utf8');
+  const line = raw
+    .split('\n')
+    .find((l) => l.startsWith('CKQCLAW_USER_MCP_SERVERS_JSON='))!;
+  const value = line.slice(line.indexOf('=') + 1).replace(/^'|'$/g, '');
+  return { raw, mcpServers: JSON.parse(value) };
+}
+
 function settingsPath(folder: string): string {
   return path.join(TEST_ROOT, 'sessions', folder, '.claude', 'settings.json');
 }
@@ -257,14 +271,10 @@ describe('managed MCP runtime secret boundary', () => {
       '/workspace/memory',
     );
 
-    const raw = fs.readFileSync(target, 'utf8');
-    const settings = JSON.parse(raw) as {
-      env: Record<string, string>;
-      mcpServers: Record<string, Record<string, unknown>>;
-    };
-    expect(settings.env.KEEP_ME).toBe('yes');
-    expect(settings.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
-    expect(settings.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD).toBe('0');
+    // The stale copy, with its old secrets, is gone from the container's view.
+    expect(fs.existsSync(target)).toBe(false);
+    const { raw, mcpServers } = runtimeEnv(mounts);
+    const settings = { mcpServers };
     expect(settings.mcpServers).toMatchObject({
       singleStdio: {
         command: 'single-stdio-mcp',
@@ -292,7 +302,7 @@ describe('managed MCP runtime secret boundary', () => {
   test('loads the single store for a workspace without created_by', () => {
     seedStore();
 
-    buildVolumeMounts(
+    const mounts = buildVolumeMounts(
       {
         name: 'no-owner',
         folder: 'no-owner',
@@ -302,9 +312,7 @@ describe('managed MCP runtime secret boundary', () => {
       false,
     );
 
-    const settings = JSON.parse(
-      fs.readFileSync(settingsPath('no-owner'), 'utf8'),
-    ) as { mcpServers: Record<string, Record<string, unknown>> };
+    const settings = runtimeEnv(mounts);
     expect(settings.mcpServers.singleStdio).toMatchObject({
       command: 'single-stdio-mcp',
     });
@@ -313,7 +321,7 @@ describe('managed MCP runtime secret boundary', () => {
   test('custom policy loads only the selected bare id', () => {
     seedStore();
 
-    buildVolumeMounts(
+    const mounts = buildVolumeMounts(
       group('custom-workspace', 'member-owner') as any,
       false,
       true,
@@ -334,9 +342,7 @@ describe('managed MCP runtime secret boundary', () => {
       },
     );
 
-    const settings = JSON.parse(
-      fs.readFileSync(settingsPath('custom-workspace'), 'utf8'),
-    ) as { mcpServers: Record<string, Record<string, unknown>> };
+    const settings = runtimeEnv(mounts);
     expect(Object.keys(settings.mcpServers)).toEqual(['singleStdio']);
     expect(settings.mcpServers.singleStdio).toMatchObject({
       command: 'single-stdio-mcp',

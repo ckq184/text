@@ -117,6 +117,8 @@ beforeAll(() => {
       interruptQuery: () => false,
       restartGroup: async () => {},
       listDescendantJids: () => [],
+      pauseGroupsForMutation: () => 1,
+      resumeGroupsAfterMutation: () => {},
     },
     getSessions: () => ({}),
     setLastAgentTimestamp: () => {},
@@ -408,11 +410,16 @@ describe('db accessors ignore ownership columns on read and still fill them on w
 
 describe('scheduled-task output routing', () => {
   const routingDeps = {
+    sourceGroup: 'ws',
     getTaskById: (taskId: string) =>
       taskId === 'task-direct'
-        ? { notify_channels: ['feishu'], chat_jid: 'feishu:chat-1' }
+        ? {
+            group_folder: 'ws',
+            notify_channels: ['feishu'],
+            chat_jid: 'feishu:chat-1',
+          }
         : taskId === 'task-broadcast'
-          ? { notify_channels: ['qq'], chat_jid: null }
+          ? { group_folder: 'ws', notify_channels: ['qq'], chat_jid: null }
           : null,
     getChannelType: (jid: string) =>
       jid.startsWith('feishu:')

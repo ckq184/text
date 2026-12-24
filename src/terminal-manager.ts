@@ -97,6 +97,8 @@ export class TerminalManager {
           stdio: ['pipe', 'pipe', 'pipe'],
           env: process.env as Record<string, string>,
         });
+        // The helper can die just before a write; 'close' cleans up the session.
+        proc.stdin?.on('error', () => {});
 
         const session: PtyTerminalSession = {
           mode: 'pty',
@@ -241,6 +243,8 @@ export class TerminalManager {
         },
       },
     );
+    // The helper can die just before a write; 'close' cleans up the session.
+    proc.stdin?.on('error', () => {});
 
     const session: PipeTerminalSession = {
       mode: 'pipe',

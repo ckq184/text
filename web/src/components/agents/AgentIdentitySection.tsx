@@ -266,13 +266,13 @@ export function AgentIdentitySection(props: AgentIdentitySectionProps) {
           <div className="flex items-start justify-between gap-4 rounded-lg border bg-muted/20 px-3 py-3">
             <div className="min-w-0">
               <div className="text-sm font-medium text-foreground">
-                加载完整宿主机 Claude Code 配置
+                使用宿主机 Claude Code 的 MCP
               </div>
               <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                将 ~/.claude 作为用户配置层叠加，包含提示词、
-                Rules、Agents、Commands、Hooks、Workflows、 Output Styles
-                与设置（含宿主机 MCP）。工作区仍是 运行目录；CKQClaw MCP
-                与宿主机 Skills 继续由“能力配置”独立控制。
+                开启后，智能体可以使用宿主机 ~/.claude 配置的 MCP。
+                CLAUDE.md、Rules、Agents、Commands、Hooks
+                和设置不会传给智能体。CKQClaw MCP 与宿主机 Skills
+                由“能力配置”独立控制（宿主机 Skills 未单独设置过时跟随此开关）。
               </div>
             </div>
             <Switch
@@ -280,7 +280,7 @@ export function AgentIdentitySection(props: AgentIdentitySectionProps) {
               onCheckedChange={(checked) =>
                 setContextSource(checked ? 'host_claude' : 'managed')
               }
-              aria-label="加载完整宿主机 Claude Code 配置"
+              aria-label="使用宿主机 Claude Code 的 MCP"
             />
           </div>
         )}
