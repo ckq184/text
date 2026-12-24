@@ -87,6 +87,7 @@
 | [ISSUE-47](ISSUE-47-smoke-test-ui-fixes.md)                              | 冒烟测试发现的界面与提示问题                                         | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-48](ISSUE-48-reply-where-asked.md)                                | 在哪里问就在哪里答                                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-49](ISSUE-49-chat-deleted-when-offline.md)                        | 断网或机器人离线会删掉已绑定的聊天                                   | P0     | 无                  | 否                   | 已完成 |
+| [ISSUE-50](ISSUE-50-turn-failure-silent.md)                              | 模型调用失败时用户收不到提示                                         | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-51](ISSUE-51-malformed-upgrade-exit.md)                           | 一个畸形请求让服务退出                                               | P0     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。

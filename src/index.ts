@@ -92,6 +92,8 @@ import {
   PROVIDER_AUTH_USER_NOTICE,
   isPermanentProviderAuthError,
   PROVIDER_FAILURE_USER_NOTICE,
+  AGENT_RUN_FAILED_USER_NOTICE,
+  failedTurnNotice,
 } from './provider-failure.js';
 import { containerEnvironmentFailureNotice } from './container-image-failure.js';
 import {
@@ -2666,6 +2668,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   };
   const scheduledGroupRunsByInput = new Map<string, Map<string, TaskRun>>();
   const terminalScheduledGroupInputs = new Set<string>();
+  /** 已向用户提示过失败的输入回合 → 提示文案。 */
+  const failedInputTurns = new Map<string, string>();
   const rememberScheduledGroupRuns = (
     containerOutput: Pick<ContainerOutput, 'inputTurnId' | 'ipcReceipts'>,
   ): TaskRun[] => {
@@ -2695,8 +2699,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
   const projectCurrentScheduledGroupTerminal = (
     status: 'failed' | 'cancelled',
     error: string,
+    inputTurnId = ipcReplyTurnTracker.inputTurnId,
   ): Promise<boolean> => {
-    const inputTurnId = ipcReplyTurnTracker.inputTurnId;
     return projectTerminalScheduledGroupRuns({
       runs: scheduledGroupRunsByInput.get(inputTurnId)?.values() ?? [],
       chatJid,
@@ -4643,6 +4647,37 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           if (result.status === 'error') {
             hadError = true;
             if (result.error) lastError = result.error;
+            const notice = publishesFrameworkAnswer(interactionMode)
+              ? failedTurnNotice(result)
+              : null;
+            if (notice) {
+              const inputTurnId = resolveContainerOutputInputTurnId(
+                result,
+                lastProcessed.id,
+              );
+              const scope = channelOutboxScopesByInput.get(inputTurnId);
+              failedInputTurns.set(inputTurnId, notice.text);
+              // 提示即终态：立刻提交游标，之后排队消息或重启都不会重放它。
+              commitCursor(inputTurnId);
+              logger.warn(
+                { group: group.name, chatJid, error: result.error },
+                'Model turn failed; notifying without replay',
+              );
+              // 排队消息可能已让“当前回合”指向别处，必须指明失败的回合。
+              await projectCurrentScheduledGroupTerminal(
+                'failed',
+                notice.text,
+                inputTurnId,
+              );
+              await announceTurnFailure({
+                logicalChatJid: chatJid,
+                scopeKey: channelTurnScope(effectiveGroup.folder),
+                inputTurnId,
+                targetJid: scope?.sourceJid ?? replySourceImJid,
+                scope,
+                notice,
+              });
+            }
           }
         } catch (err) {
           logger.error({ group: group.name, err }, 'onOutput callback failed');
@@ -4742,6 +4777,9 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
           terminal = settled;
         } else if (explicitDiscard) {
           settled = runtime.cancel('Input discarded by explicit stop');
+          terminal = settled;
+        } else if (failedInputTurns.has(inputTurnId)) {
+          settled = runtime.fail(failedInputTurns.get(inputTurnId));
           terminal = settled;
         } else if (
           healthyInputCompleted &&
@@ -4974,7 +5012,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
     return true;
   }
 
-  if (output.status === 'closed') {
+  // 失败后关闭运行器时它可能报 closed，这不是“回合没跑完”。
+  if (output.status === 'closed' && failedInputTurns.size === 0) {
     const activeInputHealthy = healthyCompletedInputTurns.has(
       ipcReplyTurnTracker.inputTurnId,
     );
@@ -5064,6 +5103,17 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
         'Force-completed stale running task agents after successful query',
       );
     }
+  }
+
+  // 已提示过的失败到此为止，不进入静默重试。关闭前才注入的追问没有回执，
+  // 由 GroupQueue 的未确认投递恢复重新处理。
+  if (
+    failedInputTurns.has(ipcReplyTurnTracker.inputTurnId) ||
+    (failedInputTurns.size > 0 && output.status !== 'error')
+  ) {
+    commitCursor();
+    await clearProcessingIndicatorForInput(ipcReplyTurnTracker.inputTurnId);
+    return true;
   }
 
   if (
@@ -5548,6 +5598,15 @@ async function runAgent(
               commitIpcDeliveryReceipts,
             );
           }
+          // 失败的回合不再保温。`_close` 须先于排队追问写入：运行器先看到它
+          // 就直接退出，不执行追问；追问按未确认投递在退出后重放。
+          if (
+            output.queryIdle &&
+            publishesFrameworkAnswer(interactionMode) &&
+            failedTurnNotice(output)
+          ) {
+            queue.closeStdin(chatJid);
+          }
           if (
             output.queryIdle === true ||
             (output.status === 'stream' &&
@@ -5808,6 +5867,21 @@ async function sendMessageWithOutcome(
 
 // 模块加载期完成，main() 之前生效。
 setImDeliveryHost({ sendMessageWithOutcome });
+
+/** 本轮失败：网页会话和提问的渠道聊天各提示一次。 */
+async function announceTurnFailure(
+  input: Parameters<typeof deliverContainerImageUnavailableNotice>[0],
+): Promise<void> {
+  sendSystemMessage(input.logicalChatJid, 'agent_error', input.notice.text);
+  try {
+    await deliverContainerImageUnavailableNotice(input);
+  } catch (err) {
+    logger.warn(
+      { chatJid: input.logicalChatJid, err },
+      'Failed to deliver agent failure notice to IM',
+    );
+  }
+}
 
 async function sendMessage(
   jid: string,
@@ -6954,6 +7028,55 @@ async function processAgentConversation(
   let agentProviderFailoverPending = false;
   let agentDeliveryNeedsManualReconciliation = false;
   let agentDeterministicTerminalError: string | null = null;
+  /** 已向用户提示过失败的输入回合 → 提示文案。 */
+  const failedAgentInputTurns = new Map<string, string>();
+  const reportAgentFailure = async (
+    inputTurnId: string,
+    notice: { key: string; text: string },
+  ): Promise<void> => {
+    hadError = true;
+    lastError = notice.text;
+    failedAgentInputTurns.set(inputTurnId, notice.text);
+    // 提示即终态，立刻落游标。不记入 cursorCommittedInputTurns：退出收尾
+    // 仍据它保存已生成的部分文字。
+    advanceCursors(virtualChatJid, {
+      timestamp: lastProcessed.timestamp,
+      id: lastProcessed.id,
+    });
+    flushAcknowledgedIpcForJid(virtualChatJid);
+    const scope = agentChannelOutboxScopesByInput.get(inputTurnId);
+    await announceTurnFailure({
+      logicalChatJid: virtualChatJid,
+      scopeKey: channelTurnScope(effectiveGroup.folder, agentId),
+      inputTurnId,
+      targetJid: scope?.sourceJid ?? replySourceImJid,
+      scope,
+      notice,
+    });
+    await clearAgentProcessingIndicatorForInput(inputTurnId);
+  };
+  /**
+   * 运行器崩溃或运行中抛错。已回复过、会由未确认投递恢复重跑的追问不提示；
+   * 停止、系统暂停和关机打断的回合保留原游标，之后照常重放。
+   */
+  const reportAgentRunCrash = async (): Promise<void> => {
+    if (
+      publishesFrameworkAnswer(interactionMode) &&
+      !shuttingDown &&
+      !agentProviderFailoverPending &&
+      queue.getRecentStopDisposition(effectiveGroup.folder) === 'none' &&
+      failedAgentInputTurns.size === 0 &&
+      activeAgentInputTurnId === lastProcessed.id &&
+      !healthyAgentCompletedInputTurns.has(activeAgentInputTurnId) &&
+      !agentPhysicalDeliveryAckByInput.get(activeAgentInputTurnId) &&
+      !isCursorCommitted()
+    ) {
+      await reportAgentFailure(activeAgentInputTurnId, {
+        key: 'agent-run-failed',
+        text: AGENT_RUN_FAILED_USER_NOTICE,
+      });
+    }
+  };
   let hadError = false;
   let lastError = '';
   let lastAgentReplyMsgId: string | undefined;
@@ -7082,6 +7205,14 @@ async function processAgentConversation(
         agentBuilderScope,
         completedInputs,
       );
+    }
+    // 同主聊天：`_close` 先于排队追问写入。
+    if (
+      output.queryIdle &&
+      publishesFrameworkAnswer(interactionMode) &&
+      failedTurnNotice(output)
+    ) {
+      queue.closeStdin(virtualJid);
     }
     if (
       output.queryIdle === true ||
@@ -7771,6 +7902,19 @@ async function processAgentConversation(
     if (output.status === 'error') {
       hadError = true;
       if (output.error) lastError = output.error;
+      const notice = publishesFrameworkAnswer(interactionMode)
+        ? failedTurnNotice(output)
+        : null;
+      if (notice) {
+        logger.warn(
+          { chatJid, agentId, error: output.error },
+          'Model turn failed; notifying without replay',
+        );
+        await reportAgentFailure(
+          resolveContainerOutputInputTurnId(output, lastProcessed.id),
+          notice,
+        );
+      }
     }
   };
 
@@ -7923,6 +8067,8 @@ async function processAgentConversation(
       agentDeterministicTerminalError = agentContainerEnvironmentNotice.text;
       commitCursor();
       await clearAgentProcessingIndicatorForInput(activeAgentInputTurnId);
+    } else if (output.status === 'error' && !agentDeterministicTerminalError) {
+      await reportAgentRunCrash();
     }
 
     // Only commit cursor if a reply was actually sent.  Without a reply the
@@ -7953,7 +8099,7 @@ async function processAgentConversation(
         { chatJid, agentId, turnOutcome },
         'Explicit stop discarded the interrupted agent input without replay',
       );
-    } else if (output.status === 'closed') {
+    } else if (output.status === 'closed' && failedAgentInputTurns.size === 0) {
       const turnOutcome = resolveTurnOutcome({
         status: output.status,
         healthyInputTurnCompleted: activeAgentInputHealthy,
@@ -7996,6 +8142,8 @@ async function processAgentConversation(
         agentPhysicalDeliveryAckByInput.get(activeAgentInputTurnId) === true;
       if (utteranceDelivered) commitCursor();
       retryUnfinishedTurn = !utteranceDelivered;
+    } else {
+      await reportAgentRunCrash();
     }
   } finally {
     if (idleTimer) clearTimeout(idleTimer);
@@ -8067,6 +8215,9 @@ async function processAgentConversation(
           terminal = settled;
         } else if (explicitDiscard) {
           settled = runtime.cancel('Input discarded by explicit stop');
+          terminal = settled;
+        } else if (failedAgentInputTurns.has(inputTurnId)) {
+          settled = runtime.fail(failedAgentInputTurns.get(inputTurnId));
           terminal = settled;
         } else if (agentDeterministicTerminalError) {
           settled = runtime.fail(agentDeterministicTerminalError);
@@ -8229,6 +8380,9 @@ async function processAgentConversation(
       logContext: (err) => ({ err, chatJid, agentId }),
       logMessage: 'Failed to save interrupted partial agent text',
     });
+
+    // 已提示过的失败不再重放；放在部分文字落库之后。
+    if (failedAgentInputTurns.size > 0) commitCursor();
 
     // ── Spawn result injection: write final output back to the source chat ──
     if (

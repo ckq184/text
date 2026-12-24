@@ -120,7 +120,7 @@ describe('resolveTurnOutcome', () => {
   test('does not treat a DB-only interrupted partial as a delivered close reply', () => {
     const main = readMain();
     const closedBranch = main.slice(
-      main.indexOf("if (output.status === 'closed')"),
+      main.indexOf("if (output.status === 'closed' &&"),
       main.indexOf('// Query 出错时'),
     );
 

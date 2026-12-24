@@ -19,6 +19,7 @@
     "src/im-commands/types.ts",
     "src/im-delivery/host.ts",
     "src/im-delivery/send.ts",
+    "src/provider-failure.ts",
     "tests/**"
   ]
 }
