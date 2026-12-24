@@ -92,6 +92,9 @@
 | [ISSUE-52](ISSUE-52-compaction-retry-result-dropped.md)                  | 压缩重试后的好回答被丢掉                                             | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-53](ISSUE-53-input-accepted-during-turn.md)                       | 回答没结束时就收了新消息                                             | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-54](ISSUE-54-system-prompt-content.md)                            | 系统提示词里有假话、漏了网页守则、混进了开发规则                     | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-55](ISSUE-55-session-replies-hidden.md)                           | 会话的回答不显示，直到刷新页面                                       | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-56](ISSUE-56-scroll-pulled-to-bottom.md)                          | 往上翻聊天记录时被拉回底部                                           | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-57](ISSUE-57-file-editor-data-loss.md)                            | 文件编辑器覆盖读不出的文件、丢掉未保存的修改                         | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

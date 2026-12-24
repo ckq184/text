@@ -460,17 +460,17 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
   }, [groupJid, urlAgentId, agents, setSearchParams, params.groupFolder]);
 
   // Load messages for conversation agent tabs.
-  // hydrate-then-calibrate: 先把 IndexedDB 快照灌回 store（避免首屏回退），
-  // 再走网络以服务端为准。不要用 useEffect cleanup 的 cancelled flag —— hydrate
-  // 的 set() 会改 agentMessages 触发 effect 重跑，cleanup 会把上一轮的 cancelled
-  // 置 true，导致网络校准被自己取消。改成 hydrate 完成后直接读 store 判断
-  // 「用户是否仍停留在这个 conversation tab」。
+  // 每次进入都向服务端取最新一页：离开期间的 new_message 会被丢掉，缓存不可信。
+  // 内存里没有时先把 IndexedDB 快照灌回 store（避免首屏回退）；已有时不灌，
+  // 否则删掉的消息会从快照里回来。用读 store 代替 cleanup 的 cancelled flag
+  // 判断「用户是否仍停留在这个 conversation tab」。
   useEffect(() => {
     if (!activeAgentTab || !isConversationTab) return;
-    if (agentMessages[activeAgentTab]) return;
     const agentId = activeAgentTab;
     void (async () => {
-      await hydrateAgentMessages(groupJid, agentId);
+      if (!useChatStore.getState().agentMessages[agentId]) {
+        await hydrateAgentMessages(groupJid, agentId);
+      }
       if (useChatStore.getState().activeAgentTab[groupJid] !== agentId) return;
       await loadAgentMessages(groupJid, agentId);
     })();
@@ -480,7 +480,6 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
     groupJid,
     hydrateAgentMessages,
     loadAgentMessages,
-    agentMessages,
   ]);
 
   // 监听 WebSocket 流式事件

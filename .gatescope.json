@@ -1,15 +1,22 @@
 {
-  "task": "全仓审查修复（运行器组）：ISSUE-52 / 53 / 54",
+  "task": "网页三项缺陷：ISSUE-55 回答不显示、ISSUE-56 上翻被拉回底部、ISSUE-57 文件编辑丢内容",
   "base": "4756839",
   "allow": [
     ".gatescope.json",
     "docs/审查记录.md",
     "docs/issues/README.md",
-    "docs/issues/ISSUE-52-*.md",
-    "docs/issues/ISSUE-53-*.md",
-    "docs/issues/ISSUE-54-*.md",
-    "container/agent-runner/**",
-    "src/sdk-query.ts",
-    "tests/**"
+    "docs/issues/ISSUE-55-session-replies-hidden.md",
+    "docs/issues/ISSUE-56-scroll-pulled-to-bottom.md",
+    "docs/issues/ISSUE-57-file-editor-data-loss.md",
+    "web/src/components/chat/ChatView.tsx",
+    "web/src/components/chat/MessageList.tsx",
+    "web/src/components/chat/FilePanel.tsx",
+    "web/src/stores/chat-agents.ts",
+    "web/src/stores/chat-stream.ts",
+    "tests/chat-view-session-reload-dom.test.tsx",
+    "tests/chat-agent-messages.test.ts",
+    "tests/agent-notice-broadcast-contract.test.ts",
+    "tests/message-list-scroll-dom.test.tsx",
+    "tests/file-editor-dom.test.tsx"
   ]
 }
