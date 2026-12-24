@@ -142,6 +142,7 @@ Host 执行是登录之外的额外边界：它是实时权限，不是工作区
 - 每个工作区通过 `owner_im_id` 记录渠道侧的 IM owner（主人）身份。
 - 可信的 1:1 私聊可以从第一条持久化人类消息学习 owner。
 - 未认领群聊不会让第一个发命令的人自动成为 owner；群聊用 `/owner_mention` 显式认领。
+- QQ 群配对成功时，输入一次性配对码的成员记为 owner（来源 `explicit`）；重新配对可把群收回。
 - `/release_owner` 清除 owner 与白名单，并把 legacy `owner_mentioned` 降级。
 - `reset-owner` 是 owner 离群或换号后的 break-glass。
 

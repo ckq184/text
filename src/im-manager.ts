@@ -226,9 +226,14 @@ export class IMConnectionManager {
         : {}),
       ...(opts.onPairAttempt
         ? {
-            onPairAttempt: (jid: string, name: string, code: string) =>
+            onPairAttempt: (
+              jid: string,
+              name: string,
+              code: string,
+              ...rest: [senderImId?: string]
+            ) =>
               inboundAllowed()
-                ? opts.onPairAttempt!(scope(jid), name, code)
+                ? opts.onPairAttempt!(scope(jid), name, code, ...rest)
                 : Promise.resolve(false),
           }
         : {}),
