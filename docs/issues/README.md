@@ -105,6 +105,7 @@
 | [ISSUE-65](ISSUE-65-qq-group-pair-owner.md)                              | QQ 群配对后没有记录主人                                              | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-76](ISSUE-76-qq-long-reply-overlap.md)                            | QQ 私聊长回答分成三条重叠消息                                        | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-77](ISSUE-77-qq-attachments.md)                                   | QQ 附件只读第一个，下载出错处理不当                                  | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
