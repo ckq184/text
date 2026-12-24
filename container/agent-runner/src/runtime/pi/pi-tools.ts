@@ -82,6 +82,8 @@ export function adaptClaudeMcpToolsToPi(
         return {
           content: toPiContent(result),
           details: result,
+          // Pi marks a tool call failed only through this flag.
+          ...(result.isError ? { isError: true } : {}),
         };
       },
     }),
