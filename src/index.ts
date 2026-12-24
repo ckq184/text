@@ -3504,6 +3504,10 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
               },
               'Superseded turn output suppressed during steer transition',
             );
+            // The turn finished before the stop landed: none will be confirmed.
+            if (result.queryIdle) {
+              steeringTransitions.releaseAfterRunnerExit(chatJid);
+            }
             return;
           }
           // Warm runners may report the exact covered scheduled prompt only on
@@ -7148,6 +7152,33 @@ async function processAgentConversation(
     // #547: warm-lifecycle bookkeeping — mark activity, and flag query-idle on
     // a substantive result / interruption so the runner can be kept warm.
     queue.markRunnerActivity(virtualJid);
+    // Bookkeeping comes first: a hidden output still ends its turn.
+    if (
+      output.ipcReceipts?.length &&
+      (!output.providerFailure || output.providerFailureTerminal === true)
+    ) {
+      queue.acknowledgeIpcDeliveries(
+        virtualJid,
+        output.ipcReceipts,
+        commitIpcDeliveryReceipts,
+      );
+    }
+    // 同主聊天：`_close` 先于排队追问写入。
+    if (
+      output.queryIdle &&
+      publishesFrameworkAnswer(interactionMode) &&
+      failedTurnNotice(output)
+    ) {
+      queue.closeStdin(virtualJid);
+    }
+    if (
+      output.queryIdle === true ||
+      (output.status === 'stream' &&
+        output.streamEvent?.eventType === 'status' &&
+        output.streamEvent.statusText === 'interrupted')
+    ) {
+      queue.markRunnerQueryIdle(virtualJid);
+    }
     const isInterruptStatus =
       output.status === 'stream' &&
       output.streamEvent?.eventType === 'status' &&
@@ -7173,19 +7204,12 @@ async function processAgentConversation(
         },
         'Superseded agent turn output suppressed during steer transition',
       );
+      if (output.queryIdle) {
+        steeringTransitions.releaseAfterRunnerExit(virtualChatJid);
+      }
       return;
     }
     await activateAgentProjectionForInput(output.inputTurnId);
-    if (
-      output.ipcReceipts?.length &&
-      (!output.providerFailure || output.providerFailureTerminal === true)
-    ) {
-      queue.acknowledgeIpcDeliveries(
-        virtualJid,
-        output.ipcReceipts,
-        commitIpcDeliveryReceipts,
-      );
-    }
     if (output.inputTurnCompleted) {
       const completedInputTurnIds = output.ipcReceipts?.length
         ? output.ipcReceipts.map((receipt) => receipt.deliveryId)
@@ -7205,22 +7229,6 @@ async function processAgentConversation(
         agentBuilderScope,
         completedInputs,
       );
-    }
-    // 同主聊天：`_close` 先于排队追问写入。
-    if (
-      output.queryIdle &&
-      publishesFrameworkAnswer(interactionMode) &&
-      failedTurnNotice(output)
-    ) {
-      queue.closeStdin(virtualJid);
-    }
-    if (
-      output.queryIdle === true ||
-      (output.status === 'stream' &&
-        output.streamEvent?.eventType === 'status' &&
-        output.streamEvent.statusText === 'interrupted')
-    ) {
-      queue.markRunnerQueryIdle(virtualJid);
     }
 
     // #549: a provider switch surfaced as a failure clears the agent session so

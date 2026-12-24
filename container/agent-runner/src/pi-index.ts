@@ -216,6 +216,9 @@ async function waitForNextInput(): Promise<
         resolve(null);
         return;
       }
+      // A stop that arrived after the last turn ended has nothing left to stop;
+      // left on disk it would cancel the next message as it starts.
+      consumeSentinel(INTERRUPT_SENTINEL);
       const messages = drainInput();
       if (!messages.length) return;
       done = true;

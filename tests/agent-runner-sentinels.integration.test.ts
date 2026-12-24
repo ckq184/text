@@ -198,6 +198,24 @@ describe('agent runner sentinels', () => {
     expect(await exited).toBe(0);
   }, 15_000);
 
+  test('ISSUE-72: a stop left over after the turn does not cancel the next message', async () => {
+    const { outputs, exited } = startRunner();
+    const results = () => outputs.filter((o) => o.status === 'success');
+    await until(() => results().length === 1, 30_000);
+    sentinel('_interrupt');
+    await until(() => !fs.existsSync(path.join(inputDir, '_interrupt')), 3_000);
+    fs.writeFileSync(
+      path.join(inputDir, '1.json'),
+      JSON.stringify({ type: 'message', text: 'next-question' }),
+    );
+    await until(() => results().length === 2);
+    expect(
+      outputs.some((o) => o.streamEvent?.statusText === 'interrupted'),
+    ).toBe(false);
+    sentinel('_drain');
+    expect(await exited).toBe(0);
+  }, 60_000);
+
   test('ISSUE-53: input that arrives during a turn gets its own turn', async () => {
     const { outputs, exited } = startRunner();
     // Runner start-up alone can pass 10s when the whole suite is running.

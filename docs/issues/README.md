@@ -108,6 +108,7 @@
 | [ISSUE-68](ISSUE-68-main-pipeline-test.md)                               | 主消息流程没有测试                                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-70](ISSUE-70-runner-output-decoding.md)                           | 回答里偶尔出现乱码，10 MB 上限不起作用                               | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-71](ISSUE-71-second-message-while-starting.md)                    | 启动中发的第二条消息要等很久                                         | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-72](ISSUE-72-stop-swallows-next-question.md)                      | 停止或立即发送吞掉下一个问题                                         | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
