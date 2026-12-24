@@ -273,6 +273,7 @@ function buildSystemPrompt(input: ContainerInput, ctx: McpContext): string {
       : undefined,
     interaction: loadPrompt('interaction.md'),
     security: loadPrompt('security-rules.md'),
+    web: loadPrompt('web-fetch.md'),
     memory: {
       id: 'memory-system.workspace',
       text: loadPrompt('memory-system.workspace.md'),

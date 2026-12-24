@@ -219,6 +219,38 @@ describe('agent runner sentinels', () => {
     expect(await exited).toBe(0);
   }, 15_000);
 
+  test('ISSUE-54: the system prompt carries the true security and web rules', async () => {
+    sentinel('_drain');
+    await startRunner().exited;
+    expect(requests[0]).toContain('不可信内容');
+    expect(requests[0]).toContain('没有任何机制会拦截');
+    expect(requests[0]).not.toContain('运行时强制');
+  }, 15_000);
+
+  test("ISSUE-54: CKQClaw's own AGENTS.md stays out, the workspace's stays in", async () => {
+    // A host workspace under data/groups sits below the CKQClaw checkout.
+    const workspace = fs.mkdtempSync(path.resolve('.tmp-issue54-'));
+    try {
+      fs.writeFileSync(
+        path.join(workspace, 'AGENTS.md'),
+        'workspace-own-rules',
+      );
+      sentinel('_drain');
+      await startRunner({ CKQCLAW_WORKSPACE_GROUP: workspace }).exited;
+      expect(requests[0]).toContain('workspace-own-rules');
+      expect(requests[0]).not.toContain('受约束的实现者');
+    } finally {
+      fs.rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  test("ISSUE-54: a custom workspace still inherits its project's AGENTS.md", async () => {
+    fs.writeFileSync(path.join(root, 'AGENTS.md'), 'parent-project-rules');
+    sentinel('_drain');
+    await startRunner().exited;
+    expect(requests[0]).toContain('parent-project-rules');
+  }, 15_000);
+
   test('ISSUE-47: a missing model reaches stderr, where the host reads it', async () => {
     const { exited, log } = startRunner({ ANTHROPIC_BASE_URL: '' });
     expect(await exited).toBe(1);

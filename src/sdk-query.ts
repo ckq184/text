@@ -116,6 +116,8 @@ export async function sdkQuery(
       agentDir,
       settingsManager,
       systemPrompt: '',
+      // ISSUE-54: cwd is the server folder; its AGENTS.md is for developers.
+      noContextFiles: true,
     });
     await resourceLoader.reload({ resolveProjectTrust: async () => true });
     const { session } = await createAgentSession({

@@ -88,6 +88,7 @@
 | [ISSUE-48](ISSUE-48-reply-where-asked.md)                                | 在哪里问就在哪里答                                                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-52](ISSUE-52-compaction-retry-result-dropped.md)                  | 压缩重试后的好回答被丢掉                                             | P0     | 无                  | 否                   | 已完成 |
 | [ISSUE-53](ISSUE-53-input-accepted-during-turn.md)                       | 回答没结束时就收了新消息                                             | P0     | 无                  | 否                   | 已完成 |
+| [ISSUE-54](ISSUE-54-system-prompt-content.md)                            | 系统提示词里有假话、漏了网页守则、混进了开发规则                     | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
