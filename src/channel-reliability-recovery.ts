@@ -25,6 +25,8 @@ interface ReconciliationPassOptions {
   mode: 'startup' | 'live';
   /** Live passes are restricted to the boot backlog, never current work. */
   createdBefore?: string;
+  /** The computer just woke up: let heartbeats renew their leases first. */
+  skipExpired?: boolean;
 }
 
 const MISSING_PROVIDER_IDENTITY_ERROR = manualReconciliationError(
@@ -187,7 +189,7 @@ async function reconcileChannelReliabilityPass(
   const interruptedTurns =
     fencedTurnIds.size +
     deliveredEffectTurns +
-    interruptExpiredChannelTurnRuns();
+    (options.skipExpired ? 0 : interruptExpiredChannelTurnRuns());
   // The live timer fires every 15s and almost always reconciles nothing;
   // logging each no-op pass at info drowned out real events (87% of all
   // production log records were all-zero lines from this call site).
@@ -236,14 +238,23 @@ export function startChannelReliabilityRecoveryLoop(
 ): { trigger(): Promise<void>; stop(): void } {
   const intervalMs = Math.max(1_000, options.intervalMs ?? 15_000);
   const bootBacklogCutoff = new Date(Date.now() - 1).toISOString();
+  let lastTickAt = Date.now();
+  let skipExpiredUntil = 0;
   let stopped = false;
   let active: Promise<void> | null = null;
   const trigger = (): Promise<void> => {
     if (stopped) return Promise.resolve();
+    // A wall-clock gap between ticks means the process was suspended.
+    // Skip for a whole interval: trigger() is also called on channel-ready.
+    if (Date.now() - lastTickAt > intervalMs * 2) {
+      skipExpiredUntil = Date.now() + intervalMs;
+    }
+    lastTickAt = Date.now();
     if (active) return active;
     active = reconcileChannelReliabilityPass(reconciler, {
       mode: 'live',
       createdBefore: bootBacklogCutoff,
+      skipExpired: Date.now() < skipExpiredUntil,
     })
       .then(() => undefined)
       .catch((error) => {

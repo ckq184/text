@@ -1247,9 +1247,9 @@ export function heartbeatChannelTurnRun(
       `UPDATE turn_runs
        SET heartbeat_at = ?, lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND status IN ('running','finalizing')
-         AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?`,
+         AND lease_owner = ? AND lease_token = ?`,
     )
-    .run(now, expires, now, claim.id, claim.leaseOwner, claim.leaseToken, now);
+    .run(now, expires, now, claim.id, claim.leaseOwner, claim.leaseToken);
   return result.changes === 1;
 }
 
@@ -1799,7 +1799,7 @@ export function completeChannelOutbox(
            lease_owner = NULL, lease_expires_at = NULL, error = NULL,
            revision = revision + 1, updated_at = ?
        WHERE id = ? AND status IN ('claimed','uploaded','sending')
-         AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?`,
+         AND lease_owner = ? AND lease_token = ?`,
     )
     .run(
       input.providerMessageId,
@@ -1808,7 +1808,6 @@ export function completeChannelOutbox(
       claim.id,
       claim.leaseOwner,
       claim.leaseToken,
-      now,
     );
   return changed.changes === 1;
 }
@@ -1835,7 +1834,7 @@ export function failChannelOutbox(
            lease_owner = NULL, lease_expires_at = NULL,
            revision = revision + 1, updated_at = ?
        WHERE id = ? AND status IN ('claimed','uploading','uploaded','sending')
-         AND lease_owner = ? AND lease_token = ? AND lease_expires_at > ?`,
+         AND lease_owner = ? AND lease_token = ?`,
     )
     .run(
       nextStatus,
@@ -1845,7 +1844,6 @@ export function failChannelOutbox(
       claim.id,
       claim.leaseOwner,
       claim.leaseToken,
-      now,
     );
   return changed.changes === 1;
 }

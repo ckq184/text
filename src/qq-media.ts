@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { ChannelPreSendRejection } from './channel-errors.js';
 import { logger } from './logger.js';
 import {
   saveDownloadedFile,
@@ -308,7 +309,7 @@ export function createQQMediaSender(
     imageBuffer: Buffer,
   ): Promise<string> {
     if (imageBuffer.length > QQ_UPLOAD_MAX_SIZE) {
-      throw new Error(
+      throw new ChannelPreSendRejection(
         `Image too large for QQ upload: ${(imageBuffer.length / 1024 / 1024).toFixed(1)}MB (max 10MB)`,
       );
     }
@@ -634,7 +635,7 @@ export function createQQMediaSender(
   ): Promise<void> {
     const stat = await fs.promises.stat(filePath);
     if (stat.size > QQ_FILE_MAX_SIZE) {
-      throw new Error(
+      throw new ChannelPreSendRejection(
         `File too large for QQ upload: ${(stat.size / 1024 / 1024).toFixed(1)}MB (max ${QQ_FILE_MAX_SIZE / 1024 / 1024}MB)`,
       );
     }
