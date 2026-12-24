@@ -24,6 +24,6 @@
 `tests/agent-runner-sentinels.integration.test.ts`（真实进程）：回答中到达的消息单独成轮，只执行一次。
 `tests/pi-queued-input.test.ts`：等待输入时不报空闲，停止信号不浪费。
 
-## 已知限制
+## 未验证
 
-主服务插入定时任务时，会把正在回答的原问题一起带进任务那一轮（`src/channel-session-owner.ts` 的 `splitWhileRunning`），模型可能再看到一次原问题。本任务未改主服务。
+`src/channel-session-owner.ts` 的 `splitWhileRunning` 写的是：回答途中插入定时任务时，会把正在回答的原问题一起带上。本任务没改主服务；完整服务实测中任务是在回答结束后单独执行的，这条路径没有触发。
