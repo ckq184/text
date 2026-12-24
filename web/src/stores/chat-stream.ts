@@ -115,6 +115,7 @@ function resolveStreamingPrev(
   return current || { ...DEFAULT_STREAMING_STATE };
 }
 
+// shortcut: 超过这个长度的回答，流式时开头仍会被裁掉；常见回答超过时再调大。
 const MAX_STREAMING_TEXT = 16000;
 const MAX_THINKING_TEXT = 8000;
 const MAX_EVENT_LOG = 30;

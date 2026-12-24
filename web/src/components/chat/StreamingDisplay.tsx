@@ -618,11 +618,7 @@ function StreamingContent({
       {showPartialText && streaming.partialText && (
         <div className="max-w-none overflow-hidden [&>div>*:first-child]:!mt-0">
           <MarkdownRenderer
-            content={
-              streaming.partialText.length > 3000
-                ? '...' + streaming.partialText.slice(-2000)
-                : streaming.partialText
-            }
+            content={streaming.partialText}
             groupJid={groupJid}
             variant="chat"
             streaming
