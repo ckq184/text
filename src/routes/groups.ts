@@ -1458,9 +1458,7 @@ groupRoutes.delete('/:jid', authMiddleware, async (c) => {
     if (!getChannelType(jid)) {
       return c.json({ error: 'This group cannot be deleted' }, 403);
     }
-    // Reuse the shared helper so the manual delete path also resets
-    // imSendFailCounts / imHealthCheckFailCounts, matching the auto-cleanup
-    // paths (bot removed / health check / send fail).
+    // Reuse the shared helper, matching the bot-removed cleanup path.
     if (deps.removeImGroupRecord) {
       deps.removeImGroupRecord(jid, 'Manually deleted via API');
     } else {
@@ -1940,7 +1938,6 @@ groupRoutes.post('/:jid/clear-history', authMiddleware, async (c) => {
         (targetJid, updated) => {
           setRegisteredGroup(targetJid, updated);
           deps.getRegisteredGroups()[targetJid] = updated;
-          deps.clearImFailCounts?.(targetJid);
         },
       );
       if (unboundCount > 0) {

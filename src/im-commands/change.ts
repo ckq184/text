@@ -126,7 +126,6 @@ export function handleBindCommand(
   if (updated.binding_mode === 'thread_map') {
     runtime.markThreadMapWorkspace(updated.target_main_jid);
   }
-  runtime.resetImFailureCounters(chatJid);
   return `已切换到 ${resolved.display}\n🔁 回复策略: source_only`;
 }
 
@@ -193,7 +192,6 @@ export async function handleNewCommand(
   }
   setRegisteredGroup(chatJid, updated);
   getRegisteredGroups()[chatJid] = updated;
-  runtime.resetImFailureCounters(chatJid);
 
   return `工作区「${name}」已创建，并绑定到${targetLabel}\n📁 ${folder}\n🔁 回复策略: source_only\n\n发送 /unbind 可解除绑定`;
 }

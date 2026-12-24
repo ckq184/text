@@ -18,11 +18,7 @@ const MODULE_FUNCTIONS: Record<string, string[]> = {
     'channelOutboxRefForInput',
     'deliverScopedChannelOutput',
   ],
-  'src/im-delivery/send.ts': [
-    'retryImOperation',
-    'sendImWithRetry',
-    'clearImSendFailureCount',
-  ],
+  'src/im-delivery/send.ts': ['retryImOperation', 'sendImWithRetry'],
   'src/im-delivery/notices.ts': [
     'deliverChannelManualReconciliationNotice',
     'deliverIndependentChannelSystemNotice',
@@ -61,12 +57,7 @@ const MODULE_FUNCTIONS: Record<string, string[]> = {
 
 const MODULE_STATE: Record<string, string[]> = {
   'src/im-delivery/outbox.ts': ['ChannelOutboxDeliveryRef'],
-  'src/im-delivery/send.ts': [
-    'IM_SEND_MAX_RETRIES',
-    'IM_SEND_RETRY_DELAY_MS',
-    'imSendFailCounts',
-    'IM_SEND_FAIL_THRESHOLD',
-  ],
+  'src/im-delivery/send.ts': ['IM_SEND_MAX_RETRIES', 'IM_SEND_RETRY_DELAY_MS'],
   'src/im-delivery/notices.ts': ['CHANNEL_MANUAL_RECONCILIATION_NOTICE'],
   'src/im-delivery/indicators.ts': [
     'trackedProcessingIndicators',
@@ -140,7 +131,7 @@ describe('THESIS-30 IM 投递拆分边界', () => {
         'channelOutboxRefForInput',
         'ChannelOutboxDeliveryRef',
       ],
-      './im-delivery/send.js': ['sendImWithRetry', 'clearImSendFailureCount'],
+      './im-delivery/send.js': ['sendImWithRetry'],
       './im-delivery/notices.js': [
         'sendSystemMessage',
         'deliverChannelManualReconciliationNotice',
@@ -216,40 +207,13 @@ describe('THESIS-30 IM 投递拆分边界', () => {
     }
   });
 
-  test('宿主动作经 host 注入，失败计数复位改走 send 模块', () => {
+  test('宿主动作经 host 注入', () => {
     expect(index).toMatch(
-      /setImDeliveryHost\(\{[\s\S]*?removeImGroupRecord,[\s\S]*?sendMessageWithOutcome,[\s\S]*?\}\);/,
+      /setImDeliveryHost\(\{[\s\S]*?sendMessageWithOutcome[\s\S]*?\}\);/,
     );
     const host = read('src/im-delivery/host.ts');
-    expect(host).toMatch(
-      /removeImGroupRecord\(jid: string, reason: string\): void;/,
-    );
     expect(host).toMatch(/sendMessageWithOutcome\(/);
     expect(host).toMatch(/export function setImDeliveryHost\(/);
-
-    // 计数 Map 已迁出：命令运行时复位、软解绑、整组移除各恰好一处复位。
-    expect(index).not.toContain('imSendFailCounts');
-    const resetSites = [
-      index.slice(
-        index.indexOf('resetImFailureCounters: (jid) => {'),
-        index.indexOf(
-          'createAutoImConversationAgent,',
-          index.indexOf('resetImFailureCounters: (jid) => {'),
-        ),
-      ),
-      index.slice(
-        index.indexOf('function unbindImGroup('),
-        index.indexOf('function removeImGroupRecord('),
-      ),
-      index.slice(
-        index.indexOf('export function removeImGroupRecord('),
-        index.indexOf('function resolveEffectiveFolder('),
-      ),
-    ];
-    for (const site of resetSites) {
-      expect(site).not.toBe('');
-      expect(site.match(/clearImSendFailureCount\(jid\)/g)).toHaveLength(1);
-    }
   });
 
   test('index.ts 顶部导览标注投递簇已迁出', () => {

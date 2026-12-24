@@ -22,7 +22,6 @@ export interface ImCommandRuntime {
   ) => boolean;
   unbindImGroup: (jid: string, reason: string) => boolean;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
-  resetImFailureCounters: (jid: string) => void;
   createAutoImConversationAgent: (input: {
     userId: string;
     sourceJid: string;
