@@ -2,6 +2,7 @@ import fs from 'fs';
 import * as fsPromises from 'node:fs/promises';
 import * as path from 'node:path';
 import type * as lark from '@larksuiteoapi/node-sdk';
+import { ChannelPreSendRejection } from './channel-errors.js';
 import { logger } from './logger.js';
 import { parsePrebuiltInteractiveCardText } from './feishu-cards/builder.js';
 import {
@@ -301,7 +302,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
   ): Promise<void> {
     const client = getClient();
     if (!client) {
-      throw new Error('Feishu client is not initialized');
+      throw new ChannelPreSendRejection('Feishu client is not initialized');
     }
 
     requireFeishuRouteTarget(chatId);
@@ -352,7 +353,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
   ): Promise<void> {
     const client = getClient();
     if (!client) {
-      throw new Error('Feishu client is not initialized');
+      throw new ChannelPreSendRejection('Feishu client is not initialized');
     }
 
     requireFeishuRouteTarget(chatId);
@@ -363,7 +364,7 @@ export function createFeishuSender(deps: FeishuSenderDeps) {
       // Check file size limit (30MB)
       const MAX_FILE_SIZE = 30 * 1024 * 1024;
       if (buffer.length > MAX_FILE_SIZE) {
-        throw new Error(
+        throw new ChannelPreSendRejection(
           `文件大小超过 30MB 限制 (${(buffer.length / 1024 / 1024).toFixed(2)}MB)`,
         );
       }

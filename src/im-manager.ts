@@ -226,9 +226,14 @@ export class IMConnectionManager {
         : {}),
       ...(opts.onPairAttempt
         ? {
-            onPairAttempt: (jid: string, name: string, code: string) =>
+            onPairAttempt: (
+              jid: string,
+              name: string,
+              code: string,
+              ...rest: [senderImId?: string]
+            ) =>
               inboundAllowed()
-                ? opts.onPairAttempt!(scope(jid), name, code)
+                ? opts.onPairAttempt!(scope(jid), name, code, ...rest)
                 : Promise.resolve(false),
           }
         : {}),
@@ -526,8 +531,10 @@ export class IMConnectionManager {
     }
 
     const chatId = extractProviderTarget(jid);
-    const channel = this.findChannelForJid(jid, channelType);
+    const channel = await this.awaitChannelForSend(jid, channelType);
     if (!channel) {
+      // Deliberately not a pre-send rejection: a failed text reply leaves the
+      // input cursor uncommitted, so a restart would run the Agent again.
       throw new Error(`No IM channel available for ${jid} (${channelType})`);
     }
     if (options) {
@@ -555,7 +562,7 @@ export class IMConnectionManager {
     }
 
     const chatId = extractProviderTarget(jid);
-    const channel = this.findChannelForJid(jid, channelType);
+    const channel = await this.awaitChannelForSend(jid, channelType);
     if (channel?.sendImage) {
       await channel.sendImage(chatId, imageBuffer, mimeType, caption, fileName);
       return;
@@ -568,7 +575,9 @@ export class IMConnectionManager {
     }
 
     logger.warn({ jid, channelType }, 'No IM channel available to send image');
-    throw new Error(`No IM channel available for ${jid} (${channelType})`);
+    throw new ChannelPreSendRejection(
+      `No IM channel available for ${jid} (${channelType})`,
+    );
   }
 
   /**
@@ -586,11 +595,16 @@ export class IMConnectionManager {
     }
 
     const chatId = extractProviderTarget(jid);
-    const channel = this.findChannelForJid(jid, channelType);
-    if (channel?.sendFile) {
+    const channel = await this.awaitChannelForSend(jid, channelType);
+    if (!channel) {
+      throw new ChannelPreSendRejection(
+        `No IM channel available for ${jid} (${channelType})`,
+      );
+    }
+    if (channel.sendFile) {
       await channel.sendFile(chatId, filePath, fileName);
     } else {
-      throw new Error(`通道 ${channelType} 不支持发送文件`);
+      throw new ChannelPreSendRejection(`通道 ${channelType} 不支持发送文件`);
     }
   }
 
@@ -723,6 +737,33 @@ export class IMConnectionManager {
     jid: string,
     channelType: string,
   ): IMChannel | undefined {
+    const channel = this.findTrackedChannelForJid(jid, channelType);
+    return channel?.isConnected() ? channel : undefined;
+  }
+
+  /**
+   * Wait out a brief disconnect: nothing has been sent yet. Counts polls rather
+   * than wall-clock time so that computer sleep does not use up the wait.
+   */
+  private async awaitChannelForSend(
+    jid: string,
+    channelType: string,
+  ): Promise<IMChannel | undefined> {
+    // shortcut: queued IPC sends wait one after another and can outlast the
+    // 120s tool timeout; share one deadline per channel if that shows up.
+    // 80 polls = 40s, enough for a WeChat poll backoff or a QQ reconnect.
+    for (let poll = 0; ; poll++) {
+      const channel = this.findTrackedChannelForJid(jid, channelType);
+      if (channel?.isConnected()) return channel;
+      if (!channel || poll >= 80) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+
+  private findTrackedChannelForJid(
+    jid: string,
+    channelType: string,
+  ): IMChannel | undefined {
     const baseJid = channelConversationJid(jid);
     const scopedAccountId = parseChannelAddress(jid)?.channelAccountId;
     const group = getRegisteredGroup(baseJid);
@@ -736,9 +777,7 @@ export class IMConnectionManager {
     if (!this.isOutboundConnectionAllowed(channelType, accountId)) {
       return undefined;
     }
-    const ch = this.channels.get(this.channelKey(channelType, accountId));
-    if (ch?.isConnected()) return ch;
-    return undefined;
+    return this.channels.get(this.channelKey(channelType, accountId));
   }
 
   /**

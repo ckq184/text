@@ -28,6 +28,7 @@ interface QQInboundConnectOpts {
     jid: string,
     chatName: string,
     code: string,
+    senderImId?: string,
   ) => Promise<boolean>;
   isChatAuthorized: (jid: string) => boolean;
   resolveEffectiveChatJid?: (
@@ -166,7 +167,11 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
             code: pairCode,
             jid,
             chatName,
-            onPairAttempt: opts.onPairAttempt,
+            onPairAttempt: (...args) =>
+              opts.onPairAttempt!(
+                ...args,
+                memberOpenId ? `group:${memberOpenId}` : undefined,
+              ),
             send: (text) => sendQQMessage(kind, peerOpenId, text),
             texts: {
               success:

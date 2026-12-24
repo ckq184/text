@@ -76,8 +76,13 @@ export function buildOnPairAttempt(
   accountId?: string,
   defaultWorkspaceJid?: string,
   allowLegacyUnscopedCode = false,
-): (jid: string, chatName: string, code: string) => Promise<boolean> {
-  return async (jid, chatName, code) => {
+): (
+  jid: string,
+  chatName: string,
+  code: string,
+  senderImId?: string,
+) => Promise<boolean> {
+  return async (jid, chatName, code, senderImId) => {
     const result = verifyPairingCode(code);
     if (!result) return false;
     if (
@@ -119,14 +124,19 @@ export function buildOnPairAttempt(
               ? {}
               : { target_main_jid: fallbackWorkspaceJid }),
           };
-      const pairedOwnerImId = ownerImIdFromDirectConversationJid(jid);
+      const directOwnerImId = ownerImIdFromDirectConversationJid(jid);
+      // 群里输入一次性配对码的人就是主人；记 explicit，不扩大 Agent Builder 信任。
+      const pairedOwnerImId = directOwnerImId ?? senderImId;
       const paired = pairedOwnerImId
         ? claimOwner(
             updated,
             pairedOwnerImId,
-            updated.owner_claim_source === 'configured'
+            updated.owner_claim_source === 'configured' &&
+              (directOwnerImId || updated.owner_im_id === pairedOwnerImId)
               ? 'configured'
-              : 'trusted_direct',
+              : directOwnerImId
+                ? 'trusted_direct'
+                : 'explicit',
           )
         : updated;
       setRegisteredGroup(jid, paired);

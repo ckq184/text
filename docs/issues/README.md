@@ -102,6 +102,8 @@
 | [ISSUE-62](ISSUE-62-sleep-kills-running-task.md)                         | 电脑睡眠后把正在跑的任务判为失败                                     | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-63](ISSUE-63-session-ipc-watch.md)                                | 会话每轮多等约 4 秒                                                  | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-64](ISSUE-64-memory-block-and-search.md)                          | 长记忆挤掉其他记忆，多个关键词搜不到                                 | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-65](ISSUE-65-qq-group-pair-owner.md)                              | QQ 群配对后没有记录主人                                              | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

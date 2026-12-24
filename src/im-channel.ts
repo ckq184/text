@@ -63,6 +63,7 @@ export interface IMChannelConnectOpts {
     jid: string,
     chatName: string,
     code: string,
+    senderImId?: string,
   ) => Promise<boolean>;
   /** Slash command callback (e.g. /clear). Returns reply text or null.
    *  senderImId is the channel-specific user ID (e.g. Feishu open_id);

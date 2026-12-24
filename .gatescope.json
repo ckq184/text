@@ -1,24 +1,21 @@
 {
-  "task": "全仓审查修复：任务时间、睡眠续期、会话 IPC 监听、记忆搜索（ISSUE-61～64）",
+  "task": "ISSUE-65、ISSUE-66 渠道配对主人与睡眠/断线投递",
   "base": "4756839",
   "allow": [
     ".gatescope.json",
     "docs/审查记录.md",
+    "docs/ACL-MATRIX.md",
     "docs/issues/README.md",
-    "docs/issues/ISSUE-61-task-time-after-edit-resume.md",
-    "docs/issues/ISSUE-62-sleep-kills-running-task.md",
-    "docs/issues/ISSUE-63-session-ipc-watch.md",
-    "docs/issues/ISSUE-64-memory-block-and-search.md",
-    "src/routes/tasks.ts",
-    "src/ipc/task-ops.ts",
-    "src/ipc/watcher.ts",
-    "src/task-scheduler.ts",
-    "src/db/tasks.ts",
-    "src/memory-service.ts",
-    "src/memory-store.ts",
-    "tests/task-reschedule.test.ts",
-    "tests/task-sleep-lease.test.ts",
-    "tests/ipc-watcher-session.test.ts",
-    "tests/routes-workspace-memory.test.ts"
+    "docs/issues/ISSUE-65-qq-group-pair-owner.md",
+    "docs/issues/ISSUE-66-*.md",
+    "src/im-callbacks/authorization.ts",
+    "src/im-channel.ts",
+    "src/im-manager.ts",
+    "src/qq-inbound.ts",
+    "src/channel-reliability-store.ts",
+    "src/channel-reliability-recovery.ts",
+    "src/feishu-outbound.ts",
+    "src/qq-media.ts",
+    "tests/*.test.ts"
   ]
 }
