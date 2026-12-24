@@ -2027,6 +2027,7 @@ async function syncGroupMetadata(force = false): Promise<void> {
 }
 
 let feishuSyncInterval: ReturnType<typeof setInterval> | null = null;
+let channelRetryTimer: ReturnType<typeof setInterval> | null = null;
 
 function ensureFeishuSyncScheduler(): void {
   if (feishuSyncInterval) return;
@@ -8874,6 +8875,10 @@ async function main(): Promise<void> {
       clearInterval(feishuSyncInterval);
       feishuSyncInterval = null;
     }
+    if (channelRetryTimer) {
+      clearInterval(channelRetryTimer);
+      channelRetryTimer = null;
+    }
 
     channelReliabilityRecoveryLoop?.stop();
     channelReliabilityRecoveryLoop = null;
@@ -9649,6 +9654,27 @@ async function main(): Promise<void> {
   startStreamingBuffer();
   startMessageLoop();
   startStuckRunnerScan();
+
+  // Nothing else retries an account whose connect failed (a retry inside the
+  // QQ connector would leave a ghost Bot), so reload it here. A WeChat account
+  // that needs a new login is left alone.
+  let channelRetryRunning = false;
+  channelRetryTimer = setInterval(() => {
+    if (channelRetryRunning) return;
+    channelRetryRunning = true;
+    void Promise.allSettled(
+      listEnabledChannelAccounts()
+        .filter(
+          (account) =>
+            account.transport_status === 'error' &&
+            (account.provider !== 'wechat' ||
+              account.auth_status === 'authorized'),
+        )
+        .map((account) => reloadChannelAccountById(account.id)),
+    ).finally(() => {
+      channelRetryRunning = false;
+    });
+  }, 60_000);
 
   // Start Feishu group sync if any connection is active
   if (anyFeishuConnected) {
