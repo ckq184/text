@@ -1673,6 +1673,9 @@ export function listRecallableWorkspaceMemoryItems(input: {
   return { store, items: rows.map(mapItem) };
 }
 
+// 超过这个词数（多半是整句话）只做整句匹配。
+const MAX_SEARCH_TERMS = 16;
+
 function ftsPhrase(query: string): string {
   return `"${query.replaceAll('"', '""')}"`;
 }
@@ -1701,9 +1704,38 @@ export function searchWorkspaceMemoryItems(input: {
     ...(input.kind ? [input.kind] : []),
   ];
 
-  let rows: Array<
-    MemoryItemRow & { search_rank: number; search_snippet: string }
-  >;
+  type SearchRow = MemoryItemRow & {
+    search_rank: number;
+    search_snippet: string;
+  };
+  /** 每个词都要出现在标题、内容或键里。 */
+  const likeRows = (terms: string[]): SearchRow[] => {
+    const match = `AND (
+             i.title LIKE ? ESCAPE '\\'
+             OR i.content LIKE ? ESCAPE '\\'
+             OR i.canonical_key LIKE ? ESCAPE '\\'
+           )`;
+    const patterns = terms.flatMap((term) => {
+      const pattern = `%${term.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
+      return [pattern, pattern, pattern];
+    });
+    return db
+      .prepare(
+        `SELECT i.*, p.source_type, p.source_id, p.session_id, p.observed_at,
+          0 AS search_rank,
+          substr(i.content, 1, 240) AS search_snippet
+         FROM workspace_memory_items i
+         LEFT JOIN workspace_memory_provenance p
+           ON p.item_id = i.id AND p.revision = i.revision
+         ${ACTIVE_ITEM_WHERE} ${kindClause}
+           ${terms.map(() => match).join(' ')}
+         ORDER BY i.importance DESC, i.updated_at DESC
+         LIMIT ?`,
+      )
+      .all(...params, ...patterns, input.limit) as SearchRow[];
+  };
+
+  let rows: SearchRow[];
   if ([...query].length >= 3) {
     rows = db
       .prepare(
@@ -1720,31 +1752,17 @@ export function searchWorkspaceMemoryItems(input: {
          ORDER BY search_rank ASC, i.importance DESC, i.updated_at DESC
          LIMIT ?`,
       )
-      .all(...params, ftsPhrase(query), input.limit) as Array<
-      MemoryItemRow & { search_rank: number; search_snippet: string }
-    >;
+      .all(...params, ftsPhrase(query), input.limit) as SearchRow[];
   } else {
-    const pattern = `%${query.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`;
-    rows = db
-      .prepare(
-        `SELECT i.*, p.source_type, p.source_id, p.session_id, p.observed_at,
-          0 AS search_rank,
-          substr(i.content, 1, 240) AS search_snippet
-         FROM workspace_memory_items i
-         LEFT JOIN workspace_memory_provenance p
-           ON p.item_id = i.id AND p.revision = i.revision
-         ${ACTIVE_ITEM_WHERE} ${kindClause}
-           AND (
-             i.title LIKE ? ESCAPE '\\'
-             OR i.content LIKE ? ESCAPE '\\'
-             OR i.canonical_key LIKE ? ESCAPE '\\'
-           )
-         ORDER BY i.importance DESC, i.updated_at DESC
-         LIMIT ?`,
-      )
-      .all(...params, pattern, pattern, pattern, input.limit) as Array<
-      MemoryItemRow & { search_rank: number; search_snippet: string }
-    >;
+    rows = likeRows([query]);
+  }
+  // 几个关键词不挨着时整句匹配不到：把每个词都出现的条目补在整句命中之后。
+  const terms = [...new Set(query.split(/\s+/))];
+  if (terms.length > 1 && terms.length <= MAX_SEARCH_TERMS) {
+    const seen = new Set(rows.map((row) => row.id));
+    rows = rows
+      .concat(likeRows(terms).filter((row) => !seen.has(row.id)))
+      .slice(0, input.limit);
   }
   return {
     store,

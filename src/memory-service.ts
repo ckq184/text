@@ -664,7 +664,7 @@ export function getWorkspaceMemorySnapshot(
   let size = lines[0].length;
   for (const item of items) {
     const line = `<memory id="${xmlEscape(item.id)}" revision="${item.revision}" kind="${item.kind}">${xmlEscape(item.content)}</memory>`;
-    if (size + line.length + '</workspace_memory>'.length > maxChars) break;
+    if (size + line.length + '</workspace_memory>'.length > maxChars) continue;
     lines.push(line);
     included.push(item);
     size += line.length;

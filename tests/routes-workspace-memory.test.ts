@@ -253,6 +253,41 @@ describe('Workspace Memory v2 routes', () => {
     ]);
   });
 
+  test('snapshot skips a note that does not fit and keeps the smaller ones (ISSUE-64)', async () => {
+    await create(WORKSPACE_A, 'x'.repeat(2000), { importance: 1 });
+    const small = await create(WORKSPACE_A, 'small note', { importance: 0.1 });
+
+    const snapshot = memoryService.getWorkspaceMemorySnapshot({
+      actor: { id: 'alice', role: 'admin' },
+      workspaceJid: WORKSPACE_A,
+      maxChars: 1000,
+    });
+    expect(snapshot.items.map((item) => item.id)).toEqual([small.body.item.id]);
+  });
+
+  test('search finds separate keywords, after whole-phrase hits (ISSUE-64)', async () => {
+    const ids = async (q: string) =>
+      (
+        await request(route(WORKSPACE_A, `/search?q=${encodeURIComponent(q)}`))
+      ).body.hits.map((hit: any) => hit.item.id);
+    const server = (
+      await create(WORKSPACE_A, '生产服务器在上海，对外端口是 8443')
+    ).body.item.id;
+    const scattered = (
+      await create(WORKSPACE_A, 'port of the deploy host', { importance: 1 })
+    ).body.item.id;
+    const phrase = (
+      await create(WORKSPACE_A, 'the deploy port is 8443', { importance: 0.1 })
+    ).body.item.id;
+
+    expect(await ids('服务器 端口')).toEqual([server]);
+    expect(await ids('端口　服务器')).toEqual([server]);
+    expect(await ids('deploy port')).toEqual([phrase, scattered]);
+    expect(await ids('deploy 端口')).toEqual([]);
+    // 通配符按字面匹配。
+    expect(await ids('deploy %')).toEqual([]);
+  });
+
   test('workspace deletion and JID reuse cannot inherit the deleted store', async () => {
     await create(WORKSPACE_A, 'belongs only to the deleted workspace');
     db.deleteRegisteredGroup(WORKSPACE_A);
