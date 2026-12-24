@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import remarkMath from 'remark-math';
@@ -301,94 +301,99 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
     [streaming, hasCodeFence, hasMath],
   );
 
+  // New functions here would be new component types to React: the whole answer
+  // would be rebuilt on every streamed update, losing any text selection.
+  const components = useMemo<Components>(
+    () => ({
+      code: (props) => <CodeBlock {...props} variant={variant} />,
+      img: ({ src, alt }) => (
+        <MarkdownImage
+          src={src ? resolveMarkdownImageSrc(src, groupJid) : undefined}
+          alt={alt}
+          loading={eagerImages ? 'eager' : 'lazy'}
+        />
+      ),
+      a: ({ href, children }) => (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary hover:text-primary underline break-all"
+        >
+          {children}
+        </a>
+      ),
+      table: ({ children }) => (
+        <div
+          className="my-4 max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain [-webkit-overflow-scrolling:touch] [touch-action:pan-x_pan-y]"
+          data-swipe-back-ignore="true"
+        >
+          <table className="min-w-full border-collapse border border-border">
+            {children}
+          </table>
+        </div>
+      ),
+      thead: ({ children }) => <thead className="bg-muted">{children}</thead>,
+      tbody: ({ children }) => (
+        <tbody className="divide-y divide-border">{children}</tbody>
+      ),
+      tr: ({ children }) => (
+        <tr className="even:bg-surface odd:bg-muted/30">{children}</tr>
+      ),
+      th: ({ children }) => (
+        <th
+          className={`px-4 py-2 text-left font-semibold text-foreground border border-border whitespace-nowrap align-top ${tableTextClass}`}
+        >
+          {children}
+        </th>
+      ),
+      td: ({ children }) => (
+        <td
+          className={`px-4 py-2 text-foreground border border-border whitespace-nowrap align-top ${tableTextClass}`}
+        >
+          {children}
+        </td>
+      ),
+      ul: ({ children }) => (
+        <ul className="list-disc pl-6 my-2 space-y-1">{children}</ul>
+      ),
+      ol: ({ children }) => (
+        <ol className="list-decimal pl-6 my-2 space-y-1">{children}</ol>
+      ),
+      li: ({ children }) => (
+        <li className="[&>p]:inline [&>p]:my-0">{children}</li>
+      ),
+      p: ({ children }) => <p className="my-2">{children}</p>,
+      h1: ({ children }) => (
+        <h1 className="text-2xl font-bold mt-6 mb-4 leading-tight">
+          {children}
+        </h1>
+      ),
+      h2: ({ children }) => (
+        <h2 className="text-xl font-bold mt-5 mb-3 leading-tight">
+          {children}
+        </h2>
+      ),
+      h3: ({ children }) => (
+        <h3 className="text-lg font-semibold mt-4 mb-2 leading-snug">
+          {children}
+        </h3>
+      ),
+      blockquote: ({ children }) => (
+        <blockquote className="border-l-4 border-border pl-4 my-4 text-muted-foreground italic">
+          {children}
+        </blockquote>
+      ),
+    }),
+    [variant, groupJid, eagerImages, tableTextClass],
+  );
+
   return (
     <div className={textSizeClass}>
       <ReactMarkdown
         remarkPlugins={remarkPluginsList as any}
         rehypePlugins={rehypePluginsList as any}
-        components={{
-          code: (props) => <CodeBlock {...props} variant={variant} />,
-          img: ({ src, alt }) => (
-            <MarkdownImage
-              src={src ? resolveMarkdownImageSrc(src, groupJid) : undefined}
-              alt={alt}
-              loading={eagerImages ? 'eager' : 'lazy'}
-            />
-          ),
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-primary hover:text-primary underline break-all"
-            >
-              {children}
-            </a>
-          ),
-          table: ({ children }) => (
-            <div
-              className="my-4 max-w-full overflow-x-auto overflow-y-hidden overscroll-x-contain [-webkit-overflow-scrolling:touch] [touch-action:pan-x_pan-y]"
-              data-swipe-back-ignore="true"
-            >
-              <table className="min-w-full border-collapse border border-border">
-                {children}
-              </table>
-            </div>
-          ),
-          thead: ({ children }) => (
-            <thead className="bg-muted">{children}</thead>
-          ),
-          tbody: ({ children }) => (
-            <tbody className="divide-y divide-border">{children}</tbody>
-          ),
-          tr: ({ children }) => (
-            <tr className="even:bg-surface odd:bg-muted/30">{children}</tr>
-          ),
-          th: ({ children }) => (
-            <th
-              className={`px-4 py-2 text-left font-semibold text-foreground border border-border whitespace-nowrap align-top ${tableTextClass}`}
-            >
-              {children}
-            </th>
-          ),
-          td: ({ children }) => (
-            <td
-              className={`px-4 py-2 text-foreground border border-border whitespace-nowrap align-top ${tableTextClass}`}
-            >
-              {children}
-            </td>
-          ),
-          ul: ({ children }) => (
-            <ul className="list-disc pl-6 my-2 space-y-1">{children}</ul>
-          ),
-          ol: ({ children }) => (
-            <ol className="list-decimal pl-6 my-2 space-y-1">{children}</ol>
-          ),
-          li: ({ children }) => (
-            <li className="[&>p]:inline [&>p]:my-0">{children}</li>
-          ),
-          p: ({ children }) => <p className="my-2">{children}</p>,
-          h1: ({ children }) => (
-            <h1 className="text-2xl font-bold mt-6 mb-4 leading-tight">
-              {children}
-            </h1>
-          ),
-          h2: ({ children }) => (
-            <h2 className="text-xl font-bold mt-5 mb-3 leading-tight">
-              {children}
-            </h2>
-          ),
-          h3: ({ children }) => (
-            <h3 className="text-lg font-semibold mt-4 mb-2 leading-snug">
-              {children}
-            </h3>
-          ),
-          blockquote: ({ children }) => (
-            <blockquote className="border-l-4 border-border pl-4 my-4 text-muted-foreground italic">
-              {children}
-            </blockquote>
-          ),
-        }}
+        components={components}
       >
         {content}
       </ReactMarkdown>
