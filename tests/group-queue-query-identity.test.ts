@@ -116,4 +116,18 @@ describe('GroupQueue query identity', () => {
     (queue as any).getGroup(jid).stopRequested = true;
     expect(queue.canStartFollowUp(jid)).toBe(false);
   });
+
+  test.each(['web:starting', 'web:starting#agent:s1'])(
+    'a turn is active while its runner is still starting: %s (ISSUE-71)',
+    (jid) => {
+      const queue = new GroupQueue();
+      queue.setProcessMessagesFn(() => new Promise(() => {}));
+      if (jid.includes('#agent:')) {
+        queue.enqueueTask(jid, 't1', () => new Promise(() => {}));
+      } else {
+        queue.enqueueMessageCheck(jid);
+      }
+      expect(queue.getActiveQueryId(jid)).toBeTruthy();
+    },
+  );
 });
