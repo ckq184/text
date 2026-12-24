@@ -107,6 +107,7 @@
 | [ISSUE-69](ISSUE-69-host-claude-config-promise.md)                       | 宿主机配置开关承诺了传不到智能体的内容                               | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-83](ISSUE-83-foreign-task-id-delivery.md)                         | 访客智能体填别的任务编号，能把内容发进别的工作区聊天                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-84](ISSUE-84-home-docker-project-mount.md)                        | 主工作区的 Docker 任务能改写整个项目目录                             | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-79](ISSUE-79-named-pipe-freeze.md)                                | 在文件面板打开命名管道会卡死服务                                     | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

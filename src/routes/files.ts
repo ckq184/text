@@ -148,7 +148,8 @@ function locateFile(
     return { error: 'File not found', status: 404 };
   }
   const stats = fs.statSync(absolutePath);
-  return stats.isDirectory()
+  // 命名管道等非普通文件会让同步读取卡死整个服务。
+  return !stats.isFile()
     ? { error: directoryError, status: 400 }
     : { absolutePath, stats };
 }
@@ -406,6 +407,7 @@ fileRoutes.post(
             fs.constants.O_WRONLY |
             fs.constants.O_CREAT |
             fs.constants.O_TRUNC |
+            fs.constants.O_NONBLOCK | // 同名命名管道：报错，不卡住
             noFollowFlag;
           let fd: number | null = null;
           try {

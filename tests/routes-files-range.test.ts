@@ -1,6 +1,7 @@
 /**
  * GET /:jid/files/download|preview — 完整响应与 Range（206/416）的状态、响应头、内容。
  */
+import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -18,6 +19,11 @@ vi.mock('../src/logger.js', () => ({
 }));
 vi.mock('../src/db.js', () => ({
   getRegisteredGroup: () => ({ name: 'g', folder: 'g', added_at: '' }),
+}));
+vi.mock('../src/file-manager.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/file-manager.js')>()),
+  validateAndResolvePath: (_folder: string, relative: string) =>
+    path.join(tmpDir, relative),
 }));
 vi.mock('../src/file-route-paths.js', () => ({
   decodeBase64UrlPath: (value: string) =>
@@ -117,5 +123,45 @@ describe('file responses', () => {
       { ...VIDEO, ...FULL, 'content-type': 'text/plain' },
       BODY,
     ]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('ISSUE-79: named pipe', () => {
+  const pipe = path.join(tmpDir, 'pipe.md');
+  beforeAll(() => execFileSync('mkfifo', [pipe]));
+
+  // 另一端稍后才出现：没有修复时请求会等到它并返回 200，而不是挂死测试。
+  async function withPeer<T>(script: string, run: () => Promise<T>) {
+    const peer = spawn('sh', ['-c', `sleep 0.5; ${script}`, 'sh', pipe], {
+      detached: true,
+    });
+    try {
+      return await run();
+    } finally {
+      try {
+        process.kill(-peer.pid!, 'SIGKILL');
+      } catch {
+        /* already exited */
+      }
+    }
+  }
+
+  test.each(['content', 'download', 'preview'])(
+    '%s rejects it',
+    async (kind) => {
+      const [status] = await withPeer('echo x > "$1"', () =>
+        get(kind, 'pipe.md'),
+      );
+      expect(status).toBe(400);
+    },
+  );
+
+  test('uploading over it fails at once', async () => {
+    const form = new FormData();
+    form.set('files', new File(['x'], 'pipe.md'));
+    const res = await withPeer('cat "$1"', async () =>
+      fileRoutes.request('/g/files', { method: 'POST', body: form }),
+    );
+    expect(res.status).toBe(500);
   });
 });
