@@ -86,12 +86,11 @@ type PiQueryRunOptions = {
   tracker: IpcTurnDeliveryTracker;
   emit: (output: ContainerOutput) => void;
   log: (message: string) => void;
-  drainInput: () => IpcInputMessage[];
+  /** Input is waiting on disk for the next turn. */
+  hasWaitingInput: () => boolean;
   shouldClose: () => boolean;
   shouldInterrupt: () => boolean;
-  acceptIpcMessagesDuringQuery: boolean;
   onSessionId: (sessionId: string) => void;
-  onTurnActivated: (messages: IpcInputMessage[]) => void;
   onTurnCompleted: () => void;
   sourceKindOverride?: ContainerOutput['sourceKind'];
   /** Test seams only; production uses FINAL_MESSAGE_STALL_MS and
@@ -328,7 +327,7 @@ function emitRuntimeEvent(
 /**
  * Execute one Pi turn behind the existing ContainerOutput/IPC boundary.
  * The host-facing loop remains unchanged; this function is the compatibility
- * seam that lets Pi stream, queue, abort, persist and report a turn using the
+ * seam that lets Pi stream, abort, persist and report a turn using the
  * runner's existing durable delivery semantics.
  */
 export async function runPiQueryAttempt(
@@ -386,7 +385,7 @@ export async function runPiQueryAttempt(
       sourceKind: options.sourceKindOverride ?? 'sdk_final',
       finalizationReason: result.finalizationReason,
       inputTurnCompleted,
-      queryIdle: !options.tracker.hasPendingTurns,
+      queryIdle: !options.hasWaitingInput(),
       ...(receipts.length > 0 ? { ipcReceipts: receipts } : {}),
       ...(result.error ? { error: result.error } : {}),
     });
@@ -440,10 +439,6 @@ export async function runPiQueryAttempt(
     }
     if (inputTurnCompleted) {
       options.onTurnCompleted();
-      if (options.tracker.hasPendingTurns) {
-        completionPublished = false;
-        options.onTurnActivated(options.tracker.currentTurnMessages);
-      }
     }
   };
 
@@ -468,7 +463,12 @@ export async function runPiQueryAttempt(
         closedDuringQuery = true;
         break;
       }
-      if (options.shouldInterrupt()) {
+      // ISSUE-53: once the result is out, a stop is meant for the waiting input.
+      // Leave the sentinel, so that turn starts and is stopped.
+      if (
+        !(completionPublished && options.hasWaitingInput()) &&
+        options.shouldInterrupt()
+      ) {
         options.log('Pi turn interrupt requested by host; aborting query');
         interruptedDuringQuery = true;
         const cancelled = options.tracker.cancelCurrentTurn();
@@ -476,14 +476,6 @@ export async function runPiQueryAttempt(
           .map((message) => message.receipt)
           .filter((receipt): receipt is IpcDeliveryReceipt => !!receipt);
         break;
-      }
-
-      if (options.acceptIpcMessagesDuringQuery) {
-        const messages = options.drainInput();
-        for (const message of messages) {
-          options.tracker.acceptTurn([message]);
-          await session.followUp(toRuntimeInput(message.text, message.images));
-        }
       }
 
       if (resultState.result) {
@@ -550,7 +542,7 @@ export async function runPiQueryAttempt(
           sourceKind: options.sourceKindOverride ?? 'sdk_final',
           finalizationReason: 'error',
           inputTurnCompleted: false,
-          queryIdle: !options.tracker.hasPendingTurns,
+          queryIdle: !options.hasWaitingInput(),
           ...(terminalReceipts.length > 0
             ? { ipcReceipts: terminalReceipts }
             : {}),
@@ -610,7 +602,7 @@ export async function runPiQueryAttempt(
           sessionId: session.sessionId,
         },
         newSessionId: session.sessionId,
-        queryIdle: !options.tracker.hasPendingTurns,
+        queryIdle: !options.hasWaitingInput(),
         ...(cancelledIpcReceipts.length > 0
           ? { ipcReceipts: cancelledIpcReceipts }
           : {}),

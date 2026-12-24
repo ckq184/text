@@ -1,25 +1,15 @@
 {
-  "task": "审查修复 1、2、5：断网删聊天、模型失败无提示、畸形请求退出（ISSUE-49、50、51）",
+  "task": "全仓审查修复（运行器组）：ISSUE-52 / 53 / 54",
   "base": "4756839",
   "allow": [
     ".gatescope.json",
     "docs/审查记录.md",
     "docs/issues/README.md",
-    "docs/issues/ISSUE-49-*.md",
-    "docs/issues/ISSUE-50-*.md",
-    "docs/issues/ISSUE-51-*.md",
-    "src/web.ts",
-    "src/index.ts",
-    "src/web-context.ts",
-    "src/channel-mount-service.ts",
-    "src/db/group-registry.ts",
-    "src/routes/groups.ts",
-    "src/im-callbacks/health.ts",
-    "src/im-commands/change.ts",
-    "src/im-commands/types.ts",
-    "src/im-delivery/host.ts",
-    "src/im-delivery/send.ts",
-    "src/provider-failure.ts",
+    "docs/issues/ISSUE-52-*.md",
+    "docs/issues/ISSUE-53-*.md",
+    "docs/issues/ISSUE-54-*.md",
+    "container/agent-runner/**",
+    "src/sdk-query.ts",
     "tests/**"
   ]
 }

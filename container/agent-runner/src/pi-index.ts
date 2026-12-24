@@ -164,6 +164,10 @@ function drainInput(): IpcInputMessage[] {
   return orderIpcInputMessages(messages);
 }
 
+function hasWaitingInput(): boolean {
+  return fs.readdirSync(INPUT_DIR).some((entry) => entry.endsWith('.json'));
+}
+
 function consumeSentinel(file: string): boolean {
   if (!fs.existsSync(file)) return false;
   try {
@@ -269,6 +273,7 @@ function buildSystemPrompt(input: ContainerInput, ctx: McpContext): string {
       : undefined,
     interaction: loadPrompt('interaction.md'),
     security: loadPrompt('security-rules.md'),
+    web: loadPrompt('web-fetch.md'),
     memory: {
       id: 'memory-system.workspace',
       text: loadPrompt('memory-system.workspace.md'),
@@ -445,22 +450,15 @@ async function runTurn(
       }
     },
     log,
-    drainInput,
+    hasWaitingInput,
     // `_drain` means "finish this query, then exit": leave it for
     // waitForNextInput(). Only `_close` aborts a running query.
     shouldClose: () => consumeSentinel(CLOSE_SENTINEL),
     shouldInterrupt: () => consumeSentinel(INTERRUPT_SENTINEL),
-    acceptIpcMessagesDuringQuery: true,
     onSessionId: (sessionId) => {
       input.sessionId = sessionId;
       latestSessionId = sessionId;
       ctx.currentSessionId = sessionId;
-    },
-    onTurnActivated: (messages) => {
-      const message = latestIpcInputMessage(messages);
-      activeInputTurnId =
-        latestIpcDeliveryId(messages) || input.turnId || generateTurnId();
-      applyTurnContext(input, ctx, message);
     },
     onTurnCompleted: () => {
       input.turnId = generateTurnId();

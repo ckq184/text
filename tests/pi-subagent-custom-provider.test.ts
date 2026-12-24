@@ -253,7 +253,6 @@ describe('ISSUE-22 T3 readable subagent auth failures', () => {
         }
       },
       async steer() {},
-      async followUp() {},
       async abort() {},
       async compact() {},
       dispose() {},
@@ -277,12 +276,10 @@ describe('ISSUE-22 T3 readable subagent auth failures', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: (message) => logs.push(message),
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
     const tasks = outputs

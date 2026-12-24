@@ -120,7 +120,6 @@ describe('agent runtime migration contracts', () => {
         }
       },
       async steer() {},
-      async followUp() {},
       async abort() {},
       async compact() {},
       dispose() {
@@ -140,12 +139,10 @@ describe('agent runtime migration contracts', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
 
@@ -190,7 +187,6 @@ describe('agent runtime migration contracts', () => {
         });
       },
       async steer() {},
-      async followUp() {},
       async abort() {
         resolvePrompt?.();
       },
@@ -212,12 +208,10 @@ describe('agent runtime migration contracts', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => true,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
 
@@ -290,7 +284,6 @@ describe('premature stream end recovery (task AI)', () => {
           return () => listeners.delete(listener);
         },
         async prompt() {},
-        async followUp() {},
         async abort() {},
         async compact() {},
         dispose() {},
@@ -318,12 +311,10 @@ describe('premature stream end recovery (task AI)', () => {
       tracker: new IpcTurnDeliveryTracker([message]),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: true,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
   }
@@ -397,7 +388,6 @@ describe('premature stream end recovery (task AI)', () => {
           });
         }
       },
-      async followUp() {},
       async abort() {},
       async compact() {},
       dispose() {},
@@ -423,12 +413,10 @@ describe('premature stream end recovery (task AI)', () => {
       tracker: new IpcTurnDeliveryTracker(),
       emit: (output) => outputs.push(output),
       log: () => {},
-      drainInput: () => [],
+      hasWaitingInput: () => false,
       shouldClose: () => false,
       shouldInterrupt: () => false,
-      acceptIpcMessagesDuringQuery: false,
       onSessionId: () => {},
-      onTurnActivated: () => {},
       onTurnCompleted: () => {},
     });
     // 3) The same delivery id premature-ends again → retry again, not terminal.

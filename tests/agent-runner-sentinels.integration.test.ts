@@ -20,6 +20,7 @@ let inputDir: string;
 let server: http.Server;
 let runner: ChildProcess | undefined;
 let modelCalls: number;
+let requests: string[];
 
 /** First call asks for a slow shell command; the next one answers. */
 function reply(call: number, res: http.ServerResponse): void {
@@ -130,9 +131,14 @@ beforeEach(async () => {
   fs.mkdirSync(path.join(root, 'group'));
   fs.mkdirSync(path.join(root, '.claude'));
   modelCalls = 0;
+  requests = [];
   server = http.createServer((req, res) => {
-    req.resume();
-    req.on('end', () => reply(++modelCalls, res));
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      requests.push(body);
+      reply(++modelCalls, res);
+    });
   });
   // Providers keep idle connections open for minutes; that must not hold the
   // finished runner process.
@@ -190,6 +196,60 @@ describe('agent runner sentinels', () => {
     await until(() => outputs.some((o) => o.status === 'success'));
     sentinel('_drain');
     expect(await exited).toBe(0);
+  }, 15_000);
+
+  test('ISSUE-53: input that arrives during a turn gets its own turn', async () => {
+    const { outputs, exited } = startRunner();
+    // Runner start-up alone can pass 10s when the whole suite is running.
+    await until(() => modelCalls === 1, 30_000);
+    fs.writeFileSync(
+      path.join(inputDir, '1.json'),
+      JSON.stringify({ type: 'message', text: 'second-question' }),
+    );
+    const results = () => outputs.filter((o) => o.status !== 'stream');
+    await until(() => results().length === 2, 30_000);
+    // The host must not treat the runner as idle while the file is waiting.
+    expect(results().map((o) => [o.status, o.queryIdle])).toEqual([
+      ['success', false],
+      ['success', true],
+    ]);
+    expect(modelCalls).toBe(3);
+    expect(requests[1]).not.toContain('second-question');
+    expect(requests[2]).toContain('second-question');
+    sentinel('_drain');
+    expect(await exited).toBe(0);
+  }, 60_000);
+
+  test('ISSUE-54: the system prompt carries the true security and web rules', async () => {
+    sentinel('_drain');
+    await startRunner().exited;
+    expect(requests[0]).toContain('不可信内容');
+    expect(requests[0]).toContain('没有任何机制会拦截');
+    expect(requests[0]).not.toContain('运行时强制');
+  }, 15_000);
+
+  test("ISSUE-54: CKQClaw's own AGENTS.md stays out, the workspace's stays in", async () => {
+    // A host workspace under data/groups sits below the CKQClaw checkout.
+    const workspace = fs.mkdtempSync(path.resolve('.tmp-issue54-'));
+    try {
+      fs.writeFileSync(
+        path.join(workspace, 'AGENTS.md'),
+        'workspace-own-rules',
+      );
+      sentinel('_drain');
+      await startRunner({ CKQCLAW_WORKSPACE_GROUP: workspace }).exited;
+      expect(requests[0]).toContain('workspace-own-rules');
+      expect(requests[0]).not.toContain('受约束的实现者');
+    } finally {
+      fs.rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  test("ISSUE-54: a custom workspace still inherits its project's AGENTS.md", async () => {
+    fs.writeFileSync(path.join(root, 'AGENTS.md'), 'parent-project-rules');
+    sentinel('_drain');
+    await startRunner().exited;
+    expect(requests[0]).toContain('parent-project-rules');
   }, 15_000);
 
   test('ISSUE-47: a missing model reaches stderr, where the host reads it', async () => {

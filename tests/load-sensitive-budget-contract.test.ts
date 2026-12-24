@@ -57,6 +57,11 @@ const LOAD_SENSITIVE_FAMILY: ReadonlyArray<{
     note: 'hooks 安装器：git init + 两次安装器子进程（任务 L 批次 2 收官轮翻红后修）',
   },
   {
+    file: 'tests/agent-runner-sentinels.integration.test.ts',
+    budget: /\},\s*60_000\)/,
+    note: '真实 runner 进程跑两轮（ISSUE-53），全量并发时启动超过 10s',
+  },
+  {
     file: 'tests/scope-check-contract.test.ts',
     budget: /\},\s*30_000\)/,
     note: 'check-scope CLI 端到端：git init + 两次 CLI 子进程（任务 L 批次 3 收官轮翻红后修）',

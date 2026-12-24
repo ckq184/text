@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import {
   createAgentSession,
   createEventBus,
@@ -21,6 +22,12 @@ import { PiRuntimeSession } from './pi-session.js';
 import { createSubagentInheritModelExtension } from './pi-subagents.js';
 
 const require = createRequire(import.meta.url);
+
+/** Root of the CKQClaw checkout this runner was started from. */
+const CKQCLAW_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../../../../..',
+);
 
 function existingPiSessionPath(
   sessionDir: string,
@@ -103,12 +110,24 @@ export class PiRuntimeAdapter implements AgentRuntime {
       createCkqclawMcpExtension(),
       createSubagentInheritModelExtension(),
     ];
+    // ISSUE-54: Pi reads AGENTS.md from every parent folder. Host workspaces
+    // live under the checkout, whose developer rules are not theirs.
+    const agentsFilesOverride = (base: {
+      agentsFiles: Array<{ path: string; content: string }>;
+    }) => ({
+      agentsFiles: base.agentsFiles.filter(
+        (file) =>
+          path.dirname(file.path) !== CKQCLAW_ROOT ||
+          path.resolve(options.cwd) === CKQCLAW_ROOT,
+      ),
+    });
     let resourceLoader = new DefaultResourceLoader({
       cwd: options.cwd,
       agentDir,
       settingsManager,
       eventBus,
       systemPrompt: options.systemPrompt,
+      agentsFilesOverride,
       additionalSkillPaths: options.skillPaths,
       additionalExtensionPaths: extensionPaths,
       // External MCP servers from the host-injected env config. SDK sessions
@@ -135,6 +154,7 @@ export class PiRuntimeAdapter implements AgentRuntime {
         settingsManager,
         eventBus,
         systemPrompt: options.systemPrompt,
+        agentsFilesOverride,
         additionalSkillPaths: options.skillPaths,
         additionalExtensionPaths: withoutSubagents,
         extensionFactories: extensionFactories(),
