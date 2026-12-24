@@ -955,9 +955,8 @@ function setupWebSocket(server: any): WebSocketServer {
   });
 
   server.on('upgrade', (request: any, socket: any, head: any) => {
-    const { pathname } = new URL(request.url, `http://${request.headers.host}`);
-
-    if (pathname !== '/ws') {
+    // 不用 new URL()：此处尚未登录，畸形路径或 Host 会让它抛错并退出进程。
+    if (request.url?.split('?')[0] !== '/ws') {
       socket.destroy();
       return;
     }
