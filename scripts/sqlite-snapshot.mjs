@@ -45,7 +45,9 @@ try {
   // better-sqlite3's online backup API reads a transactionally consistent
   // snapshot from SQLite itself. Committed pages still resident in WAL are
   // therefore included without stopping the running CKQClaw process.
-  await source.backup(snapshotPath);
+  // A commit by another process restarts the copy whenever it falls between two
+  // steps, so copy everything after the first step at once (WAL: writers go on).
+  await source.backup(snapshotPath, { progress: () => 0x7fffffff });
   source.close();
   source = undefined;
 

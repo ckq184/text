@@ -8,7 +8,10 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 import type { Message } from '../web/src/stores/chat';
 
-const mocks = vi.hoisted(() => ({ apiGet: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  apiGet: vi.fn(),
+  draftKey: undefined as string | undefined,
+}));
 
 vi.mock('../web/src/api/client', () => ({
   api: { get: mocks.apiGet, post: vi.fn(), patch: vi.fn(), delete: vi.fn() },
@@ -39,7 +42,10 @@ vi.mock('../web/src/components/chat/MessageList', () => ({
   ),
 }));
 vi.mock('../web/src/components/chat/MessageInput', () => ({
-  MessageInput: () => null,
+  MessageInput: ({ draftKey }: { draftKey?: string }) => {
+    mocks.draftKey = draftKey;
+    return null;
+  },
 }));
 vi.mock('../web/src/components/chat/FilePanel', () => ({
   FilePanel: () => null,
@@ -140,5 +146,12 @@ describe('ISSUE-55 打开会话标签', () => {
       '历史',
       '实时消息',
     ]);
+  });
+});
+
+describe('ISSUE-89 会话标签的输入框', () => {
+  test('用自己的草稿，不和主对话共用', async () => {
+    await openSession([]);
+    expect(mocks.draftKey).toBe(`${jid}#agent:${agentId}`);
   });
 });

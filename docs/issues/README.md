@@ -123,6 +123,12 @@
 | [ISSUE-76](ISSUE-76-qq-long-reply-overlap.md)                            | QQ 私聊长回答分成三条重叠消息                                        | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-77](ISSUE-77-qq-attachments.md)                                   | QQ 附件只读第一个，下载出错处理不当                                  | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-78](ISSUE-78-feishu-long-plain-message.md)                        | 飞书长消息丢结尾，网络出错时会发两遍                                 | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-86](ISSUE-86-backup-never-finishes.md)                            | 数据库一直在写时 make backup 不结束                                  | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-87](ISSUE-87-backup-blocked-by-special-file.md)                   | 工作区里一个硬链接文件或命名管道让所有备份失败                       | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-88](ISSUE-88-make-start-needs-image.md)                           | 拉不到 Docker 镜像时 make start 和 make dev 不启动服务               | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-89](ISSUE-89-composer-text-erased-or-shared.md)                   | 发送中输入的字被清掉，主对话没发出的字出现在会话标签                 | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-90](ISSUE-90-streaming-answer-rebuilt.md)                         | 回答流式更新时整段重建，选中的文字丢失                               | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-91](ISSUE-91-terminal-ime-input-dropped.md)                       | 网页终端收不到中文输入法输入的文字                                   | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 
