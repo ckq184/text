@@ -1687,13 +1687,14 @@ export function createChatStreamActions(
         timestamp: new Date().toISOString(),
         is_from_me: false,
       };
-      set((s) => ({
-        messages: {
-          ...s.messages,
-          [chatJid]: [...(s.messages[chatJid] || []), notice],
-        },
-      }));
-      if (get().currentGroup !== chatJid) {
+      // 没加载过历史的聊天不能只放一条提示：那样会被当成已加载，历史不再拉取。
+      const loaded = get().messages[chatJid];
+      if (loaded) {
+        set((s) => ({
+          messages: { ...s.messages, [chatJid]: [...loaded, notice] },
+        }));
+      }
+      if (!loaded || get().currentGroup !== chatJid) {
         showToast('系统提示', text);
       }
     },

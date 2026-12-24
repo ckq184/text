@@ -247,6 +247,54 @@ describe('loadAgentMessages', () => {
   });
 });
 
+describe('ISSUE-55 重新取最新一页', () => {
+  const jid = 'web:main';
+  const agentId = 'agent-1';
+  const at = (id: string, hour: number) =>
+    message(id, `2026-01-02T${String(hour).padStart(2, '0')}:00:00.000Z`);
+  const ids = () =>
+    useChatStore.getState().agentMessages[agentId].map((m) => m.id);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    apiGetMock.mockReset();
+    saveAgentMessageSnapshotMock.mockResolvedValue(undefined);
+    resetChatStore();
+  });
+
+  it('保留已经翻出的旧消息和它的 hasMore', async () => {
+    useChatStore.setState({
+      agentMessages: { [agentId]: [at('older', 8), at('question', 10)] },
+      agentHasMore: { [agentId]: false },
+    });
+    apiGetMock.mockResolvedValueOnce({
+      messages: [at('answer', 11), at('question', 10)],
+      hasMore: true,
+    });
+
+    await useChatStore.getState().loadAgentMessages(jid, agentId);
+
+    expect(ids()).toEqual(['older', 'question', 'answer']);
+    expect(useChatStore.getState().agentHasMore[agentId]).toBe(false);
+  });
+
+  it('保留请求途中经 WebSocket 到达的消息', async () => {
+    useChatStore.setState({
+      agentMessages: { [agentId]: [at('question', 10)] },
+    });
+    apiGetMock.mockImplementationOnce(async () => {
+      useChatStore
+        .getState()
+        .handleWsNewMessage(jid, at('arrived', 12), agentId);
+      return { messages: [at('question', 10)], hasMore: false };
+    });
+
+    await useChatStore.getState().loadAgentMessages(jid, agentId);
+
+    expect(ids()).toEqual(['question', 'arrived']);
+  });
+});
+
 describe('message cursors', () => {
   beforeEach(() => {
     vi.clearAllMocks();

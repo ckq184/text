@@ -319,14 +319,27 @@ export function createChatAgentActions(
         );
         const sorted = [...data.messages].reverse();
         let snapshotMessages = sorted;
+        let hasMore = data.hasMore;
         set((s) => {
-          const nextMessages = loadMore
-            ? deps.mergeMessages(s.agentMessages[agentId] || [], sorted)
-            : sorted;
+          const current = s.agentMessages[agentId] || [];
+          let nextMessages: Message[];
+          if (loadMore) {
+            nextMessages = deps.mergeMessages(current, sorted);
+          } else {
+            // 最新页之外只保留两类：已翻出的更早页（与最新页接得上时），
+            // 和请求途中经 WebSocket 到达的消息。其余以服务端为准。
+            const start = current.findIndex((m) => m.id === sorted[0]?.id);
+            const older = current.slice(0, Math.max(start, 0));
+            const arrived = current.filter((m) => !existing.includes(m));
+            nextMessages = deps.mergeMessages([...older, ...arrived], sorted);
+            if (older.length > 0) {
+              hasMore = s.agentHasMore[agentId] ?? data.hasMore;
+            }
+          }
           snapshotMessages = nextMessages;
           return {
             agentMessages: { ...s.agentMessages, [agentId]: nextMessages },
-            agentHasMore: { ...s.agentHasMore, [agentId]: data.hasMore },
+            agentHasMore: { ...s.agentHasMore, [agentId]: hasMore },
           };
         });
         if (!loadMore && snapshotMessages.length === 0) {
@@ -336,7 +349,7 @@ export function createChatAgentActions(
             jid,
             agentId,
             snapshotMessages,
-            data.hasMore,
+            hasMore,
           );
         }
       } catch (err) {

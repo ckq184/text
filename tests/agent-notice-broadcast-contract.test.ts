@@ -154,6 +154,7 @@ describe('handleAgentNotice (chat store)', () => {
   });
 
   test('appends an ephemeral system message for the target chat without touching waiting/streaming', () => {
+    useChatStore.setState({ messages: { 'web:main': [] } });
     useChatStore
       .getState()
       .handleAgentNotice('web:main', '⚠️ 文件 "a.txt" 发送失败，请稍后重试。');
@@ -180,12 +181,26 @@ describe('handleAgentNotice (chat store)', () => {
   });
 
   test('does not toast when the notice belongs to the open chat (rendered in-flow)', () => {
-    useChatStore.setState({ currentGroup: 'web:main' });
+    useChatStore.setState({
+      currentGroup: 'web:main',
+      messages: { 'web:main': [] },
+    });
     useChatStore
       .getState()
       .handleAgentNotice('web:main', '⚠️ 图片 "x.png" 发送失败。');
 
     expect(showToastMock).not.toHaveBeenCalled();
     expect(currentNoticeMessages('web:main')).toHaveLength(1);
+  });
+
+  // ISSUE-55：只放一条提示会让聊天看起来“已加载”，历史就不再拉取。
+  test('only toasts for a chat whose history has not been loaded', () => {
+    useChatStore.setState({ currentGroup: 'web:main' });
+    useChatStore
+      .getState()
+      .handleAgentNotice('web:main', '⚠️ 图片 "x.png" 发送失败。');
+
+    expect(useChatStore.getState().messages['web:main']).toBeUndefined();
+    expect(showToastMock).toHaveBeenCalledTimes(1);
   });
 });
