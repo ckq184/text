@@ -107,6 +107,7 @@
 | [ISSUE-86](ISSUE-86-backup-never-finishes.md)                            | 数据库一直在写时 make backup 不结束                                  | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-87](ISSUE-87-backup-blocked-by-special-file.md)                   | 工作区里一个硬链接文件或命名管道让所有备份失败                       | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-88](ISSUE-88-make-start-needs-image.md)                           | 拉不到 Docker 镜像时 make start 和 make dev 不启动服务               | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-89](ISSUE-89-composer-text-erased-or-shared.md)                   | 发送中输入的字被清掉，主对话没发出的字出现在会话标签                 | P1     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

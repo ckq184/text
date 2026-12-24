@@ -1168,6 +1168,7 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
                 />
                 <MessageInput
                   {...messageInputProps}
+                  draftKey={followUpChatJid}
                   onSend={handleActiveAgentSend}
                   contextLabel={currentContextName}
                   onStop={
