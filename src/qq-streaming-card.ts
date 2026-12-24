@@ -402,10 +402,9 @@ export class QQStreamingController {
     if (!rawText.trim()) return;
 
     // Length guard: QQ stream_messages caps content_raw (~5000 chars). Once we
-    // cross the conservative threshold, every subsequent chunk would hit the
-    // same upper-bound and fail in a tight loop. Switch to fallback once and
-    // stop streaming — fallbackUsed guard ensures only one plain message is
-    // sent even if this path is hit repeatedly before complete() fires.
+    // cross the conservative threshold, close the live message and stop
+    // streaming; the caller sees an inactive session and sends the full answer
+    // as a normal message.
     if (rawText.length > MAX_STREAM_CONTENT) {
       logger.warn(
         {
@@ -413,13 +412,20 @@ export class QQStreamingController {
           contentLen: rawText.length,
           limit: MAX_STREAM_CONTENT,
         },
-        'QQ streaming accumulated text exceeds per-chunk cap, switching to fallback',
+        'QQ streaming accumulated text exceeds per-chunk cap, closing the stream',
       );
       this.clearTimers();
       this.flushPending = false;
-      // Aborted (not completed) so complete() early-returns without sending DONE.
+      // Aborted (not completed) so complete() early-returns.
       this.state = 'aborted';
-      await this.tryFallback(rawText);
+      if (this.streamMsgId) {
+        try {
+          // Still extends what was streamed, so the prefix rule holds.
+          await this.doSendChunk(rawText.slice(0, MAX_STREAM_CONTENT), 10);
+        } catch (err: any) {
+          logger.warn({ err: err.message }, 'QQ streaming close chunk failed');
+        }
+      }
       return;
     }
 

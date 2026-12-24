@@ -6,8 +6,8 @@
  *   - 分片上传链：qqUploadPrepare → putToPresignedUrl → qqUploadPartFinish
  *     （40093001 可重试码 persistent retry）→ qqCompleteUpload，由
  *     chunkedUpload 编排，sendQQFileMessage 收口（30MB 上限）；
- *   - downloadQQAttachment / processQQAttachment：入站附件下载（重定向
- *     跟随 + MAX_FILE_SIZE 上限）、类型探测、落盘与文件文本内联
+ *   - downloadQQAttachment / processQQAttachment：入站附件下载（超时、
+ *     重定向跟随、MAX_FILE_SIZE 上限）、类型探测、落盘与文件文本内联
  *     （?? 回退仅路径标记）。
  *
  * qqPartFinishPersistentRetry 的 setTimeout 轮询不随 disconnect 停止，
@@ -15,8 +15,6 @@
  */
 import crypto from 'crypto';
 import fs from 'node:fs';
-import http from 'node:http';
-import https from 'node:https';
 import { ChannelPreSendRejection } from './channel-errors.js';
 import { logger } from './logger.js';
 import {
@@ -654,45 +652,23 @@ export function createQQMediaSender(
 
   async function downloadQQAttachment(url: string): Promise<Buffer | null> {
     try {
-      const buffer = await new Promise<Buffer>((resolve, reject) => {
-        const doRequest = (reqUrl: string, redirectCount: number = 0) => {
-          if (redirectCount > 5) {
-            reject(new Error('Too many redirects'));
-            return;
-          }
-          const parsedUrl = new URL(reqUrl);
-          const protocol = parsedUrl.protocol === 'https:' ? https : http;
-          protocol
-            .get(reqUrl, (res) => {
-              if (
-                res.statusCode &&
-                res.statusCode >= 300 &&
-                res.statusCode < 400 &&
-                res.headers.location
-              ) {
-                doRequest(res.headers.location, redirectCount + 1);
-                return;
-              }
-              const chunks: Buffer[] = [];
-              let total = 0;
-              res.on('data', (chunk: Buffer) => {
-                total += chunk.length;
-                if (total > MAX_FILE_SIZE) {
-                  res.destroy(new Error('File exceeds MAX_FILE_SIZE'));
-                  return;
-                }
-                chunks.push(chunk);
-              });
-              res.on('end', () => resolve(Buffer.concat(chunks)));
-              res.on('error', reject);
-            })
-            .on('error', reject);
-        };
-        doRequest(url);
-      });
-
-      if (buffer.length === 0) return null;
-      return buffer;
+      // Generous: a full-size file on a slow line must still finish.
+      const res = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+      if (!res.ok || !res.body) {
+        await res.body?.cancel();
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for await (const chunk of res.body) {
+        total += chunk.length;
+        // Throwing here also cancels the rest of the download.
+        if (total > MAX_FILE_SIZE) {
+          throw new Error('File exceeds MAX_FILE_SIZE');
+        }
+        chunks.push(chunk);
+      }
+      return total === 0 ? null : Buffer.concat(chunks);
     } catch (err) {
       logger.warn({ err }, 'Failed to download QQ attachment');
       return null;
@@ -717,7 +693,14 @@ export function createQQMediaSender(
       ? attachment.url
       : `https://${attachment.url}`;
     const buffer = await downloadQQAttachment(attachUrl);
-    if (!buffer) return { content };
+    if (!buffer) {
+      // Tell the agent, so it does not answer as if it had seen everything.
+      const name = (attachment.filename || '未命名').replace(
+        /[^a-zA-Z0-9._\-\u4e00-\u9fff]/g,
+        '_',
+      );
+      return { content: `[附件下载失败: ${name}]\n${content}`.trim() };
+    }
 
     const imageMime = detectImageMimeTypeStrict(buffer);
     const groupFolder = opts.resolveGroupFolder?.(jid);

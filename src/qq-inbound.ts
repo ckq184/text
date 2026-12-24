@@ -295,9 +295,12 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
 
         // Handle attachments (images / files)
         let attachmentsJson: string | undefined;
-        if (data.attachments?.length) {
+        const images: unknown[] = [];
+        // Each result is prepended to the text, so walk backwards to keep the
+        // sender's order.
+        for (const attachment of [...(data.attachments ?? [])].reverse()) {
           const result = await processQQAttachment(
-            data.attachments[0],
+            attachment,
             msgId,
             jid,
             content,
@@ -305,8 +308,11 @@ export function createQQInboundProcessor(deps: QQInboundDeps) {
             kind,
           );
           content = result.content;
-          attachmentsJson = result.attachmentsJson;
+          if (result.attachmentsJson) {
+            images.unshift(...JSON.parse(result.attachmentsJson));
+          }
         }
+        if (images.length) attachmentsJson = JSON.stringify(images);
 
         // Store the already-resolved route. A configured resolver is
         // authoritative and was evaluated before registration/downloads.

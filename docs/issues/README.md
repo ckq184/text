@@ -120,6 +120,9 @@
 | [ISSUE-81](ISSUE-81-script-task-survives-shutdown.md)                    | 停服后长脚本任务继续在后台跑，重启后可能跑出第二份                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-82](ISSUE-82-list-tasks-completed-forever.md)                     | list_tasks 永远返回所有执行完的一次性任务                            | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-85](ISSUE-85-terminal-helper-epipe.md)                            | 终端辅助进程刚退出时按键会让服务崩溃                                 | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-76](ISSUE-76-qq-long-reply-overlap.md)                            | QQ 私聊长回答分成三条重叠消息                                        | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-77](ISSUE-77-qq-attachments.md)                                   | QQ 附件只读第一个，下载出错处理不当                                  | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-78](ISSUE-78-feishu-long-plain-message.md)                        | 飞书长消息丢结尾，网络出错时会发两遍                                 | P2     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

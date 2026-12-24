@@ -117,8 +117,13 @@ export async function sendImWithRetry(
       if (delivered !== true) ok = false;
     }
   } else {
+    // One key for all attempts: what the provider already took is not sent twice.
+    const options = {
+      ...deliveryOptions,
+      idempotencyKey: crypto.randomUUID(),
+    };
     ok = await retryImOperation('send_message', imJid, () =>
-      imManager.sendMessage(imJid, text, localImagePaths, deliveryOptions),
+      imManager.sendMessage(imJid, text, localImagePaths, options),
     );
   }
   return ok;
