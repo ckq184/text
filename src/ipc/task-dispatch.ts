@@ -203,6 +203,23 @@ export async function processTaskIpcImpl(
     SAFE_REQUEST_ID_RE,
   };
 
+  // Skills are account-wide. Only Home runners offer these tools, but a
+  // container can write the request file itself.
+  if (
+    !isHome &&
+    (data.type === 'install_skill' || data.type === 'uninstall_skill')
+  ) {
+    logger.warn(
+      { sourceGroup, type: data.type },
+      'Unauthorized skill request blocked',
+    );
+    writeTaskResult(tasksDir, data.type, data.requestId, {
+      success: false,
+      error: 'Only the Home workspace can manage skills',
+    });
+    return;
+  }
+
   switch (data.type) {
     case 'ckqclaw_owner_profile':
     case 'workspace_memory':

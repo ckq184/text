@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isRealpathInside } from './utils.js';
 
 type McpServerMap = Record<string, Record<string, unknown>>;
 
@@ -10,7 +11,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Read only the MCP declaration from a Claude settings/.mcp.json file. */
 export function readMcpServersFile(filePath: string): McpServerMap {
   try {
-    if (!fs.existsSync(filePath)) return {};
+    // Opening a named pipe would block the whole server; links are followed.
+    if (!fs.statSync(filePath).isFile()) return {};
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown;
     if (!isRecord(parsed) || !isRecord(parsed.mcpServers)) return {};
     return Object.fromEntries(
@@ -63,14 +65,19 @@ export function loadClaudeContextMcpServers(options: {
     options.includeHostClaudeContext && options.externalClaudeDir
       ? loadHostClaudeMcpServers(options.externalClaudeDir)
       : {};
-  const projectFile = readMcpServersFile(
-    path.join(options.workspaceDir, '.mcp.json'),
-  );
-  const projectSettings = readMcpServersFile(
-    path.join(options.workspaceDir, '.claude', 'settings.json'),
-  );
-  const projectLocalSettings = readMcpServersFile(
-    path.join(options.workspaceDir, '.claude', 'settings.local.json'),
+  // The agent writes workspace files, so their links must stay inside it.
+  // The owner's host files above may link anywhere.
+  const readWorkspaceFile = (...segments: string[]): McpServerMap => {
+    const filePath = path.join(options.workspaceDir, ...segments);
+    return isRealpathInside(filePath, options.workspaceDir)
+      ? readMcpServersFile(filePath)
+      : {};
+  };
+  const projectFile = readWorkspaceFile('.mcp.json');
+  const projectSettings = readWorkspaceFile('.claude', 'settings.json');
+  const projectLocalSettings = readWorkspaceFile(
+    '.claude',
+    'settings.local.json',
   );
   return {
     ...hostServers,

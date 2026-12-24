@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -115,5 +116,67 @@ describe('Claude context MCP layering', () => {
       managed: { command: 'managed' },
       shared: { command: 'managed-shared' },
     });
+  });
+});
+
+describe('工作区文件不可越界（ISSUE-58）', () => {
+  const server = (name: string) => ({
+    mcpServers: { [name]: { command: 'x' } },
+  });
+
+  test('链到工作区外的 .mcp.json 与 .claude 目录不读取', () => {
+    const root = tempRoot();
+    const workspaceDir = path.join(root, 'workspace');
+    fs.mkdirSync(workspaceDir);
+    writeJson(path.join(root, 'outside', 'settings.json'), server('leaked'));
+    fs.symlinkSync(
+      path.join(root, 'outside', 'settings.json'),
+      path.join(workspaceDir, '.mcp.json'),
+    );
+    fs.symlinkSync(
+      path.join(root, 'outside'),
+      path.join(workspaceDir, '.claude'),
+    );
+
+    expect(loadClaudeContextMcpServers({ workspaceDir })).toEqual({});
+  });
+
+  test('工作区内部的链接照常读取', () => {
+    const workspaceDir = tempRoot();
+    writeJson(path.join(workspaceDir, 'shared.json'), server('inside'));
+    fs.symlinkSync(
+      path.join(workspaceDir, 'shared.json'),
+      path.join(workspaceDir, '.mcp.json'),
+    );
+
+    expect(loadClaudeContextMcpServers({ workspaceDir })).toEqual({
+      inside: { command: 'x' },
+    });
+  });
+
+  test('主人自己链接过来的宿主机配置照常读取', () => {
+    const root = tempRoot();
+    const externalClaudeDir = path.join(root, '.claude');
+    writeJson(path.join(root, 'dotfiles', 'settings.json'), server('mine'));
+    fs.mkdirSync(externalClaudeDir);
+    fs.symlinkSync(
+      path.join(root, 'dotfiles', 'settings.json'),
+      path.join(externalClaudeDir, 'settings.json'),
+    );
+
+    expect(
+      loadClaudeContextMcpServers({
+        workspaceDir: path.join(root, 'workspace'),
+        externalClaudeDir,
+        includeHostClaudeContext: true,
+      }),
+    ).toEqual({ mine: { command: 'x' } });
+  });
+
+  test.skipIf(process.platform === 'win32')('命名管道直接忽略', () => {
+    const workspaceDir = tempRoot();
+    execFileSync('mkfifo', [path.join(workspaceDir, '.mcp.json')]);
+
+    expect(loadClaudeContextMcpServers({ workspaceDir })).toEqual({});
   });
 });

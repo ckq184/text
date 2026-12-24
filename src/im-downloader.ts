@@ -69,6 +69,10 @@ export async function saveDownloadedFile(
 
   const dateStr = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
   const dir = path.join(GROUPS_DIR, groupFolder, 'downloads', channel, dateStr);
+  // The agent can write the workspace: never follow its links out of it.
+  if (!isRealpathInside(dir, path.join(GROUPS_DIR, groupFolder))) {
+    throw new Error(`Download directory is outside the workspace: ${dir}`);
+  }
   fs.mkdirSync(dir, { recursive: true });
 
   // 同时清洗控制字符：returned relPath 会被插入 agent prompt，

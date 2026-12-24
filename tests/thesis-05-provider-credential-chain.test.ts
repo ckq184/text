@@ -150,7 +150,6 @@ describe('凭据链：宿主写入与刷新函数已删除', () => {
 
   test('第三方防护保留：oauthAccount 剥离与残留凭据清理', () => {
     const runner = readSource('src/container-runner.ts');
-    expect(runner).toMatch(/delete stripped\.oauthAccount/);
     expect(runner).toMatch(/delete claudeJson\.oauthAccount/);
     expect(runner).toMatch(/unlinkSync\(staleCreds\)/);
     expect(runner).toMatch(/unlinkSync\(credsPath\)/);
@@ -295,29 +294,20 @@ describe('容器模式工作区准备：不写凭据、保留第三方防护', (
     expect(fs.existsSync(staleCreds)).toBe(false);
   });
 
-  test('容器模式 .claude.json 仍剥离 oauthAccount 与 cachedGrowthBookFeatures', () => {
+  test('容器里不挂载宿主机的 .claude.json', () => {
     useThirdPartyProvider();
     fs.writeFileSync(
       path.join(FAKE_HOME, '.claude.json'),
-      JSON.stringify({
-        userID: 'thesis-05-user',
-        oauthAccount: { emailAddress: 'legacy@example.test' },
-        cachedGrowthBookFeatures: { tengu_bridge_repl_v2: true },
-        autoUpdates: true,
-      }),
+      JSON.stringify({ userID: 'thesis-05-user' }),
     );
 
-    buildVolumeMounts(workspaceGroup('thesis-05-container-json'), false);
+    const mounts = buildVolumeMounts(
+      workspaceGroup('thesis-05-container-json'),
+      false,
+    );
 
-    const generated = JSON.parse(
-      fs.readFileSync(
-        path.join(root, 'config', 'container-claude-json.json'),
-        'utf8',
-      ),
-    ) as Record<string, unknown>;
-    expect(generated.userID).toBe('thesis-05-user');
-    expect(generated).not.toHaveProperty('oauthAccount');
-    expect(generated).not.toHaveProperty('cachedGrowthBookFeatures');
-    expect(generated.autoUpdates).toBe(false);
+    expect(mounts.map((mount) => mount.containerPath)).not.toContain(
+      '/home/node/.claude.json',
+    );
   });
 });

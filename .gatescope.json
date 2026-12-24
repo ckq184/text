@@ -1,22 +1,20 @@
 {
-  "task": "网页三项缺陷：ISSUE-55 回答不显示、ISSUE-56 上翻被拉回底部、ISSUE-57 文件编辑丢内容",
+  "task": "容器边界修复：ISSUE-58 链接跟随、ISSUE-59 技能安装权限、ISSUE-60 删除 .claude.json 挂载",
   "base": "4756839",
   "allow": [
     ".gatescope.json",
     "docs/审查记录.md",
     "docs/issues/README.md",
-    "docs/issues/ISSUE-55-session-replies-hidden.md",
-    "docs/issues/ISSUE-56-scroll-pulled-to-bottom.md",
-    "docs/issues/ISSUE-57-file-editor-data-loss.md",
-    "web/src/components/chat/ChatView.tsx",
-    "web/src/components/chat/MessageList.tsx",
-    "web/src/components/chat/FilePanel.tsx",
-    "web/src/stores/chat-agents.ts",
-    "web/src/stores/chat-stream.ts",
-    "tests/chat-view-session-reload-dom.test.tsx",
-    "tests/chat-agent-messages.test.ts",
-    "tests/agent-notice-broadcast-contract.test.ts",
-    "tests/message-list-scroll-dom.test.tsx",
-    "tests/file-editor-dom.test.tsx"
+    "docs/issues/ISSUE-58-container-planted-links.md",
+    "docs/issues/ISSUE-59-skill-ipc-home-only.md",
+    "docs/issues/ISSUE-60-container-claude-json-mount.md",
+    "src/container-runner.ts",
+    "src/im-downloader.ts",
+    "src/mcp-context.ts",
+    "src/ipc/task-dispatch.ts",
+    "tests/container-boundary-links.test.ts",
+    "tests/mcp-context.test.ts",
+    "tests/audit-ipc-task-host.test.ts",
+    "tests/thesis-05-provider-credential-chain.test.ts"
   ]
 }

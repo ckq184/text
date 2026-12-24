@@ -95,6 +95,9 @@
 | [ISSUE-55](ISSUE-55-session-replies-hidden.md)                           | 会话的回答不显示，直到刷新页面                                       | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-56](ISSUE-56-scroll-pulled-to-bottom.md)                          | 往上翻聊天记录时被拉回底部                                           | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-57](ISSUE-57-file-editor-data-loss.md)                            | 文件编辑器覆盖读不出的文件、丢掉未保存的修改                         | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-58](ISSUE-58-container-planted-links.md)                          | 服务跟随容器放下的链接改宿主机文件                                   | P0     | 无                  | 否                   | 已完成 |
+| [ISSUE-59](ISSUE-59-skill-ipc-home-only.md)                              | 非主工作区可以经 IPC 安装和卸载技能                                  | P0     | 无                  | 否                   | 已完成 |
+| [ISSUE-60](ISSUE-60-container-claude-json-mount.md)                      | 每个容器都能读到主人的 `~/.claude.json` 副本                         | P0     | 无                  | 否                   | 已完成 |
 
 状态取值：待领取、进行中、待用户决策、已完成、已取消。
 

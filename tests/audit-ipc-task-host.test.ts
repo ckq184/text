@@ -37,6 +37,20 @@ vi.mock('../src/web-context.js', async (importOriginal) => ({
   getWebDeps: () => ({ triggerTaskRun: trigger }),
 }));
 
+const skills = vi.hoisted(() => ({
+  installSkillForUser: vi.fn(),
+  deleteSkillForUser: vi.fn(),
+}));
+vi.mock('../src/routes/skills.js', async (importOriginal) => ({
+  ...((await importOriginal()) as object),
+  ...skills,
+}));
+
+vi.mock('../src/ipc/safe-ipc-fs.js', async (importOriginal) => ({
+  ...((await importOriginal()) as object),
+  writeIpcResultFile: vi.fn(),
+}));
+
 const { processTaskIpcImpl } = await import('../src/ipc/task-dispatch.js');
 
 const row = (folder: string, executionMode: 'host' | 'container') => ({
@@ -88,6 +102,7 @@ async function run(
     },
     SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]+$/,
     isAdminHostOnlyPolicyActive: () => false,
+    ipcSkillRegistryDeps: { SAFE_REQUEST_ID_RE: /^[A-Za-z0-9_-]+$/ },
   } as never);
   return results[0];
 }
@@ -159,5 +174,16 @@ describe('non-Home source and host workspaces', () => {
 
   test('Home can still target any host workspace', async () => {
     expect((await run(schedule('web:host-ws'), home)).success).toBe(true);
+  });
+});
+
+describe('skills are account-wide: only Home may change them (ISSUE-59)', () => {
+  test.each([
+    { type: 'install_skill', package: 'owner/pkg' },
+    { type: 'uninstall_skill', skillId: 'mine' },
+  ])('$type from a non-Home source is refused with a reply', async (data) => {
+    expect(await run(data, container)).toMatchObject({ success: false });
+    expect(skills.installSkillForUser).not.toHaveBeenCalled();
+    expect(skills.deleteSkillForUser).not.toHaveBeenCalled();
   });
 });
