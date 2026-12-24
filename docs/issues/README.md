@@ -106,23 +106,23 @@
 | [ISSUE-66](ISSUE-66-channel-sleep-disconnect.md)                         | 电脑睡眠或渠道短暂断开后回答发不出去                                 | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-67](ISSUE-67-web-task-notify.md)                                  | 网页创建的任务结果发不到聊天软件                                     | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-68](ISSUE-68-main-pipeline-test.md)                               | 主消息流程没有测试                                                   | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-69](ISSUE-69-host-claude-config-promise.md)                       | 宿主机配置开关承诺了传不到智能体的内容                               | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-70](ISSUE-70-runner-output-decoding.md)                           | 回答里偶尔出现乱码，10 MB 上限不起作用                               | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-71](ISSUE-71-second-message-while-starting.md)                    | 启动中发的第二条消息要等很久                                         | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-72](ISSUE-72-stop-swallows-next-question.md)                      | 停止或立即发送吞掉下一个问题                                         | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-73](ISSUE-73-failed-tool-shown-as-success.md)                     | CKQClaw 工具失败却显示成功                                           | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-74](ISSUE-74-model-id-with-slash.md)                              | 带 / 的模型名被截掉                                                  | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-75](ISSUE-75-qq-offline-after-first-connect.md)                   | QQ 首次连接失败后一直离线                                            | P1     | 无                  | 否                   | 已完成 |
-| [ISSUE-69](ISSUE-69-host-claude-config-promise.md)                       | 宿主机配置开关承诺了传不到智能体的内容                               | P1     | 无                  | 否                   | 已完成 |
-| [ISSUE-83](ISSUE-83-foreign-task-id-delivery.md)                         | 访客智能体填别的任务编号，能把内容发进别的工作区聊天                 | P1     | 无                  | 否                   | 已完成 |
-| [ISSUE-84](ISSUE-84-home-docker-project-mount.md)                        | 主工作区的 Docker 任务能改写整个项目目录                             | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-76](ISSUE-76-qq-long-reply-overlap.md)                            | QQ 私聊长回答分成三条重叠消息                                        | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-77](ISSUE-77-qq-attachments.md)                                   | QQ 附件只读第一个，下载出错处理不当                                  | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-78](ISSUE-78-feishu-long-plain-message.md)                        | 飞书长消息丢结尾，网络出错时会发两遍                                 | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-79](ISSUE-79-named-pipe-freeze.md)                                | 在文件面板打开命名管道会卡死服务                                     | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-80](ISSUE-80-env-save-restarts-all-runners.md)                    | 保存工作区环境变量后，别的会话还在用旧值                             | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-81](ISSUE-81-script-task-survives-shutdown.md)                    | 停服后长脚本任务继续在后台跑，重启后可能跑出第二份                   | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-82](ISSUE-82-list-tasks-completed-forever.md)                     | list_tasks 永远返回所有执行完的一次性任务                            | P2     | 无                  | 否                   | 已完成 |
+| [ISSUE-83](ISSUE-83-foreign-task-id-delivery.md)                         | 访客智能体填别的任务编号，能把内容发进别的工作区聊天                 | P1     | 无                  | 否                   | 已完成 |
+| [ISSUE-84](ISSUE-84-home-docker-project-mount.md)                        | 主工作区的 Docker 任务能改写整个项目目录                             | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-85](ISSUE-85-terminal-helper-epipe.md)                            | 终端辅助进程刚退出时按键会让服务崩溃                                 | P2     | 无                  | 否                   | 已完成 |
-| [ISSUE-76](ISSUE-76-qq-long-reply-overlap.md)                            | QQ 私聊长回答分成三条重叠消息                                        | P2     | 无                  | 否                   | 已完成 |
-| [ISSUE-77](ISSUE-77-qq-attachments.md)                                   | QQ 附件只读第一个，下载出错处理不当                                  | P2     | 无                  | 否                   | 已完成 |
-| [ISSUE-78](ISSUE-78-feishu-long-plain-message.md)                        | 飞书长消息丢结尾，网络出错时会发两遍                                 | P2     | 无                  | 否                   | 已完成 |
 | [ISSUE-86](ISSUE-86-backup-never-finishes.md)                            | 数据库一直在写时 make backup 不结束                                  | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-87](ISSUE-87-backup-blocked-by-special-file.md)                   | 工作区里一个硬链接文件或命名管道让所有备份失败                       | P1     | 无                  | 否                   | 已完成 |
 | [ISSUE-88](ISSUE-88-make-start-needs-image.md)                           | 拉不到 Docker 镜像时 make start 和 make dev 不启动服务               | P1     | 无                  | 否                   | 已完成 |
