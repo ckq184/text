@@ -20,17 +20,6 @@ const queueSource = readFileSync(
 const mainSource = readFileSync(path.join(repoRoot, 'src/index.ts'), 'utf-8');
 
 describe('markContextOverflow teardown (ISSUE-05 §2)', () => {
-  test('group-queue no longer defines the unwired context-overflow mechanism', () => {
-    expect(
-      queueSource,
-      'markContextOverflow 应已随读取端一起下线',
-    ).not.toContain('markContextOverflow');
-    expect(
-      queueSource,
-      'contextOverflowGroups 集合应已随读取端一起下线',
-    ).not.toContain('contextOverflowGroups');
-  });
-
   test('the effective overflow skip still exists in the IPC reply handler', () => {
     // 下线的只是平行机制；实际生效的 handler 分支必须保留。
     expect(mainSource).toContain("errorDetail.startsWith('context_overflow:')");

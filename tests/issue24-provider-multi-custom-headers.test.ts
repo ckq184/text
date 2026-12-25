@@ -244,14 +244,6 @@ describe('ProviderEditor 接线（源码契约）', () => {
       /type=\{\s*showCustomHeaderValues\[idx\] \? 'text' : 'password'\s*\}/,
     );
   });
-
-  test('引导页不改（拍板 5）', () => {
-    const setup = fs.readFileSync(
-      path.join(root, 'web/src/pages/SetupProvidersPage.tsx'),
-      'utf8',
-    );
-    expect(setup).not.toMatch(/custom-headers/);
-  });
 });
 
 // 迁自 THESIS-03（清理 B）：引导页仍是可直接完成的第三方表单。

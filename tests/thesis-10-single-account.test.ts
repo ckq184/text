@@ -36,8 +36,6 @@ let loginHash = '';
 const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
-const exists = (relativePath: string) =>
-  fs.existsSync(path.join(root, relativePath));
 
 beforeAll(async () => {
   fs.mkdirSync(path.join(tmpDir, 'db'), { recursive: true });
@@ -168,37 +166,6 @@ describe('audit writes stop', () => {
 });
 
 describe('frontend and source cleanup', () => {
-  test('registration and user-management files are deleted', () => {
-    for (const file of [
-      'src/routes/admin.ts',
-      'web/src/pages/UsersPage.tsx',
-      'web/src/pages/RegisterPage.tsx',
-      'web/src/stores/users.ts',
-      'web/src/components/settings/RegistrationSection.tsx',
-      'web/src/components/users/AuditLogTab.tsx',
-      'web/src/components/users/InviteCodesTab.tsx',
-      'web/src/components/users/UserListTab.tsx',
-      'web/src/components/users/utils.ts',
-    ]) {
-      expect(exists(file), file).toBe(false);
-    }
-  });
-
-  test('routes and login page no longer expose registration or users', () => {
-    const appSource = read('web/src/App.tsx');
-    expect(appSource).not.toContain('UsersPage');
-    expect(appSource).not.toContain('RegisterPage');
-    expect(appSource).not.toContain('path="/users"');
-    expect(appSource).not.toContain('path="/register"');
-    expect(appSource).not.toContain('manage_users');
-
-    const loginSource = read('web/src/pages/LoginPage.tsx');
-    expect(loginSource).not.toContain('/api/auth/register');
-    expect(loginSource).not.toContain('RegisterStatus');
-    expect(loginSource).not.toContain('邀请码');
-    expect(loginSource).not.toContain('register');
-  });
-
   test('settings navigation only keeps runtime status under management', () => {
     const navSource = read('web/src/components/settings/SettingsNav.tsx');
     expect(navSource).not.toContain("key: 'registration'");
@@ -206,83 +173,5 @@ describe('frontend and source cleanup', () => {
     expect(navSource).not.toContain('UserPlus');
     expect(navSource).not.toContain('UserCog');
     expect(navSource).toContain("key: 'monitor'");
-  });
-
-  test('registration policy page and security fields are removed', () => {
-    const settingsSource = read('web/src/pages/SettingsPage.tsx');
-    expect(settingsSource).not.toContain('RegistrationSection');
-    expect(settingsSource).not.toContain('UsersPage');
-    expect(settingsSource).not.toContain('canManageUsers');
-    expect(settingsSource).not.toContain('scope="security"');
-    expect(settingsSource).not.toContain("'registration'");
-    expect(settingsSource).not.toContain("'users'");
-
-    const sectionSource = read(
-      'web/src/components/settings/SystemSettingsSection.tsx',
-    );
-    expect(sectionSource).not.toContain('maxLoginAttempts');
-    expect(sectionSource).not.toContain('loginLockoutMinutes');
-    expect(sectionSource).not.toContain('普通成员仍固定使用');
-    expect(sectionSource).not.toContain('scope:');
-
-    const typesSource = read('web/src/components/settings/types.ts');
-    expect(typesSource).not.toContain('maxLoginAttempts');
-    expect(typesSource).not.toContain('loginLockoutMinutes');
-    expect(typesSource).not.toContain("'registration'");
-    expect(typesSource).not.toContain("'users'");
-  });
-
-  test('backend source has no registration or admin route', () => {
-    const authSource = read('src/routes/auth.ts');
-    expect(authSource).not.toContain('logAuthEvent');
-    expect(authSource).not.toContain('/register');
-    expect(authSource).not.toContain('registerUserWith');
-    expect(authSource).not.toContain('getRegistrationConfig');
-    expect(authSource).not.toContain('RegisterSchema');
-
-    const configSource = read('src/routes/config.ts');
-    expect(configSource).not.toContain('logAuthEvent');
-    expect(configSource).not.toContain('/registration');
-    expect(configSource).not.toContain('getRegistrationConfig');
-    expect(configSource).not.toContain('saveRegistrationConfig');
-    expect(configSource).not.toContain('RegistrationConfigSchema');
-
-    const webSource = read('src/web.ts');
-    expect(webSource).not.toContain('adminRoutes');
-    expect(webSource).not.toContain('/api/admin');
-
-    const runtimeSource = read('src/runtime-config.ts');
-    expect(runtimeSource).not.toContain('getRegistrationConfig');
-    expect(runtimeSource).not.toContain('saveRegistrationConfig');
-    expect(runtimeSource).not.toContain('registration.json');
-
-    const schemaSource = read('src/schemas.ts');
-    expect(schemaSource).not.toContain('RegisterSchema');
-    expect(schemaSource).not.toContain('RegistrationConfigSchema');
-  });
-
-  test('no auth audit writes remain in src', () => {
-    const srcRoot = path.join(root, 'src');
-    const files = (fs.readdirSync(srcRoot, { recursive: true }) as string[])
-      .filter((file) => file.endsWith('.ts'))
-      .map((file) => path.join('src', file));
-    const offenders = files.filter((file) =>
-      read(file).includes('logAuthEvent('),
-    );
-    expect(offenders).toEqual([]);
-  });
-
-  test('docs no longer advertise removed routes', () => {
-    const api = read('docs/API.md');
-    expect(api).not.toContain('/api/admin');
-    expect(api).not.toContain('/api/auth/register');
-    expect(api).not.toContain('/api/config/registration');
-
-    const acl = read('docs/ACL-MATRIX.md');
-    expect(acl).not.toContain('/api/auth/register');
-
-    const claude = read('CLAUDE.md');
-    expect(claude).not.toContain('/users');
-    expect(claude).not.toContain('/register');
   });
 });

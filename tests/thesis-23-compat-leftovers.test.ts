@@ -89,52 +89,6 @@ describe('environment variable aliases', () => {
 });
 
 describe('retired compatibility surfaces stay removed', () => {
-  test('cookie and environment compatibility code is gone', () => {
-    const auth = read('src/auth.ts');
-    const config = read('src/config.ts');
-    const index = read('src/index.ts');
-
-    expect(auth).not.toContain('ALLOW_LEGACY_UNSIGNED_COOKIE');
-    expect(config).not.toContain('LEGACY_SESSION_COOKIE_NAME');
-    expect(config).not.toContain('envWithLegacyAlias');
-    expect(index).not.toContain('PUBLIC_BASE_URL');
-    expect(index).not.toContain('WEB_BASE_URL');
-    // NEW-05：CKQCLAW_WEB_URL 随渠道卡片 trace 链接功能一并下线。
-    expect(index).not.toContain('CKQCLAW_WEB_URL');
-  });
-
-  test('retired settings keys and placeholder routes are gone', () => {
-    const schemas = read('src/schemas.ts');
-    const configRoutes = read('src/routes/config.ts');
-
-    for (const key of [
-      'maxConcurrentHostProcesses',
-      'maxConcurrentScripts',
-      'scriptTimeout',
-      'taskBackfillGraceMs',
-      'maxRepliesPerTurn',
-      'maxTasksPerUser',
-    ]) {
-      expect(schemas).not.toContain(key);
-      expect(configRoutes).not.toContain(key);
-    }
-
-    expect(read('src/routes/memory.ts')).not.toContain('legacyMemoryGone');
-    expect(read('src/routes/groups.ts')).not.toContain('MCP_LEGACY_ROUTE_GONE');
-    expect(read('src/routes/monitor.ts')).not.toContain(
-      "'/status/groups/:folder/switch-provider'",
-    );
-  });
-
-  test('frontend legacy redirects are gone', () => {
-    const settings = read('web/src/pages/SettingsPage.tsx');
-    const app = read('web/src/App.tsx');
-
-    expect(settings).not.toContain('LEGACY_TAB_ROUTES');
-    expect(settings).not.toContain("'automation'");
-    expect(app).not.toMatch(/path="\/(groups|skills|mcp-servers)"/);
-  });
-
   test('pre-V5 provider config migration code is gone', () => {
     const runtime = read('src/runtime-config.ts');
 

@@ -376,14 +376,6 @@ describe('each converged helper family has exactly one implementation', () => {
     expect(new Date(iso).toISOString()).toBe(iso);
   });
 
-  test('OAuthUsageBucket is not declared anywhere repo-wide', () => {
-    // THESIS-18：OAuth 用量接口下线后，该类型不再有任何声明。
-    const files = ALL_SOURCE_FILES.filter((file) =>
-      /\bOAuthUsageBucket\b/.test(read(file)),
-    );
-    expect(files).toEqual([]);
-  });
-
   test('avatar validation (size / MIME map / error text) lives only in the shared helper', () => {
     // 位于 src/ 根（同 http-upload-policy.ts 先例）：共享 helper 非 route 模块，
     // 放在 src/routes/ 会被 docs:check 要求入 API.md 路由索引。

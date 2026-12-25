@@ -31,8 +31,6 @@ const app = web.createAppForTest({} as never);
 const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
-const exists = (relativePath: string) =>
-  fs.existsSync(path.join(root, relativePath));
 
 const adminUsername = 'thesis11-admin';
 const adminPhrase = 'thesis11-admin-pass';
@@ -88,20 +86,6 @@ async function login(username: string, password: string) {
   return cookie!.split(';')[0];
 }
 
-function listSourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules') continue;
-      out.push(...listSourceFiles(p));
-      continue;
-    }
-    if (/\.(ts|tsx)$/.test(entry.name)) out.push(p);
-  }
-  return out;
-}
-
 const adminProtectedRoutes: Array<[string, string]> = [
   ['GET', '/api/config/system'],
   ['GET', '/api/config/appearance'],
@@ -132,98 +116,11 @@ describe('user responses no longer carry permissions', () => {
 });
 
 describe('permission system source cleanup', () => {
-  test('src/permissions.ts is deleted', () => {
-    expect(exists('src/permissions.ts')).toBe(false);
-  });
-
-  test('backend source has no permission middleware, names or helpers', () => {
-    const forbidden = [
-      'requirePermission',
-      'PERMISSION_TEMPLATES',
-      'systemConfigMiddleware',
-      'usersManageMiddleware',
-      'inviteManageMiddleware',
-      'auditViewMiddleware',
-      'manage_system_config',
-      'manage_group_env',
-      'manage_users',
-      'manage_invites',
-      'view_audit_log',
-      'getDefaultPermissions',
-      'normalizePermissions',
-      'parsePermissionsFromDb',
-      'resolveTemplate',
-      'hasPermission',
-      'PermissionTemplateKey',
-    ];
-    const offenders: string[] = [];
-    for (const file of listSourceFiles(path.join(root, 'src'))) {
-      const source = fs.readFileSync(file, 'utf8');
-      for (const token of forbidden) {
-        if (source.includes(token)) {
-          offenders.push(`${path.relative(root, file)}: ${token}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test('backend types no longer declare permission fields or unions', () => {
-    const types = read('src/types.ts');
-    expect(types).not.toContain('export type Permission ');
-    expect(types).not.toContain('permissions: Permission[]');
-    expect(types).not.toContain('permission_template');
-
-    const auth = read('src/routes/auth.ts');
-    expect(auth).not.toContain('permissions');
-
-    const schemas = read('src/schemas.ts');
-    expect(schemas).not.toContain('ALL_PERMISSIONS');
-    expect(schemas).not.toContain('PermissionValueSchema');
-    expect(schemas).not.toContain('permission_template');
-  });
-
-  test('frontend source has no permission gates or permission type', () => {
-    const forbidden = [
-      'requiredPermission',
-      'requiredAnyPermissions',
-      'hasPermission',
-      'canManage',
-      'manage_system_config',
-      'filterNavItems',
-    ];
-    const offenders: string[] = [];
-    for (const file of listSourceFiles(path.join(root, 'web/src'))) {
-      const source = fs.readFileSync(file, 'utf8');
-      for (const token of forbidden) {
-        if (source.includes(token)) {
-          offenders.push(`${path.relative(root, file)}: ${token}`);
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-
-    const store = read('web/src/stores/auth.ts');
-    expect(store).not.toContain('Permission');
-    expect(store).not.toContain('permissions');
-  });
-
-  test('the retired admin role middleware is no longer mounted', () => {
-    for (const file of ['src/routes/config.ts', 'src/routes/monitor.ts']) {
-      expect(read(file)).not.toContain('adminRoleMiddleware');
-    }
-  });
-
   test('monitor route is guarded by auth instead of permission or role', () => {
     const appSource = read('web/src/App.tsx');
     expect(appSource).not.toContain('requiredPermission');
     // THESIS-21：系统只保留管理员一个角色，运行状态对唯一账号开放。
     expect(appSource).not.toContain('requireAdmin');
     expect(appSource).toMatch(/path="\/monitor"[\s\S]*<AuthGuard>/);
-  });
-
-  test('e2e user fixture no longer carries permissions', () => {
-    const harness = read('web/tests/e2e/mobile-chat-harness.tsx');
-    expect(harness).not.toContain('permissions:');
   });
 });

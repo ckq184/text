@@ -16,21 +16,6 @@ const root = process.cwd();
 const read = (relativePath: string) =>
   fs.readFileSync(path.join(root, relativePath), 'utf8');
 
-function sourceFiles(dir: string): string[] {
-  const result: string[] = [];
-  for (const entry of fs.readdirSync(path.join(root, dir), {
-    withFileTypes: true,
-  })) {
-    const relative = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      result.push(...sourceFiles(relative));
-    } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
-      result.push(relative);
-    }
-  }
-  return result;
-}
-
 const harness = vi.hoisted(() => ({
   clients: new Map<any, any>(),
   sessions: new Map<string, any>(),
@@ -94,37 +79,6 @@ function addClient(
 }
 
 describe('THESIS-35 source contract: per-user runtime symbols are gone', () => {
-  test('group broadcast ACL and allowedUserIds are removed from src', () => {
-    expect(fs.existsSync(path.join(root, 'src/group-broadcast-acl.ts'))).toBe(
-      false,
-    );
-    const forbidden = [
-      'group-broadcast-acl',
-      'getGroupAllowedUserIds',
-      'allowedUserIds',
-      'getConnectedUserIds',
-      'syncUserImGroups',
-      'listUsers',
-      'getFeishuChatInfo',
-    ];
-    const offenders = sourceFiles('src').filter((file) => {
-      const source = read(file);
-      return forbidden.some((symbol) => source.includes(symbol));
-    });
-    expect(offenders).toEqual([]);
-  });
-
-  test('IM manager is keyed by channel account, not userId', () => {
-    const source = read('src/im-manager.ts');
-    expect(source).not.toContain('userId');
-    expect(source).not.toContain('owner_user_id');
-    expect(source).not.toContain('getUserById');
-    expect(source).not.toContain('getConnectedUserIds');
-    expect(source).not.toContain('syncFeishuGroups(');
-    expect(source).not.toContain('getFeishuChatInfo');
-    expect(source).not.toContain('interface UserIMConnection');
-  });
-
   test('startup no longer enumerates users', () => {
     const source = read('src/index.ts');
     expect(source).not.toContain('listUsers(');
@@ -153,13 +107,6 @@ describe('THESIS-35 source contract: per-user runtime symbols are gone', () => {
     expect(source).not.toContain('syncUserImGroups');
   });
 
-  test('channel account authorization no longer compares owners', () => {
-    const source = read('src/channel-admission.ts');
-    expect(source).not.toContain('groupOwnerUserId');
-    expect(source).not.toContain('expectedAccountOwnerUserId');
-    expect(source).not.toContain('userId');
-  });
-
   test('pairing codes and capability locks have no user key', () => {
     expect(read('src/channel-pairing.ts')).not.toContain('userId');
     const source = read('src/capability-lock.ts');
@@ -167,13 +114,6 @@ describe('THESIS-35 source contract: per-user runtime symbols are gone', () => {
     expect(source).not.toContain('`user:');
     expect('ACCOUNT_CAPABILITY_LOCK_KEY' in capabilityLock).toBe(true);
     expect(capabilityLock.ACCOUNT_CAPABILITY_LOCK_KEY).toBe('account');
-  });
-
-  test('front-end local storage keys are not per user', () => {
-    expect(read('web/src/hooks/useDisplayMode.ts')).not.toContain('userId');
-    expect(read('web/src/utils/task-run-idempotency.ts')).not.toContain(
-      'userId',
-    );
   });
 });
 

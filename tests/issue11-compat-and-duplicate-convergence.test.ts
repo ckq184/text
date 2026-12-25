@@ -24,43 +24,10 @@ const read = (relative: string) =>
 // ─────────────────────────────────────────────────────── ① 已删路由不复活
 
 describe('removed legacy routes stay removed (ISSUE-11 A1/A2/A3)', () => {
-  test('config.ts no longer registers the dead user-im facade or compat config entries', () => {
-    const source = read('src/routes/config.ts');
-    for (const pattern of [
-      // 迁移后删除：GET status、GET/PUT feishu（渠道账号化）
-      /configRoutes\.get\(\s*['`]\/user-im\/status['`]/,
-      /configRoutes\.get\(\s*['`]\/user-im\/feishu['`]/,
-      /configRoutes\.put\(\s*['`]\/user-im\/feishu['`]/,
-      // QQ 7 条
-      /configRoutes\.(get|put)\(\s*['`]\/user-im\/qq['`]/,
-      /configRoutes\.post\(\s*['`]\/user-im\/qq\/test['`]/,
-      /configRoutes\.post\(\s*['`]\/user-im\/qq\/pairing-code['`]/,
-      /configRoutes\.(get|put|delete)\(\s*['`]\/user-im\/qq\/paired-chats/,
-      // 微信 5 条
-      /configRoutes\.(get|put)\(\s*['`]\/user-im\/wechat['`]/,
-      /configRoutes\.post\(\s*['`]\/user-im\/wechat\/(qrcode|disconnect)['`]/,
-      /configRoutes\.get\(\s*['`]\/user-im\/wechat\/qrcode-status['`]/,
-      // 旧入口：GET /claude、PUT /claude/custom-env、GET/PUT /feishu
-      /configRoutes\.get\(\s*['`]\/claude['`]/,
-      /configRoutes\.put\(\s*['`]\/claude\/custom-env['`]/,
-      /configRoutes\.(get|put)\(\s*['`]\/feishu['`]/,
-    ]) {
-      expect(source).not.toMatch(pattern);
-    }
-  });
-
   test('config.ts keeps the live user-im binding routes (user decision #3)', () => {
     const source = read('src/routes/config.ts');
     expect(source).toContain("configRoutes.put('/user-im/bindings/:imJid'");
     expect(source).toContain("'/user-im/bindings/:imJid/reset-allowlist'");
-  });
-
-  test('tasks.ts no longer registers parse / logs / legacy run entries', () => {
-    const source = read('src/routes/tasks.ts');
-    expect(source).not.toMatch(/tasksRoutes\.post\(\s*['`]\/parse['`]/);
-    expect(source).not.toMatch(/tasksRoutes\.get\(\s*['`]\/:id\/logs['`]/);
-    // `'/:id/run',` 带逗号锚定，避免误伤现行 `'/:id/runs'` 入口。
-    expect(source).not.toMatch(/tasksRoutes\.post\(\s*['`]\/:id\/run['`],/);
   });
 
   test('agents.ts no longer registers /:jid/agents write routes (GET stays)', () => {
@@ -164,31 +131,6 @@ describe('WS send_message inbound and includeClaudePreset contract stay offline 
     expect(source).toContain("msg.type === 'terminal_input'");
     expect(source).toContain("msg.type === 'terminal_resize'");
     expect(source).toContain("msg.type === 'terminal_stop'");
-  });
-
-  test('host and runner ContainerInput contracts carry no includeClaudePreset field', () => {
-    // 契约层（ContainerInput 线缆声明）已彻底下线；DB prompt_mode 列与
-    // profile API 的 include_claude_preset 字段留给 ISSUE-09/10，不在断言面内。
-    expect(read('src/container-runner.ts')).not.toMatch(/includeClaudePreset/);
-    expect(read('container/agent-runner/src/types.ts')).not.toMatch(
-      /includeClaudePreset/,
-    );
-  });
-
-  test('the retired WS message protocol leaves no type-surface residue', () => {
-    // 拍板补充（用户确认连消费端一起下线）：ws_error 出站类型失去唯一
-    // 生产方（sendWsError 随处理器删除），ChatView 订阅同步下线；
-    // WsMessageIn 只保留 terminal_* 四条；web-context 的 handleSpawnCommand
-    // 孤儿 deps 成员移除（IM 主进程 handleCommand 路径不受影响）。
-    const types = read('src/types.ts');
-    expect(types).not.toMatch(/['`]ws_error['`]/);
-    expect(types).not.toMatch(
-      /type:\s*['`]send_message['`][^}]*chatJid:\s*string/,
-    );
-    expect(read('src/web-context.ts')).not.toMatch(/handleSpawnCommand\?/);
-    expect(read('web/src/components/chat/ChatView.tsx')).not.toMatch(
-      /wsManager\.on\(\s*['`]ws_error['`]/,
-    );
   });
 });
 

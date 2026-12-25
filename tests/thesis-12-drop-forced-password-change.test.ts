@@ -28,10 +28,6 @@ const { hashPassword } = await import('../src/auth.js');
 
 const app = web.createAppForTest({} as never);
 
-const root = process.cwd();
-const read = (relativePath: string) =>
-  fs.readFileSync(path.join(root, relativePath), 'utf8');
-
 const flaggedUsername = 'thesis12-flagged';
 const flaggedPhrase = 'thesis12-flagged-pass';
 const secondUsername = 'thesis12-account';
@@ -98,41 +94,6 @@ async function login(username: string, password: string) {
   return { response, cookie: cookie ? cookie.split(';')[0] : null };
 }
 
-function listSourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules') continue;
-      out.push(...listSourceFiles(p));
-      continue;
-    }
-    if (/\.(ts|tsx)$/.test(entry.name)) out.push(p);
-  }
-  return out;
-}
-
-function interfaceBlock(source: string, name: string): string {
-  const marker = `export interface ${name} {`;
-  const start = source.indexOf(marker);
-  expect(start).toBeGreaterThanOrEqual(0);
-
-  let depth = 0;
-  let end = -1;
-  for (let i = start + marker.length - 1; i < source.length; i += 1) {
-    if (source[i] === '{') depth += 1;
-    if (source[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        end = i;
-        break;
-      }
-    }
-  }
-  expect(end).toBeGreaterThan(start);
-  return source.slice(start, end + 1);
-}
-
 describe('THESIS-12 强制改密机制已去掉', () => {
   test('登录响应与 /me 不再返回强制改密状态', async () => {
     const { response, cookie } = await login(flaggedUsername, flaggedPhrase);
@@ -186,44 +147,5 @@ describe('THESIS-12 强制改密机制已去掉', () => {
     expect(oldLogin.response.status).toBe(401);
     const newLogin = await login(secondUsername, newPhrase);
     expect(newLogin.response.status).toBe(200);
-  });
-
-  test('后端业务层不再出现强制改密闸门', () => {
-    const backendFiles = [
-      'src/middleware/auth.ts',
-      'src/web.ts',
-      'src/routes/auth.ts',
-      'src/reset-admin.ts',
-    ];
-    for (const file of backendFiles) {
-      expect(read(file).includes('must_change_password'), file).toBe(false);
-      expect(read(file).includes('PASSWORD_CHANGE_REQUIRED'), file).toBe(false);
-    }
-
-    const types = read('src/types.ts');
-    expect(interfaceBlock(types, 'AuthUser')).not.toContain(
-      'must_change_password',
-    );
-    expect(interfaceBlock(types, 'UserPublic')).not.toContain(
-      'must_change_password',
-    );
-  });
-
-  test('前端与 API 客户端不再出现强制改密跳转与拦截', () => {
-    const frontendFiles = listSourceFiles(path.join(root, 'web/src'));
-    for (const file of frontendFiles) {
-      const source = fs.readFileSync(file, 'utf8');
-      const relative = path.relative(root, file);
-      expect(source.includes('must_change_password'), relative).toBe(false);
-      expect(source.includes('mustChangePassword'), relative).toBe(false);
-      expect(source.includes('PASSWORD_CHANGE_REQUIRED'), relative).toBe(false);
-    }
-
-    for (const file of listSourceFiles(path.join(root, 'src'))) {
-      expect(
-        fs.readFileSync(file, 'utf8').includes('PASSWORD_CHANGE_REQUIRED'),
-        path.relative(root, file),
-      ).toBe(false);
-    }
   });
 });

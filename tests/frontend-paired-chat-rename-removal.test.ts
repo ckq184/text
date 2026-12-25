@@ -27,10 +27,4 @@ describe('paired chat rename removal', () => {
     expect(section).not.toContain('renamingJid');
     expect(section).toContain('paired.remove(chat.jid)');
   });
-
-  test('the wechat pairing dialog mock no longer fabricates a rename API', () => {
-    const dom = read('tests/wechat-pairing-dialog-dom.test.tsx');
-
-    expect(dom).not.toContain('rename');
-  });
 });

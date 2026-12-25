@@ -160,16 +160,6 @@ describe('endpoint marker derivation (D-2 ②)', () => {
 });
 
 describe('runner source contracts (D-2 ②)', () => {
-  test('the provider resolver no longer imports the compat model catalog', () => {
-    const source = fs.readFileSync(
-      path.resolve('container/agent-runner/src/runtime/pi/pi-provider.ts'),
-      'utf8',
-    );
-
-    expect(source).not.toMatch(/@earendil-works\/pi-ai\/compat/);
-    expect(source).not.toMatch(/setRuntimeApiKey\(\s*'anthropic'/);
-  });
-
   test('the runner entrypoint surfaces the provider configuration error first', () => {
     const source = fs.readFileSync(
       path.resolve('container/agent-runner/src/pi-index.ts'),

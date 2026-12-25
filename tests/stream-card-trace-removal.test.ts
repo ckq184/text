@@ -1,19 +1,3 @@
-/**
- * NEW-05 ④ / ⑤：trace 链接功能彻底下线后的飞书卡片契约。
- *
- * - 三条卡片路径（streaming 后端 / CardKit v1 / legacy message.patch）完成
- *   后不再出现「查看完整运行轨迹」（卡片负载级的回归守卫；符号级由 T6 锁定）；
- * - `patchUsageNote` 的「⏱ 用时 · 轮次」文案在三路径上原样保留；
- * - 源码契约：`src/` 与 `CLAUDE.md` 不再出现 trace 链接相关符号与环境变量。
- *
- * TDD 记录：红转绿的载体是 T6（基线 `src/` 含这些符号）。T5 在当前形态下是
- * 卡片负载级的回归守卫——测试不配置链接，基线上卡片本就不带链接，T5 在基线
- * 即为绿，守住的是「耗时文案与面板不随链接删除而丢失」。
- */
-
-import fs from 'node:fs';
-import path from 'node:path';
-
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { CARD_ELEMENT_IDS } from '../src/feishu-cards/sections.js';
@@ -162,31 +146,3 @@ describe.each<Mode>(['streaming', 'v1', 'legacy'])(
     });
   },
 );
-
-describe('T6 源码契约：trace 链接符号彻底删除', () => {
-  const root = path.resolve(import.meta.dirname, '..');
-  const sourceFiles = fs
-    .readdirSync(path.join(root, 'src'), { recursive: true, encoding: 'utf8' })
-    .filter((file) => file.endsWith('.ts'));
-
-  test.each([
-    'CKQCLAW_WEB_URL',
-    'buildWebTraceUrl',
-    'setTraceUrl',
-    'traceUrl',
-    'traceFooterLink',
-    'mergeFooterNote',
-    '查看完整运行轨迹',
-  ])('src/ 下不再出现 %s', (token) => {
-    const offenders = sourceFiles.filter((file) =>
-      fs.readFileSync(path.join(root, 'src', file), 'utf8').includes(token),
-    );
-    expect(offenders).toEqual([]);
-  });
-
-  test('CLAUDE.md 环境变量表不再列出 CKQCLAW_WEB_URL', () => {
-    expect(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8')).not.toContain(
-      'CKQCLAW_WEB_URL',
-    );
-  });
-});

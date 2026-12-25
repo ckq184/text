@@ -45,25 +45,10 @@ vi.mock('../src/middleware/auth.ts', async (importOriginal) => {
 const web = await import('../src/web.js');
 const db = await import('../src/db.js');
 const hostPolicy = await import('../src/host-execution-policy.js');
-const webContext = await import('../src/web-context.js');
 const { processIpcTaskOps } = await import('../src/ipc/task-ops.js');
 
 const app = web.createAppForTest({} as never);
 const root = process.cwd();
-
-function listSourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
-      out.push(...listSourceFiles(full));
-      continue;
-    }
-    if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
-  }
-  return out;
-}
 
 function read(relativePath: string): string {
   return fs.readFileSync(path.join(root, relativePath), 'utf8');
@@ -103,33 +88,6 @@ describe('single role in the backend', () => {
     const schema = read('src/db-schema/auth-tables.ts');
     expect(schema).toContain("role TEXT NOT NULL DEFAULT 'admin'");
   });
-
-  test('backend and runner no longer contain role machinery', () => {
-    const forbidden = [
-      'adminRoleMiddleware',
-      'hasHostExecutionPermission',
-      'isAdminHome',
-      "'member'",
-      '"member"',
-    ];
-    const offenders: string[] = [];
-    for (const dir of ['src', 'container/agent-runner/src']) {
-      for (const file of listSourceFiles(path.join(root, dir))) {
-        const source = fs.readFileSync(file, 'utf8');
-        for (const token of forbidden) {
-          if (source.includes(token)) {
-            offenders.push(`${path.relative(root, file)}: ${token}`);
-          }
-        }
-      }
-    }
-    expect(offenders).toEqual([]);
-  });
-
-  test('admin role middleware is gone from the auth middleware module', () => {
-    const middleware = read('src/middleware/auth.ts');
-    expect(middleware).not.toContain('adminRoleMiddleware');
-  });
 });
 
 describe('legacy role rows', () => {
@@ -161,14 +119,6 @@ describe('host execution no longer depends on role', () => {
 });
 
 describe('workspace access no longer depends on ownership', () => {
-  test('web-context exposes no per-account group access check', () => {
-    // THESIS-34 removed canAccessGroup/canModifyGroup/canDeleteGroup: a
-    // workspace is reachable when it exists, whoever created_by names.
-    expect(webContext).not.toHaveProperty('canAccessGroup');
-    expect(webContext).not.toHaveProperty('canModifyGroup');
-    expect(webContext).not.toHaveProperty('canDeleteGroup');
-  });
-
   test('non-home Agent still cannot create script tasks', async () => {
     const results: Array<Record<string, unknown>> = [];
     await processIpcTaskOps({

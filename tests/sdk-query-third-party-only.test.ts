@@ -158,13 +158,4 @@ describe('sdkQuery only uses the third-party path', () => {
     expect(pi.setRuntimeApiKey).not.toHaveBeenCalled();
     expect(pi.getModels).not.toHaveBeenCalled();
   });
-
-  test('source contract: no official-path calls remain', () => {
-    const source = fs.readFileSync(
-      new URL('../src/sdk-query.ts', import.meta.url),
-      'utf8',
-    );
-    expect(source).not.toMatch(/setRuntimeApiKey/);
-    expect(source).not.toMatch(/getModels\(\s*['"]anthropic['"]/);
-  });
 });

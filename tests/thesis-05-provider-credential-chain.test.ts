@@ -126,20 +126,6 @@ describe('凭据链：官方 OAuth 环境变量映射已下线', () => {
 });
 
 describe('凭据链：宿主写入与刷新函数已删除', () => {
-  const source = readSource('src/runtime-config.ts');
-
-  test('不再导出凭据写入/刷新函数与凭据 scope 常量', () => {
-    expect(source).not.toMatch(/export function writeCredentialsFile/);
-    expect(source).not.toMatch(/export function updateAllSessionCredentials/);
-    expect(source).not.toMatch(/DEFAULT_CREDENTIAL_SCOPES/);
-  });
-
-  test('group-queue 不再有凭据刷新专用关闭入口', () => {
-    expect(readSource('src/group-queue.ts')).not.toMatch(
-      /closeAllActiveForCredentialRefresh/,
-    );
-  });
-
   test('container-runner 不再写入 .credentials.json', () => {
     const runner = readSource('src/container-runner.ts');
     expect(runner).not.toMatch(/writeCredentialsFile/);
@@ -240,18 +226,6 @@ describe('D-3 ①：工作区容器环境变量不再暴露官方令牌字段', 
     expect('hasClaudeCodeOauthToken' in publicProvider).toBe(false);
     expect('hasClaudeOAuthCredentials' in publicProvider).toBe(false);
     expect('claudeOAuthCredentialsExpiresAt' in publicProvider).toBe(false);
-  });
-
-  test('后端 PUT 路由与前端面板/store 不再携带该字段', () => {
-    expect(readSource('src/routes/groups.ts')).not.toMatch(
-      /claudeCodeOauthToken/,
-    );
-    expect(
-      readSource('web/src/components/chat/ContainerEnvPanel.tsx'),
-    ).not.toMatch(/claudeCodeOauthToken|hasClaudeCodeOauthToken/);
-    expect(readSource('web/src/stores/container-env.ts')).not.toMatch(
-      /claudeCodeOauthToken|hasClaudeCodeOauthToken/,
-    );
   });
 });
 

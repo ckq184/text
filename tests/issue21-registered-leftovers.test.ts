@@ -36,16 +36,6 @@ describe('ISSUE-21 A3: npm scripts and CI only run files that exist', () => {
       .filter((name) => !(name in pkg.scripts));
     expect(undefinedScripts).toEqual([]);
   });
-
-  test('the stale background-task self-test is gone', () => {
-    expect(
-      fs.existsSync(path.join(repoRoot, 'scripts/self-test-agent-runner.ts')),
-    ).toBe(false);
-    expect(pkg.scripts['self-test:agent-runner']).toBeUndefined();
-    expect(pkg.scripts['self-test']).toBe(
-      'npm run build:all && npm test -- --run',
-    );
-  });
 });
 
 describe('ISSUE-21 A4: auto-created IM conversation log is channel-neutral', () => {

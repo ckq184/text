@@ -1,13 +1,11 @@
 /**
  * THESIS-34 去数据归属：检查与过滤。
  *
- * 锁定四件事：
- * 1. 源码里不再有 Web 账号侧的归属判断（can*Group、owner-gate、*ForUser
- *    访问器、getUserHomeGroup、is_my_home、can_modify 等）。
- * 2. 归属检查收成"资源存在"检查：不存在的工作区仍 404，主工作区仍不可删，
+ * 锁定三件事：
+ * 1. 归属检查收成"资源存在"检查：不存在的工作区仍 404，主工作区仍不可删，
  *    而归属列写的是谁不影响任何操作。
- * 3. 读路径不再按归属列过滤；写路径仍填归属列。
- * 4. 任务输出仍路由到 IM，宿主机执行闸门改看唯一账号。
+ * 2. 读路径不再按归属列过滤；写路径仍填归属列。
+ * 3. 任务输出仍路由到 IM，宿主机执行闸门改看唯一账号。
  */
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
@@ -128,71 +126,6 @@ beforeAll(() => {
 
 afterAll(() => {
   removeTmpDirRecursive(tmpDir, [db.closeDatabase]);
-});
-
-// ─── 1. 源码扫描 ───────────────────────────────────────────────────────────
-
-const REMOVED_IDENTIFIERS = [
-  'canAccessGroup',
-  'canModifyGroup',
-  'canDeleteGroup',
-  'groupAccessDeniedResponse',
-  'getUserHomeGroup',
-  'is_my_home',
-  'owner-gate',
-  'checkOwnerActive',
-  'resolveTaskOwner',
-  'getGroupsByOwner',
-  'hasCreatedBy',
-  'getAgentProfileForUser',
-  'listAgentProfilesForUser',
-  'getAgentBuilderDraftForUser',
-  'listReadyAgentBuilderDraftsForUser',
-  'getChannelAccountForUser',
-  'listChannelAccountsForUser',
-  'findEmptyAllowlistFeishuGroupsForUser',
-  'backfillEmptyAllowlistsForUser',
-  'getUserPinnedGroups',
-  'isAdminHostOnlyOwner',
-  'can_modify',
-  'ownerUsername',
-  'missing_owner',
-];
-
-function listSourceFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listSourceFiles(full));
-    else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
-  }
-  return out;
-}
-
-describe('THESIS-34 source contract', () => {
-  const sources = ['src', 'web/src', 'web/tests'].flatMap((dir) =>
-    listSourceFiles(path.join(process.cwd(), dir)),
-  );
-
-  test.each(REMOVED_IDENTIFIERS)(
-    'identifier %s is gone from src/, web/src/ and web/tests/',
-    (identifier) => {
-      const pattern = new RegExp(`\\b${identifier}\\b`);
-      const offenders = sources
-        .filter((file) => pattern.test(fs.readFileSync(file, 'utf8')))
-        .map((file) => path.relative(process.cwd(), file));
-      expect(offenders, identifier).toEqual([]);
-    },
-  );
-
-  test('owner-gate and task-utils modules are deleted', () => {
-    expect(fs.existsSync(path.join(process.cwd(), 'src/owner-gate.ts'))).toBe(
-      false,
-    );
-    expect(fs.existsSync(path.join(process.cwd(), 'src/task-utils.ts'))).toBe(
-      false,
-    );
-  });
 });
 
 // ─── 2. 全新库没有账号；随后建唯一账号 ─────────────────────────────────

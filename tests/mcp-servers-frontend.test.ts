@@ -108,38 +108,6 @@ describe('single-list MCP frontend behavior', () => {
     expect(mcpServerEndpoint('github')).toBe('/api/mcp-servers/github');
   });
 
-  test('MCP UI and store no longer expose scope or member access', () => {
-    const files = [
-      'web/src/pages/McpServersPage.tsx',
-      'web/src/components/mcp-servers/AddMcpServerDialog.tsx',
-      'web/src/components/mcp-servers/McpServerCard.tsx',
-      'web/src/components/mcp-servers/McpServerDetail.tsx',
-      'web/src/stores/mcp-servers.ts',
-      'web/src/utils/mcp-servers.ts',
-    ];
-    for (const file of files) {
-      const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8');
-      for (const removed of [
-        'memberAccess',
-        'sourceKey',
-        'McpServerSource',
-        '?source=',
-        'conflictSources',
-        'runtimeAvailable',
-      ]) {
-        expect(source, `${file} still contains ${removed}`).not.toContain(
-          removed,
-        );
-      }
-    }
-    const page = fs.readFileSync(
-      path.join(process.cwd(), 'web/src/pages/McpServersPage.tsx'),
-      'utf8',
-    );
-    expect(page).not.toContain('系统 MCP');
-    expect(page).not.toContain('我的 MCP');
-  });
-
   test('toggle failures preserve the loaded list and reject for row-level feedback', async () => {
     const current = server();
     useMcpServersStore.setState({

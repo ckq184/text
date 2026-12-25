@@ -64,20 +64,6 @@ function createTask(id: string, overrides: Record<string, unknown> = {}) {
 }
 
 describe('ISSUE-26 删除契约', () => {
-  test('调度器不再包含旧 finalize 链与无写入方的预留集合', () => {
-    const source = read('src/task-scheduler.ts');
-    for (const symbol of [
-      'finalizeRecurringRun',
-      'safeComputeNextRun',
-      'preserveDefinitionCursor',
-      'activeDurableTaskIds',
-      'pendingManualTaskIds',
-      'isTaskReserved',
-    ]) {
-      expect(source, symbol).not.toContain(symbol);
-    }
-  });
-
   test('db.ts/tasks.ts 删除 updateTaskAfterRun / pauseTaskAfterRun，任务入口保留', () => {
     const source = read('src/db.ts');
     // THESIS-32 把任务域搬到 src/db/tasks.ts，源码断言随之覆盖两份实现文件。

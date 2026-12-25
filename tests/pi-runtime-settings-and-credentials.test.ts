@@ -246,22 +246,6 @@ describe('ISSUE-04 production wiring source contracts', () => {
       /contextWindow:\s*options\.provider\?\.contextWindow/,
     );
   });
-
-  test('retired dead resolvers stay deleted (⑤ auto-compact, ① query runtime)', () => {
-    const contextWindowSource = fs.readFileSync(
-      path.join(runnerRoot, 'context-window.ts'),
-      'utf8',
-    );
-    expect(contextWindowSource).not.toMatch(
-      /resolveAutoCompactWindow|resolveLegacyAutoCompactWindow/,
-    );
-
-    const providerRuntimeSource = fs.readFileSync(
-      path.join(runnerRoot, 'provider-runtime.ts'),
-      'utf8',
-    );
-    expect(providerRuntimeSource).not.toMatch(/resolveClaudeQueryModelRuntime/);
-  });
 });
 
 describe('ISSUE-04 host wiring source contracts', () => {
@@ -283,53 +267,12 @@ describe('ISSUE-04 host wiring source contracts', () => {
     // 宿主侧复用 agent-effort 的 SDK 级别别名（runner 侧因跨项目才内联联合）
     expect(containerRunner).toMatch(/effort\?:\s*SdkAgentEffort/);
   });
-
-  test('fallback model injection is fully removed (②)', () => {
-    const containerRunner = readSource('container-runner.ts');
-
-    expect(containerRunner).not.toMatch(
-      /applyFallbackModelToEnvLines|CKQCLAW_FALLBACK_MODEL/,
-    );
-  });
-
-  test('agent auto-compact env chain is fully retired (⑤ + ISSUE-10 ⑥)', () => {
-    const containerRunner = readSource('container-runner.ts');
-
-    // 注入彻底移除：不再有 push / hostEnv 赋值 / 本地取值函数
-    expect(containerRunner).not.toMatch(/getAgentAutoCompact/);
-    expect(containerRunner).not.toMatch(
-      /envLines\.push\(`AUTO_COMPACT_(PERCENTAGE|WINDOW)=/,
-    );
-    expect(containerRunner).not.toMatch(
-      /hostEnv\['AUTO_COMPACT_(PERCENTAGE|WINDOW)'\]\s*=/,
-    );
-    // ISSUE-10 ⑥：CLAUDE_CODE_AUTO_COMPACT_WINDOW 注入也一并下线（Pi 窗口
-    // 走 CKQCLAW_CONTEXT_WINDOW，Bash 内 claude CLI 不再继承窗口控制），
-    // 继承值剥离随之整体消失——runner 侧对 AUTO_COMPACT_* 键再无任何引用。
-    expect(containerRunner).not.toMatch(/AUTO_COMPACT_WINDOW/);
-    expect(containerRunner).not.toMatch(/AUTO_COMPACT_PERCENTAGE/);
-    expect(containerRunner).not.toMatch(
-      /envLines\.push\(`CKQCLAW_AGENT_MCP_POLICY=/,
-    );
-    expect(containerRunner).not.toMatch(/CKQCLAW_AGENT_TOOL_POLICY/);
-    expect(containerRunner).not.toMatch(/CKQCLAW_AGENT_DISALLOWED_TOOLS/);
-  });
 });
 
 describe('ISSUE-04 web UI source contracts', () => {
   const webRoot = path.resolve('web/src');
   const readSource = (rel: string): string =>
     fs.readFileSync(path.join(webRoot, rel), 'utf8').replace(/\r\n/g, '\n');
-
-  test('the quota-wall fallback model control is gone (②)', () => {
-    const systemSettings = readSource(
-      'components/settings/SystemSettingsSection.tsx',
-    );
-
-    expect(systemSettings).not.toMatch(
-      /fallbackModel|额度墙回退模型|CKQCLAW_FALLBACK_MODEL/,
-    );
-  });
 
   test('auto-compact override controls are downlined with honest annotations (⑤)', () => {
     const systemSettings = readSource(

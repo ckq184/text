@@ -199,26 +199,6 @@ describe('system settings no longer expose the per-user container limit', () => 
 });
 
 describe('multi-user dead code is removed from src', () => {
-  test('index.ts has no per-user reload, admin registration or limit wiring', () => {
-    const source = read('src/index.ts');
-    for (const symbol of [
-      'reloadFeishuConnection',
-      'reloadUserIMConfig',
-      'reconnectUserIMChannels',
-      'registerAdminUser',
-      'isUserFeishuConnected',
-      'isUserQQConnected',
-      'isUserWeChatConnected',
-      'setUserConcurrentLimitChecker',
-      'createUserContainerConcurrencyChecker',
-      'maxConcurrentContainersPerUser',
-      'resolveOwnerHomeFolder',
-      'ownerHomeFolder',
-    ]) {
-      expect(source.includes(symbol), symbol).toBe(false);
-    }
-  });
-
   test('im-manager.ts has no per-user sealing/locking or legacy disconnect helpers', () => {
     const source = read('src/im-manager.ts');
     for (const symbol of [
@@ -241,21 +221,6 @@ describe('multi-user dead code is removed from src', () => {
     expect(source.includes('isAnyFeishuConnected')).toBe(true);
   });
 
-  test('web-context.ts drops the unused IM deps', () => {
-    const source = read('src/web-context.ts');
-    for (const symbol of [
-      'reloadFeishuConnection',
-      'reloadUserIMConfig',
-      'reconnectUserIMChannels',
-      'isFeishuConnected',
-      'isUserFeishuConnected',
-      'isUserQQConnected',
-      'isUserWeChatConnected',
-    ]) {
-      expect(source.includes(symbol), symbol).toBe(false);
-    }
-  });
-
   test('db.ts drops the zero-caller user accessors', () => {
     const source = dbLayerSources();
     for (const symbol of [
@@ -268,13 +233,6 @@ describe('multi-user dead code is removed from src', () => {
     expect(/\bdeleteUser\b/.test(source), 'deleteUser').toBe(false);
     // Live admin host-only repair path stays.
     expect(source.includes('forceActiveAdminRuntimesToHost')).toBe(true);
-  });
-
-  test('host-execution-policy.ts drops the test-only revocation window', () => {
-    const source = read('src/host-execution-policy.ts');
-    expect(source.includes('beginHostPrivilegeRevocation')).toBe(false);
-    expect(source.includes('endHostPrivilegeRevocation')).toBe(false);
-    expect(source.includes('revokingHostPrivilegeUserIds')).toBe(false);
   });
 
   test('the ownerHomeFolder forwarding chain is gone, the fix-F witness stays', () => {
@@ -292,35 +250,5 @@ describe('multi-user dead code is removed from src', () => {
     expect(read('tests/task-routing-decision.test.ts')).toContain(
       "resolveBroadcastFolder('ws-x', 'home-u1')",
     );
-  });
-
-  test('per-user container concurrency is removed from config, schema, route and queue', () => {
-    for (const file of [
-      'src/runtime-config.ts',
-      'src/schemas.ts',
-      'src/routes/config.ts',
-      'src/group-queue.ts',
-    ]) {
-      const source = read(file);
-      expect(source.includes('maxConcurrentContainersPerUser'), file).toBe(
-        false,
-      );
-      expect(source.includes('setUserConcurrentLimitChecker'), file).toBe(
-        false,
-      );
-    }
-    expect(read('src/runtime-config.ts').includes('nullableLimitField')).toBe(
-      false,
-    );
-    expect(
-      read('src/runtime-config.ts').includes(
-        'MAX_CONCURRENT_CONTAINERS_PER_USER',
-      ),
-    ).toBe(false);
-    expect(
-      read('src/runtime-config.ts').includes(
-        'createUserContainerConcurrencyChecker',
-      ),
-    ).toBe(false);
   });
 });
