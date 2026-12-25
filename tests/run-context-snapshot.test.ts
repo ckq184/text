@@ -10,7 +10,7 @@ import {
 afterEach(() => clearRunContextSnapshots());
 
 describe('run context explainability snapshot', () => {
-  test('keeps budget and provenance while stripping prompt text and host paths', () => {
+  test('keeps provenance while stripping prompt text and host paths', () => {
     recordRunContextSnapshot({
       chatJid: 'web:research',
       turnId: 'turn-1',
@@ -61,26 +61,6 @@ describe('run context explainability snapshot', () => {
             },
           ],
         },
-        sdkContextUsage: {
-          totalTokens: 14_000,
-          maxTokens: 200_000,
-          percentage: 7,
-          model: 'claude-test',
-          mcpTools: [],
-        },
-        contextBudget: {
-          status: 'ok',
-          totalTokens: 14_000,
-          maxTokens: 200_000,
-          warningThreshold: 50_000,
-          hardThreshold: 80_000,
-        },
-        subagentContract: {
-          enabled: true,
-          hash: 'contract-hash',
-          sdkCompatibility: 'sdk-test',
-          cliCompatibility: 'cli-test',
-        },
         warnings: [],
       },
     });
@@ -105,9 +85,6 @@ describe('run context explainability snapshot', () => {
           }),
         ],
       },
-      sdkContext: { totalTokens: 14_000, maxTokens: 200_000 },
-      budget: { status: 'ok', hardThreshold: 80_000 },
-      subagentContract: { enabled: true, hash: 'contract-hash' },
       skills: {
         manifestHash: 'skills-a',
         selectedSkillIds: ['alpha', 'beta'],

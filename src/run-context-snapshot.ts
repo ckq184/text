@@ -46,15 +46,6 @@ export interface RunContextSnapshot {
     }>;
   };
   mcp: { manifestHash: string | null; serverIds: string[] };
-  sdkContext: {
-    model: string;
-    totalTokens: number;
-    maxTokens: number;
-    percentage: number;
-    mcpTools: Array<{ name: string; serverName: string; tokens: number }>;
-  } | null;
-  budget: ClaudeContextAudit['contextBudget'] | null;
-  subagentContract: ClaudeContextAudit['subagentContract'] | null;
   warnings: string[];
 }
 
@@ -81,7 +72,7 @@ export function hashRuntimePolicy(policy: unknown): string {
 }
 
 /**
- * Retain the latest real SDK context observation without retaining prompt text,
+ * Retain the latest real run context without retaining prompt text,
  * MCP configuration, or filesystem paths. The sanitized shape is safe to use
  * in authenticated explainability APIs and remains useful after the stream has
  * completed.
@@ -95,7 +86,6 @@ export function recordRunContextSnapshot(input: {
   capturedAt?: Date;
 }): RunContextSnapshot {
   const { audit } = input;
-  const usage = audit.sdkContextUsage;
   const snapshot: RunContextSnapshot = {
     chatJid: input.chatJid,
     agentId: input.agentId ?? null,
@@ -143,21 +133,6 @@ export function recordRunContextSnapshot(input: {
       manifestHash: audit.mcp?.manifestHash ?? null,
       serverIds: [...(audit.mcp?.serverIds ?? [])],
     },
-    sdkContext: usage
-      ? {
-          model: usage.model,
-          totalTokens: usage.totalTokens,
-          maxTokens: usage.maxTokens,
-          percentage: usage.percentage,
-          mcpTools: usage.mcpTools.map((tool) => ({
-            name: tool.name,
-            serverName: tool.serverName,
-            tokens: tool.tokens,
-          })),
-        }
-      : null,
-    budget: audit.contextBudget ?? null,
-    subagentContract: audit.subagentContract ?? null,
     warnings: [...audit.warnings],
   };
 

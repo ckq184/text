@@ -282,29 +282,6 @@ export interface RunContextSnapshot {
     }>;
   };
   mcp: { manifestHash: string | null; serverIds: string[] };
-  sdkContext: {
-    model: string;
-    totalTokens: number;
-    maxTokens: number;
-    percentage: number;
-    mcpTools: Array<{ name: string; serverName: string; tokens: number }>;
-  } | null;
-  budget: {
-    status: 'unavailable' | 'ok' | 'warning' | 'hard_exceeded';
-    startupTokens?: number;
-    totalTokens?: number;
-    maxTokens?: number;
-    warningThreshold?: number;
-    hardThreshold?: number;
-    warning?: string;
-    error?: string;
-  } | null;
-  subagentContract: {
-    enabled: boolean;
-    hash: string;
-    sdkCompatibility: string;
-    cliCompatibility: string;
-  } | null;
   warnings: string[];
 }
 

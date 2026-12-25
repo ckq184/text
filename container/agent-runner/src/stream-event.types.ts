@@ -111,20 +111,6 @@ export interface ClaudeContextPromptAudit {
   }>;
 }
 
-/** SDK 上下文用量审计（只含运行快照读取的字段）。 */
-export interface ClaudeSdkContextUsageAudit {
-  /** 已用 token 总数。 */
-  totalTokens: number;
-  /** 上下文窗口上限。 */
-  maxTokens: number;
-  /** 已用占比（0–100）。 */
-  percentage: number;
-  /** 本次运行使用的模型名。 */
-  model: string;
-  /** MCP 工具占用明细。 */
-  mcpTools: Array<{ name: string; serverName: string; tokens: number }>;
-}
-
 /** 一次运行的 Claude 上下文装配总审计（宿主构造后经
  * `recordRunContextSnapshot` 直记快照，供预览接口读取）。 */
 export interface ClaudeContextAudit {
@@ -151,26 +137,6 @@ export interface ClaudeContextAudit {
   mcp?: { manifestHash: string; serverIds: string[] };
   /** 平台提示词装配审计。 */
   ckqclawPrompt: ClaudeContextPromptAudit;
-  /** SDK 上下文用量明细。 */
-  sdkContextUsage?: ClaudeSdkContextUsageAudit;
-  /** 上下文预算状态：ok/警告/硬超限及各阈值。 */
-  contextBudget?: {
-    status: 'unavailable' | 'ok' | 'warning' | 'hard_exceeded';
-    startupTokens?: number;
-    totalTokens?: number;
-    maxTokens?: number;
-    warningThreshold?: number;
-    hardThreshold?: number;
-    warning?: string;
-    error?: string;
-  };
-  /** 子代理契约：启用状态、契约哈希与 SDK/CLI 兼容版本。 */
-  subagentContract?: {
-    enabled: boolean;
-    hash: string;
-    sdkCompatibility: string;
-    cliCompatibility: string;
-  };
   /** 装配警告列表。 */
   warnings: string[];
 }

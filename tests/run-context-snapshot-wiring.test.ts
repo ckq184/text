@@ -111,16 +111,6 @@ describe('run context snapshot host wiring (ISSUE-10 ⑤)', () => {
       }),
     ).toBe('stale_config');
   });
-
-  test('host audit without sdkContextUsage keeps budget unavailable, not fake', () => {
-    recordRunContextSnapshot({
-      chatJid: 'web:budget-workspace',
-      audit: minimalAudit(),
-    });
-    const snapshot = getRunContextSnapshot('web:budget-workspace');
-    expect(snapshot?.sdkContext).toBeNull();
-    expect(snapshot?.budget).toBeNull();
-  });
 });
 
 describe('reserved claude env keys (ISSUE-10 ⑦)', () => {

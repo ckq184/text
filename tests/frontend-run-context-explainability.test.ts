@@ -22,19 +22,16 @@ describe('Agent runtime context explainability', () => {
     expect(store).not.toContain("if (event.eventType === 'context_audit')");
   });
 
-  test('shows prompt provenance, real Skill usage, and total SDK budget per workspace', () => {
+  test('shows prompt provenance and real Skill usage per workspace', () => {
     const preview = read(
       'web/src/components/agents/EffectiveCapabilitiesPreview.tsx',
     );
 
     expect(preview).toContain('run_context: RunContextSnapshot | null');
     expect(preview).toContain('最近真实运行');
-    expect(preview).toContain('总上下文');
     expect(preview).toContain('Prompt Plan');
     expect(preview).toContain('snapshot.skills.included');
     expect(preview).toContain('snapshot.skills.manifestHash');
-    expect(preview).toContain('usage.mcpTools.length');
     expect(preview).toContain('来自旧智能体配置');
-    expect(preview).toContain('snapshot.subagentContract');
   });
 });

@@ -249,22 +249,13 @@ function RunContextRow({
         <span className="text-xs leading-5 text-muted-foreground">
           {workspaceSelected
             ? '这个工作区还没有可用的运行快照；发送一条消息后刷新即可查看。'
-            : '选择一个工作区后，可查看真实请求实际加载的提示词、Skill 和上下文总预算。'}
+            : '选择一个工作区后，可查看真实请求实际加载的提示词和 Skill。'}
         </span>
       </PreviewRow>
     );
   }
 
-  const usage = snapshot.sdkContext;
   const isStale = status === 'stale_profile' || status === 'stale_config';
-  const budgetLabel =
-    snapshot.budget?.status === 'hard_exceeded'
-      ? '超过硬限制'
-      : snapshot.budget?.status === 'warning'
-        ? '接近预算'
-        : snapshot.budget?.status === 'ok'
-          ? '预算正常'
-          : '预算未知';
 
   return (
     <PreviewRow label="最近真实运行">
@@ -276,35 +267,6 @@ function RunContextRow({
                 ? '来自旧智能体配置'
                 : '来自旧能力配置'}
             </Badge>
-          )}
-          <Badge
-            variant={
-              snapshot.budget?.status === 'hard_exceeded'
-                ? 'destructive'
-                : 'secondary'
-            }
-          >
-            {budgetLabel}
-          </Badge>
-          <span className="text-xs text-muted-foreground">
-            {usage
-              ? `总上下文 ${compactNumber(usage.totalTokens)} / ${compactNumber(usage.maxTokens)} tokens（${usage.percentage.toFixed(1)}%）`
-              : 'SDK 未返回总上下文用量'}
-          </span>
-          {usage && (
-            <span className="text-xs text-muted-foreground">
-              MCP {usage.mcpTools.length} 个 ·{' '}
-              {compactNumber(
-                usage.mcpTools.reduce((sum, tool) => sum + tool.tokens, 0),
-              )}{' '}
-              tokens
-            </span>
-          )}
-          {snapshot.budget?.startupTokens !== undefined && (
-            <span className="text-xs text-muted-foreground">
-              静态启动 {compactNumber(snapshot.budget.startupTokens)} /{' '}
-              {compactNumber(snapshot.budget.hardThreshold)} tokens
-            </span>
           )}
           <span className="text-xs text-muted-foreground">
             {new Date(snapshot.capturedAt).toLocaleString('zh-CN')}
@@ -362,13 +324,6 @@ function RunContextRow({
           </div>
         )}
 
-        {snapshot.subagentContract?.enabled && (
-          <p className="text-[11px] leading-5 text-muted-foreground">
-            Subagent 运行契约已启用 ·{' '}
-            {snapshot.subagentContract.hash.slice(0, 10)} · SDK{' '}
-            {snapshot.subagentContract.sdkCompatibility}
-          </p>
-        )}
         {snapshot.mcp.manifestHash && (
           <p className="text-[11px] leading-5 text-muted-foreground">
             MCP Manifest · {snapshot.mcp.manifestHash.slice(0, 10)} ·{' '}
