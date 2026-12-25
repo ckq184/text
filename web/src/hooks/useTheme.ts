@@ -1,15 +1,9 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type Theme = 'light' | 'dark' | 'system';
-export type ColorScheme = 'default' | 'orange' | 'neutral';
-export type FontStyle = 'default' | 'anthropic';
 
 const THEME_KEY = 'ckqclaw-theme';
-const SCHEME_KEY = 'ckqclaw-color-scheme';
-const FONT_KEY = 'ckqclaw-font-style';
 const LEGACY_THEME_KEY = 'ckqclaw-theme';
-const LEGACY_SCHEME_KEY = 'ckqclaw-color-scheme';
-const LEGACY_FONT_KEY = 'ckqclaw-font-style';
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -35,27 +29,6 @@ function readTheme(): Theme {
   return 'light';
 }
 
-// 任务 AO（2026-11-17）起默认配色为 default（墨白，ZCode 风）。
-// 存储语义对称：无 key = default；显式选过暖橙/素白的用户保留其选择。
-function readColorScheme(): ColorScheme {
-  if (typeof window === 'undefined') return 'default';
-  const stored =
-    window.localStorage.getItem(SCHEME_KEY) ??
-    window.localStorage.getItem(LEGACY_SCHEME_KEY);
-  if (stored === 'default' || stored === 'orange' || stored === 'neutral')
-    return stored;
-  return 'default';
-}
-
-function readFontStyle(): FontStyle {
-  if (typeof window === 'undefined') return 'default';
-  const stored =
-    window.localStorage.getItem(FONT_KEY) ??
-    window.localStorage.getItem(LEGACY_FONT_KEY);
-  if (stored === 'default' || stored === 'anthropic') return stored;
-  return 'default';
-}
-
 function resolveTheme(theme: Theme): 'light' | 'dark' {
   return theme === 'system' ? getSystemTheme() : theme;
 }
@@ -65,20 +38,7 @@ function syncMetaThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   if (!meta) return;
   const isDark = document.documentElement.classList.contains('dark');
-  const isNeutral =
-    document.documentElement.classList.contains('theme-neutral');
-  const isOrange = document.documentElement.classList.contains('theme-orange');
-  if (isDark) {
-    meta.setAttribute(
-      'content',
-      isNeutral ? '#09090b' : isOrange ? '#141414' : '#171717',
-    );
-  } else {
-    meta.setAttribute(
-      'content',
-      isOrange ? '#FAF9F5' : isNeutral ? '#ffffff' : '#fafafa',
-    );
-  }
+  meta.setAttribute('content', isDark ? '#171717' : '#fafafa');
 }
 
 function applyTheme(theme: Theme) {
@@ -88,27 +48,6 @@ function applyTheme(theme: Theme) {
     resolveTheme(theme) === 'dark',
   );
   syncMetaThemeColor();
-}
-
-function applyColorScheme(scheme: ColorScheme) {
-  if (typeof document === 'undefined') return;
-  document.documentElement.classList.toggle(
-    'theme-orange',
-    scheme === 'orange',
-  );
-  document.documentElement.classList.toggle(
-    'theme-neutral',
-    scheme === 'neutral',
-  );
-  syncMetaThemeColor();
-}
-
-function applyFontStyle(style: FontStyle) {
-  if (typeof document === 'undefined') return;
-  document.documentElement.classList.toggle(
-    'font-anthropic',
-    style === 'anthropic',
-  );
 }
 
 function subscribe(cb: () => void) {
@@ -122,26 +61,10 @@ export function useTheme() {
     readTheme,
     () => 'light' as Theme,
   );
-  const colorScheme = useSyncExternalStore(
-    subscribe,
-    readColorScheme,
-    () => 'default' as ColorScheme,
-  );
-  const fontStyle = useSyncExternalStore(
-    subscribe,
-    readFontStyle,
-    () => 'default' as FontStyle,
-  );
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
-  useEffect(() => {
-    applyColorScheme(colorScheme);
-  }, [colorScheme]);
-  useEffect(() => {
-    applyFontStyle(fontStyle);
-  }, [fontStyle]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -162,20 +85,6 @@ export function useTheme() {
     notify();
   }, []);
 
-  const setColorScheme = useCallback((s: ColorScheme) => {
-    if (s === 'default') window.localStorage.removeItem(SCHEME_KEY);
-    else window.localStorage.setItem(SCHEME_KEY, s);
-    applyColorScheme(s);
-    notify();
-  }, []);
-
-  const setFontStyle = useCallback((f: FontStyle) => {
-    if (f === 'default') window.localStorage.removeItem(FONT_KEY);
-    else window.localStorage.setItem(FONT_KEY, f);
-    applyFontStyle(f);
-    notify();
-  }, []);
-
   const toggle = useCallback(() => {
     const next: Theme =
       theme === 'light' ? 'dark' : theme === 'dark' ? 'system' : 'light';
@@ -185,11 +94,7 @@ export function useTheme() {
   return {
     theme,
     resolvedTheme: resolveTheme(theme),
-    colorScheme,
-    fontStyle,
     toggle,
     setTheme,
-    setColorScheme,
-    setFontStyle,
   };
 }

@@ -34,7 +34,6 @@ import {
   type FollowUpQueueAction,
   type QueuedFollowUp,
 } from '../../stores/chat';
-import { useDisplayMode } from '../../hooks/useDisplayMode';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import {
   alternateFollowUpMode,
@@ -183,8 +182,6 @@ export function MessageInput({
   const uploadProgress = useFileStore((s) => s.uploadProgress);
   const drafts = useChatStore((s) => s.drafts);
   const saveDraft = useChatStore((s) => s.saveDraft);
-  const { mode: displayMode } = useDisplayMode();
-  const isCompact = displayMode === 'compact';
   const isMobile = useMediaQuery('(max-width: 1023px)');
 
   // iOS keyboard adaptation
@@ -799,16 +796,10 @@ export function MessageInput({
         </div>
       )}
       {/* lg:pl-[60px] = avatar w-8 (32px) + gap-3 (12px) + visual balance (16px), aligns input left edge with message card content */}
-      <div
-        className={
-          isCompact ? 'mx-auto px-4' : 'max-w-4xl mx-auto px-4 lg:pl-[60px]'
-        }
-      >
+      <div className="max-w-4xl mx-auto px-4 lg:pl-[60px]">
         {/* Upload progress bar */}
         {uploading && uploadProgress && (
-          <div
-            className={`mb-2 px-4 py-2.5 ${isCompact ? 'bg-surface border border-border' : 'bg-surface rounded-xl border border-border shadow-sm'}`}
-          >
+          <div className="mb-2 px-4 py-2.5 bg-surface rounded-xl border border-border shadow-sm">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs text-foreground/70 truncate max-w-[65%]">
                 {uploadProgress.currentFile || '完成'}
@@ -980,18 +971,10 @@ export function MessageInput({
         )}
 
         {/* Main input card */}
-        <div
-          className={
-            isCompact
-              ? 'bg-surface border border-border rounded-lg'
-              : 'bg-surface rounded-2xl border border-border shadow-sm'
-          }
-        >
+        <div className="bg-surface rounded-2xl border border-border shadow-sm">
           {/* Send error banner */}
           {sendError && (
-            <div
-              className={`px-4 py-2 bg-error-bg/60 text-error text-xs font-medium border-b border-error/20 flex items-center gap-2 ${isCompact ? 'rounded-t-lg' : 'rounded-t-2xl'}`}
-            >
+            <div className="px-4 py-2 bg-error-bg/60 text-error text-xs font-medium border-b border-error/20 flex items-center gap-2 rounded-t-2xl">
               <span>{sendError}</span>
             </div>
           )}

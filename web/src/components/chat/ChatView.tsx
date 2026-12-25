@@ -39,12 +39,10 @@ import {
   PanelRightOpen,
   Server,
   Settings2,
-  SlidersHorizontal,
   Sun,
   Terminal,
   X,
 } from 'lucide-react';
-import { useDisplayMode } from '../../hooks/useDisplayMode';
 import { useTheme } from '../../hooks/useTheme';
 import { deriveConnectedChannels } from '../../hooks/useConnectedChannels';
 import type { ChannelAccount } from '../../stores/channel-accounts';
@@ -87,7 +85,6 @@ interface ChatViewProps {
 }
 
 export function ChatView({ groupJid, onBack }: ChatViewProps) {
-  const { mode: displayMode, toggle: toggleDisplayMode } = useDisplayMode();
   const { theme, toggle: toggleTheme } = useTheme();
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelEverOpened, setPanelEverOpened] = useState(false);
@@ -826,13 +823,6 @@ export function ChatView({ groupJid, onBack }: ChatViewProps) {
           },
         ]
       : []),
-    {
-      key: 'display',
-      icon: SlidersHorizontal,
-      label: '显示密度',
-      value: displayMode === 'chat' ? '对话' : '紧凑',
-      onClick: toggleDisplayMode,
-    },
   ];
 
   const renderContextPanel = (collapsibleNav = false) => (

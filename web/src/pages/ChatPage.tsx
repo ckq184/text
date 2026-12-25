@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { useChatStore } from '../stores/chat';
@@ -12,7 +12,6 @@ import { ConfirmDialog } from '../components/common';
 import { UserMenuPopover } from '../components/common/UserMenuPopover';
 import { CreateContainerDialog } from '../components/chat/CreateContainerDialog';
 import { RenameDialog } from '../components/chat/RenameDialog';
-import { useSwipeBack } from '../hooks/useSwipeBack';
 import { useClearWorkspace } from '../hooks/useClearWorkspace';
 import { useAgentWorkspaceSections } from '../hooks/useAgentWorkspaceSections';
 import {
@@ -118,13 +117,10 @@ export function ChatPage() {
   ]);
 
   const activeGroupJid = groupFolder ? routeGroupJid : currentGroup;
-  const chatViewRef = useRef<HTMLDivElement>(null);
 
   const handleBackToList = () => {
     navigate('/chat');
   };
-
-  useSwipeBack(chatViewRef, handleBackToList);
 
   const renderMobileAgentSection = (
     section: (typeof agentSections)[number],
@@ -264,7 +260,6 @@ export function ChatPage() {
       {/* Chat View - Desktop: visible when active group exists, Mobile: only in detail route */}
       {activeGroupJid ? (
         <div
-          ref={chatViewRef}
           className={`${groupFolder ? 'flex-1 min-w-0 h-full overflow-hidden lg:pt-4' : 'hidden lg:block flex-1 min-w-0 h-full overflow-hidden lg:pt-4'}`}
         >
           <ChatView groupJid={activeGroupJid} onBack={handleBackToList} />

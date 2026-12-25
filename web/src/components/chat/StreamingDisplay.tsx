@@ -11,7 +11,6 @@ import type { AgentInfo, InteractionMode } from '../../types';
 import { EmojiAvatar } from '../common/EmojiAvatar';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ToolActivityCard } from './ToolActivityCard';
-import { useDisplayMode } from '../../hooks/useDisplayMode';
 import { formatThinkingDuration } from '../../utils/thinking-duration';
 import { shouldShowStreamingPartialText } from '../../lib/interaction-mode';
 
@@ -711,8 +710,6 @@ export function StreamingDisplay({
     ...mainAvatarOptions(appearance),
   });
   const senderName = agentIdentity.name;
-  const { mode: displayMode } = useDisplayMode();
-  const isCompact = displayMode === 'compact';
   const [thinkingExpanded, setThinkingExpanded] = useState(true);
   const thinkingRef = useRef<HTMLDivElement>(null);
   const userScrolledRef = useRef(false);
@@ -865,11 +862,7 @@ export function StreamingDisplay({
         aria-live="polite"
         aria-atomic="true"
         aria-label={`${senderName}正在处理`}
-        className={
-          isCompact
-            ? 'mb-2 flex min-h-10 items-center gap-2 border-b border-border pb-2 text-sm text-muted-foreground'
-            : 'mx-auto flex min-h-10 w-full max-w-4xl items-center gap-2 px-4 py-2 text-sm text-muted-foreground lg:pl-[60px]'
-        }
+        className="mx-auto flex min-h-10 w-full max-w-4xl items-center gap-2 px-4 py-2 text-sm text-muted-foreground lg:pl-[60px]"
       >
         <Loader2
           aria-hidden="true"
@@ -946,18 +939,6 @@ export function StreamingDisplay({
 
   // Waiting but no stream data: show an accessible loading indicator
   if (isWaiting && !hasStreamData) {
-    if (isCompact) {
-      return (
-        <div className="mb-2 border-b border-border pb-2">
-          <div className="flex items-center gap-1.5 mb-1">
-            <span className="text-xs font-semibold text-primary">
-              {senderName}
-            </span>
-          </div>
-          <PreparingReply />
-        </div>
-      );
-    }
     return renderChatCard(<PreparingReply />);
   }
 
@@ -989,24 +970,5 @@ export function StreamingDisplay({
     </>
   );
 
-  // ── Compact mode streaming ──
-  if (isCompact) {
-    return (
-      <div className="mb-2 border-b border-border pb-2">
-        {/* Sender line */}
-        <div className="flex items-center gap-1.5 mb-1">
-          <span className="text-xs font-semibold text-primary">
-            {senderName}
-          </span>
-          {streaming?.isThinking && <ThinkingDots className="ml-0.5" />}
-        </div>
-
-        {/* Content — flat, no card wrapper */}
-        <div className="min-w-0 overflow-hidden">{content}</div>
-      </div>
-    );
-  }
-
-  // ── Chat mode streaming (default) ──
   return renderChatCard(content, streaming?.isThinking, 'overflow-hidden');
 }

@@ -7,7 +7,6 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { MessageContextMenu } from './MessageContextMenu';
 import { ImageLightbox } from './ImageLightbox';
 import { mediumTap } from '../../hooks/useHaptic';
-import { useDisplayMode } from '../../hooks/useDisplayMode';
 import { formatThinkingDuration } from '../../utils/thinking-duration';
 import { ReasoningIcon } from './ReasoningIcon';
 import {
@@ -122,7 +121,6 @@ export const MessageBubble = memo(
       x: number;
       y: number;
     } | null>(null);
-    const currentUser = useAuthStore((s) => s.user);
     const appearance = useAuthStore((s) => s.appearance);
     const agentIdentity = resolveAgentDisplayIdentity({
       agentName,
@@ -132,7 +130,6 @@ export const MessageBubble = memo(
       avatarColor: agentAvatarColor,
       ...mainAvatarOptions(appearance),
     });
-    const { mode: displayMode } = useDisplayMode();
     const isUser = !message.is_from_me;
     const presentedContent = getPresentedMessageContent(message);
     const time = new Date(getMessageDisplayTimestamp(message))
@@ -265,77 +262,6 @@ export const MessageBubble = memo(
       );
     }
 
-    // ── Compact mode: all messages left-aligned, no bubbles, full-width ──
-    if (displayMode === 'compact') {
-      const isAI = message.is_from_me;
-      const senderName = isAI
-        ? agentIdentity.name
-        : currentUser?.display_name || currentUser?.username || '我';
-
-      return (
-        <div className="group mb-2 border-b border-border pb-2">
-          {/* Sender line — no avatars in compact mode */}
-          <div className="flex items-center gap-1.5 mb-1">
-            <span
-              className={`text-xs font-semibold ${isAI ? 'text-primary' : 'text-muted-foreground'}`}
-            >
-              {senderName}
-            </span>
-            {showTime && (
-              <span className="text-[11px] text-muted-foreground">{time}</span>
-            )}
-            <button
-              onClick={handleCopy}
-              className="ml-1 w-5 h-5 rounded flex items-center justify-center text-muted-foreground/50 hover:text-foreground/70 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-              title="复制"
-            >
-              {copied ? (
-                <Check className="w-3 h-3 text-primary" />
-              ) : (
-                <Copy className="w-3 h-3" />
-              )}
-            </button>
-          </div>
-
-          {/* Reasoning */}
-          {thinkingContent && (
-            <ReasoningBlock
-              content={thinkingContent}
-              durationMs={thinkingDurationMs}
-            />
-          )}
-
-          {/* Images */}
-          {renderImages('mb-2')}
-
-          {/* Content — strip first-child top margin for consistent spacing */}
-          {!hasOnlyImages && (
-            <div className="min-w-0 overflow-hidden [&>div>*:first-child]:!mt-0">
-              {isAI ? (
-                <MarkdownRenderer
-                  content={presentedContent}
-                  groupJid={message.chat_jid}
-                  variant="chat"
-                />
-              ) : (
-                <p className="text-[15px] leading-relaxed whitespace-pre-wrap break-words text-foreground">
-                  {presentedContent}
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* Reply duration (compact mode) */}
-          {isAI && message.token_usage && (
-            <ReplyDuration tokenUsageJson={message.token_usage} />
-          )}
-
-          {overlays}
-        </div>
-      );
-    }
-
-    // ── Chat mode (default): bubble-style layout ──
     if (isUser) {
       // User message: right-aligned
       return (

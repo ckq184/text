@@ -22,7 +22,6 @@ import {
   BookOpen,
   Wrench,
 } from 'lucide-react';
-import { useDisplayMode } from '../../hooks/useDisplayMode';
 import { resolveSystemMessage } from '../../lib/system-message-registry';
 import { getPresentedMessageContent } from '../../lib/message-presentation';
 import {
@@ -100,7 +99,6 @@ export function MessageList({
   interactionMode = 'assistant',
   onSend,
 }: MessageListProps) {
-  const { mode: displayMode } = useDisplayMode();
   const thinkingCache = useChatStore((s) => s.thinkingCache ?? {});
   const thinkingDurationCache = useChatStore(
     (s) => s.thinkingDurationCache ?? {},
@@ -483,13 +481,7 @@ export function MessageList({
         ref={parentRef}
         className="h-full overflow-y-auto overflow-x-hidden pb-10 pt-6"
       >
-        <div
-          className={
-            displayMode === 'compact'
-              ? 'mx-auto px-4 min-w-0'
-              : 'max-w-4xl mx-auto px-4 min-w-0'
-          }
-        >
+        <div className="max-w-4xl mx-auto px-4 min-w-0">
           {loading && hasMore && (
             <div className="flex justify-center py-4">
               <Loader2 className="animate-spin text-primary" size={24} />

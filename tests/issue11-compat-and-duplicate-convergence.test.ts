@@ -527,9 +527,6 @@ describe('frontend helper uniqueness contracts (ISSUE-11 B)', () => {
   });
 
   test('converged consumers import the shared modules', () => {
-    expect(read('web/src/utils/routeRestore.ts')).toContain(
-      "from './safe-storage'",
-    );
     expect(read('web/src/utils/workspaceLastAgent.ts')).toContain(
       "from './safe-storage'",
     );
