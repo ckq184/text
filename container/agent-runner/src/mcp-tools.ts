@@ -32,8 +32,6 @@ export interface McpContext {
   isHome: boolean;
   /** Whether this runtime is an interactive session of the main CKQClaw. */
   agentBuilderEnabled: boolean;
-  /** Host admitted Owner Profile capability for built-in CKQClaw in Home. */
-  ownerProfileEnabled: boolean;
   /** Public reply contract selected by the workspace. */
   interactionMode?: 'assistant' | 'proactive';
   isScheduledTask?: boolean;
@@ -135,34 +133,6 @@ export interface WorkspaceMemorySnapshot {
   };
 }
 
-export interface CkqclawOwnerProfileProjection {
-  workspaceJid: string;
-  preferredAddress: string | null;
-  revision: number | null;
-  onboarding: {
-    state: 'pending' | 'claimed' | 'completed' | 'skipped';
-    revision: number;
-    leaseOwner: string | null;
-    leaseToken: number | null;
-    leaseExpiresAt: string | null;
-    firstWakeAt?: string | null;
-  };
-}
-
-export interface CkqclawOwnerProfileTurnResult {
-  projection: CkqclawOwnerProfileProjection;
-  onboardingStatus:
-    | 'awaiting'
-    | 'known'
-    | 'cleared'
-    | 'skipped'
-    | 'unavailable';
-  firstWake?: boolean;
-  leaseAcquired?: boolean;
-  /** @deprecated Compatibility with pre-v66 test fixtures/results. */
-  newlyClaimed?: boolean;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -213,7 +183,6 @@ export function parseWorkspaceMemorySnapshot(
 }
 
 const WORKSPACE_MEMORY_RESULT_PREFIX = 'workspace_memory_result';
-const OWNER_PROFILE_RESULT_PREFIX = 'ckqclaw_owner_profile_result';
 
 async function callWorkspaceMemory(
   ctx: McpContext,
@@ -265,128 +234,6 @@ async function callWorkspaceMemory(
     );
   }
   return result;
-}
-
-async function callCkqclawOwnerProfile(
-  ctx: McpContext,
-  operation: 'get' | 'set' | 'clear' | 'skip' | 'ack_first_wake',
-  payload: Record<string, unknown>,
-  timeoutMs = 30_000,
-  inputTurnId: string | null | undefined = ctx.currentInputTurnId,
-): Promise<Record<string, unknown>> {
-  const tasksDir = path.join(ctx.workspaceIpc, 'tasks');
-  const requestId = newRequestId();
-  const request: Record<string, unknown> & { requestId: string } = {
-    ...payload,
-    type: 'ckqclaw_owner_profile',
-    operation,
-    requestId,
-    inputTurnId: inputTurnId || undefined,
-    sessionId: ctx.currentSessionId || undefined,
-    timestamp: new Date().toISOString(),
-  };
-  const auth = ctx.workspaceMemoryMutationAuth;
-  if (auth) {
-    request.runnerInstanceId = auth.runnerInstanceId;
-    request.mutationSignature = signWorkspaceMemoryMutation(
-      auth.secret,
-      {
-        groupFolder: ctx.groupFolder,
-        agentId: auth.agentId ?? null,
-        taskRunId: auth.taskRunId ?? null,
-      },
-      request,
-    );
-  }
-  const result = await pollIpcResult(
-    tasksDir,
-    request,
-    OWNER_PROFILE_RESULT_PREFIX,
-    timeoutMs,
-  );
-  if (!result.success) {
-    const code = typeof result.code === 'string' ? ` (${result.code})` : '';
-    throw new Error(
-      `${typeof result.error === 'string' ? result.error : 'Owner Profile request failed'}${code}`,
-    );
-  }
-  return result;
-}
-
-/**
- * Internal runner control-plane acknowledgement. This operation is
- * intentionally absent from createMcpTools(): the model can neither discover
- * nor invoke it, and the host additionally requires the exact active owner
- * turn plus the signed runner capability.
- */
-export async function acknowledgeCkqclawOwnerProfileFirstWake(
-  ctx: McpContext,
-  leaseToken: number,
-  inputTurnId: string,
-  timeoutMs: number = 5_000,
-): Promise<boolean> {
-  if (
-    !ctx.ownerProfileEnabled ||
-    !inputTurnId ||
-    !Number.isInteger(leaseToken) ||
-    leaseToken < 1
-  ) {
-    return false;
-  }
-  try {
-    const result = await callCkqclawOwnerProfile(
-      ctx,
-      'ack_first_wake',
-      { leaseToken },
-      timeoutMs,
-      inputTurnId,
-    );
-    return result.acknowledged === true || result.acknowledged === false;
-  } catch {
-    return false;
-  }
-}
-
-export async function fetchCkqclawOwnerProfileTurn(
-  ctx: McpContext,
-  timeoutMs: number = 5_000,
-  inputTurnId: string | null | undefined = ctx.currentInputTurnId,
-): Promise<CkqclawOwnerProfileTurnResult | null> {
-  if (!ctx.ownerProfileEnabled || !inputTurnId) return null;
-  try {
-    const result = await callCkqclawOwnerProfile(
-      ctx,
-      'get',
-      {},
-      timeoutMs,
-      inputTurnId,
-    );
-    if (!isRecord(result.projection)) return null;
-    const projection =
-      result.projection as unknown as CkqclawOwnerProfileProjection;
-    const onboardingStatus = result.onboardingStatus;
-    if (
-      typeof projection.workspaceJid !== 'string' ||
-      !isRecord(projection.onboarding) ||
-      !['awaiting', 'known', 'cleared', 'skipped', 'unavailable'].includes(
-        String(onboardingStatus),
-      )
-    ) {
-      return null;
-    }
-    return {
-      projection,
-      onboardingStatus:
-        onboardingStatus as CkqclawOwnerProfileTurnResult['onboardingStatus'],
-      firstWake:
-        result.firstWake === true ||
-        (result.firstWake === undefined && result.newlyClaimed === true),
-      leaseAcquired: result.leaseAcquired === true,
-    };
-  } catch {
-    // Fail closed: no profile projection is safer than stale/private data.
-    return null;
-  }
 }
 
 /**
@@ -2205,64 +2052,6 @@ Use the skills panel in the UI to find the skill ID (directory name, e.g. "memor
     );
   }
 
-  if (ctx.ownerProfileEnabled && !ctx.isScheduledTask && !ctx.currentTaskId) {
-    tools.push(
-      tool(
-        'ckqclaw_owner_profile',
-        'Read or update the actual owner’s preferred form of address in the built-in CKQClaw Home Workspace. This is a dedicated profile field, not generic Workspace Memory. Call get before changing an existing value; set and clear use optimistic concurrency and host-managed idempotency. Use skip only when the owner explicitly declines first-wake onboarding.',
-        {
-          action: z.enum(['get', 'set', 'clear', 'skip']),
-          preferred_address: z.string().min(1).max(200).optional(),
-          expected_revision: z.number().int().min(0).optional(),
-          expected_onboarding_revision: z.number().int().min(0).optional(),
-        },
-        async (args) => {
-          try {
-            if (args.action === 'set' && !args.preferred_address?.trim()) {
-              throw new Error('preferred_address is required for set');
-            }
-            if (
-              args.action === 'clear' &&
-              (!Number.isInteger(args.expected_revision) ||
-                (args.expected_revision ?? 0) < 1)
-            ) {
-              throw new Error(
-                'expected_revision from a preceding get is required for clear',
-              );
-            }
-            const payload: Record<string, unknown> = {
-              preferredAddress: args.preferred_address?.trim(),
-              expectedRevision: args.expected_revision,
-              expectedOnboardingRevision: args.expected_onboarding_revision,
-            };
-            if (args.action === 'set' || args.action === 'clear') {
-              payload.idempotencyKey = memoryIdempotencyKey(
-                undefined,
-                `${ctx.currentInputTurnId ?? 'turn'}:owner-profile:${args.action}:${args.expected_revision ?? 0}`,
-              );
-            }
-            const result = await callCkqclawOwnerProfile(
-              ctx,
-              args.action,
-              payload,
-            );
-            return workspaceMemoryToolResult(result);
-          } catch (err) {
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: err instanceof Error ? err.message : String(err),
-                },
-              ],
-              isError: true,
-            };
-          }
-        },
-      ),
-    );
-  }
-
   // Long-task continuation: only isolated scheduled-task rounds own a
   // tasks-run/{taskRunId}/ IPC namespace, so the contract is registered only
   // there. Interactive turns and group-mode prompts must not see it.
@@ -2341,14 +2130,7 @@ Use the skills panel in the UI to find the skill ID (directory name, e.g. "memor
   // supplies a workspace, owner, actor, or filesystem path: the host derives
   // all authorization and provenance from this IPC namespace.
   const memoryKindSchema = z.enum(['fact', 'decision', 'lesson', 'open_loop']);
-  const genericMemoryCanonicalKeySchema = z
-    .string()
-    .min(1)
-    .max(300)
-    .refine(
-      (value) => value.trim() !== 'ckqclaw.owner.preferred_address',
-      'Use ckqclaw_owner_profile for the reserved owner address field',
-    );
+  const memoryCanonicalKeySchema = z.string().min(1).max(300);
   const callMemoryTool = async (
     operation: 'search' | 'get' | 'create' | 'update' | 'delete',
     payload: Record<string, unknown>,
@@ -2415,7 +2197,7 @@ Use the skills panel in the UI to find the skill ID (directory name, e.g. "memor
           kind: memoryKindSchema,
           title: z.string().min(1).max(200),
           content: z.string().min(1).max(20_000),
-          canonical_key: genericMemoryCanonicalKeySchema.optional(),
+          canonical_key: memoryCanonicalKeySchema.optional(),
           importance: z.number().min(0).max(1).optional(),
           confidence: z.number().min(0).max(1).optional(),
           valid_from: z.string().datetime().optional(),
@@ -2449,7 +2231,7 @@ Use the skills panel in the UI to find the skill ID (directory name, e.g. "memor
           kind: memoryKindSchema.optional(),
           title: z.string().min(1).max(200).optional(),
           content: z.string().min(1).max(20_000).optional(),
-          canonical_key: genericMemoryCanonicalKeySchema.nullable().optional(),
+          canonical_key: memoryCanonicalKeySchema.nullable().optional(),
           importance: z.number().min(0).max(1).optional(),
           confidence: z.number().min(0).max(1).optional(),
           valid_from: z.string().datetime().nullable().optional(),

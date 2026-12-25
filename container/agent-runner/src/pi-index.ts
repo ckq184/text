@@ -23,13 +23,10 @@ import {
   type IpcInputMessage,
 } from './ipc-delivery.js';
 import {
-  acknowledgeCkqclawOwnerProfileFirstWake,
   createMcpTools,
-  fetchCkqclawOwnerProfileTurn,
   fetchWorkspaceMemorySnapshot,
   type McpContext,
 } from './mcp-tools.js';
-import { loadCkqclawOwnerProfileTurnContext } from './owner-profile-context.js';
 import { loadWorkspaceMemoryTurnContext } from './workspace-memory-context.js';
 import { buildCkqclawPromptPlan } from './prompt-plan.js';
 import { resolveContextWindowOverride } from './context-window.js';
@@ -267,10 +264,6 @@ function buildSystemPrompt(input: ContainerInput, ctx: McpContext): string {
     platformIdentity: input.agentProfile?.isDefault
       ? loadPrompt('identity.ckqclaw.md')
       : undefined,
-    platformBootstrap:
-      input.agentProfile?.isDefault && input.ckqclawOwnerProfileEnabled
-        ? loadPrompt('bootstrap.ckqclaw.md')
-        : undefined,
     agentIdentity: identity
       ? `<agent-identity profile_id="${input.agentProfile?.id}"><profile-prompt>${identity}</profile-prompt></agent-identity>`
       : undefined,
@@ -321,18 +314,14 @@ async function runTurn(
   interrupted: boolean;
   pending: IpcInputMessage[];
 }> {
-  const [memory, owner] = await Promise.all([
-    loadWorkspaceMemoryTurnContext(prompt, (query) =>
-      fetchWorkspaceMemorySnapshot(ctx, query),
-    ),
-    loadCkqclawOwnerProfileTurnContext(() => fetchCkqclawOwnerProfileTurn(ctx)),
-  ]);
+  const memory = await loadWorkspaceMemoryTurnContext(prompt, (query) =>
+    fetchWorkspaceMemorySnapshot(ctx, query),
+  );
   if (!memory.snapshot)
     logWarn(
       'Workspace memory snapshot unavailable; continuing without durable memory context',
     );
   const turnPrompt = [
-    owner.block,
     memory.block,
     formatChannelTurnContextForPrompt(input.channelContext),
     prompt,
@@ -358,7 +347,6 @@ async function runTurn(
   activeInputTurnId =
     latestIpcDeliveryId(initialMessages) || input.turnId || generateTurnId();
   ctx.currentInputTurnId = activeInputTurnId;
-  let firstWakeAcknowledgementStarted = false;
   const result = await runPiQueryAttempt({
     runtime,
     sessionOptions: {
@@ -422,25 +410,6 @@ async function runTurn(
             queryRunId: input.queryRunId,
           }),
         };
-      }
-      if (
-        !firstWakeAcknowledgementStarted &&
-        owner.result?.firstWake === true &&
-        output.streamEvent?.eventType === 'text_delta'
-      ) {
-        const leaseToken = owner.result.projection.onboarding.leaseToken;
-        firstWakeAcknowledgementStarted = true;
-        if (
-          typeof leaseToken === 'number' &&
-          Number.isInteger(leaseToken) &&
-          leaseToken > 0
-        ) {
-          void acknowledgeCkqclawOwnerProfileFirstWake(
-            ctx,
-            leaseToken,
-            activeInputTurnId || input.turnId || generateTurnId(),
-          ).catch(() => undefined);
-        }
       }
       if (input.interactionMode === 'proactive' && output.result) {
         writeOutput({
@@ -513,7 +482,6 @@ async function main(): Promise<void> {
     groupFolder: input.groupFolder,
     isHome: input.isHome ?? input.isMain ?? false,
     agentBuilderEnabled: input.agentBuilderEnabled ?? false,
-    ownerProfileEnabled: input.ckqclawOwnerProfileEnabled === true,
     interactionMode: input.interactionMode ?? 'assistant',
     isScheduledTask: input.isScheduledTask === true,
     currentTaskId: input.messageTaskId ?? null,

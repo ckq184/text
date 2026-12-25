@@ -51,14 +51,13 @@ describe('route-test user helper centralization contract', () => {
     ).toEqual([]);
   });
 
-  test('the shared helper exports all five named variants', () => {
+  test('the shared helper exports all named variants', () => {
     const helper = fs.readFileSync(
       path.join(repoRoot, 'tests/helpers/route-test-user.ts'),
       'utf8',
     );
     for (const name of [
       'asRouteTestUser',
-      'asOwnerProfileRouteUser',
       'asSystemSettingsTestUser',
       'asInteractionTestUser',
       'asMemoryRouteTestUser',

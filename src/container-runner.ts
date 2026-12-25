@@ -67,7 +67,6 @@ import {
   revokeWorkspaceMemoryWriteCapability,
   type WorkspaceMemoryCapabilityScope,
 } from './workspace-memory-capability.js';
-import { releaseCkqclawOwnerIntroductionLease } from './owner-profile-store.js';
 import {
   deleteSession,
   getActiveAccount,
@@ -195,9 +194,6 @@ export interface ContainerInput {
     modelConfigId?: string | null;
     runtimePolicy?: AgentProfileRuntimePolicy;
   };
-  /** Structural capability only; exact owner authorization is re-evaluated by
-   * the host for every dedicated IPC request, including warm turns. */
-  ckqclawOwnerProfileEnabled?: boolean;
   /** Host-derived capability flag for main-CKQClaw interactive sessions. */
   agentBuilderEnabled?: boolean;
   agentId?: string;
@@ -1174,14 +1170,6 @@ function releaseRunResources(
   providerId: string | null | undefined,
 ): void {
   revokeWorkspaceMemoryWriteCapability(scope, runnerInstanceId);
-  try {
-    releaseCkqclawOwnerIntroductionLease(runnerInstanceId);
-  } catch (err) {
-    logger.warn(
-      { err, runnerInstanceId },
-      'Failed to release Owner Profile introduction lease',
-    );
-  }
   if (providerId) {
     providerPool.releaseSession(providerId);
   }

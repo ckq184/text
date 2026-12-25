@@ -87,10 +87,6 @@ export type IpcTaskRequest = {
   timestamp?: string;
   runnerInstanceId?: string;
   mutationSignature?: string;
-  // Dedicated built-in CKQClaw Owner Profile facade.
-  preferredAddress?: string;
-  expectedOnboardingRevision?: number;
-  leaseToken?: number;
   // For the main CKQClaw's conversational Agent Builder
   profileId?: string;
   draftId?: string;
@@ -187,7 +183,6 @@ export async function processTaskIpcImpl(
     requireAgentBuilderActorImpl({
       data,
       sourceGroup,
-      sourceGroupEntry,
       ipcAgentId,
       ipcTaskId,
       getRegisteredGroups,
@@ -221,19 +216,15 @@ export async function processTaskIpcImpl(
   }
 
   switch (data.type) {
-    case 'ckqclaw_owner_profile':
     case 'workspace_memory':
       await processIpcMemoryOwnerOps({
         writeTaskResult,
         SAFE_REQUEST_ID_RE,
         data,
         sourceGroup,
-        sourceGroupEntry,
         tasksDir,
         ipcAgentId,
         ipcTaskId,
-        isHome,
-        getRegisteredGroups,
       });
       break;
 

@@ -345,7 +345,6 @@ describe('each converged helper family has exactly one implementation', () => {
     expect(filesDefining('requireDatabase')).toEqual(['src/store-helpers.ts']);
     for (const store of [
       'src/memory-store.ts',
-      'src/owner-profile-store.ts',
       'src/channel-reliability-store.ts',
     ]) {
       expect(read(store), store).not.toMatch(/function\s+nowIso\s*\(/);
@@ -362,8 +361,8 @@ describe('each converged helper family has exactly one implementation', () => {
     expect(() => requireDatabase(null, 'Workspace memory')).toThrow(
       'Workspace memory store is not initialized',
     );
-    expect(() => requireDatabase(undefined, 'Owner Profile')).toThrow(
-      'Owner Profile store is not initialized',
+    expect(() => requireDatabase(undefined, 'Workspace memory')).toThrow(
+      'Workspace memory store is not initialized',
     );
     expect(() => requireDatabase(null, 'Channel reliability')).toThrow(
       'Channel reliability store is not initialized',

@@ -51,7 +51,6 @@ import {
   bindWorkspaceMemoryDatabase,
   createWorkspaceMemorySchema,
 } from './memory-store.js';
-import { bindOwnerProfileDatabase } from './owner-profile-store.js';
 import { ensureCoreTables } from './db-schema/core-tables.js';
 import { ensureAuthTables } from './db-schema/auth-tables.js';
 import {
@@ -713,7 +712,6 @@ export function closeDatabase(): void {
   resetUserStatementCaches();
   bindChannelReliabilityDatabase(null);
   bindWorkspaceMemoryDatabase(null);
-  bindOwnerProfileDatabase(null);
   if (db) {
     db.close();
   }

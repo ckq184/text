@@ -50,7 +50,7 @@ describe('Agent Builder runtime scope contract', () => {
     const actorGate = section(
       memoryOwnerOps,
       'export function requireAgentBuilderActorImpl',
-      'export function requireOwnerProfileActorImpl',
+      'export interface IpcMemoryOwnerOpsInput',
     );
     expect(actorGate).toMatch(/getAgentBuilderRuntimeRejection/);
     expect(actorGate).toMatch(

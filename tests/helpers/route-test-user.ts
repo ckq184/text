@@ -10,7 +10,6 @@
  * - asRouteTestUser：变体 1（CKQCLAW_TEST_USER_ID/ROLE；host-mount 扩展
  *   第二参 status，仅在显式传入时设置 CKQCLAW_TEST_USER_STATUS——
  *   变体 1 原文件从不触碰该键）；
- * - asOwnerProfileRouteUser：变体 2（CKQCLAW_OWNER_PROFILE_ROUTE_*）；
  * - asSystemSettingsTestUser：变体 3（CKQCLAW_TEST_ROLE）；
  * - asInteractionTestUser：计划外第 4 迷你变体（CKQCLAW_INTERACTION_TEST_USER，
  *   基线后新增，台账留痕）；
@@ -25,11 +24,6 @@ export function asRouteTestUser(
   process.env.CKQCLAW_TEST_USER_ID = userId;
   process.env.CKQCLAW_TEST_USER_ROLE = 'admin';
   if (status !== undefined) process.env.CKQCLAW_TEST_USER_STATUS = status;
-}
-
-export function asOwnerProfileRouteUser(id: string): void {
-  process.env.CKQCLAW_OWNER_PROFILE_ROUTE_USER = id;
-  process.env.CKQCLAW_OWNER_PROFILE_ROUTE_ROLE = 'admin';
 }
 
 export function asSystemSettingsTestUser(): void {

@@ -12,44 +12,6 @@ import {
   deleteWorkspaceMemoryData,
   resetWorkspaceMemoryData,
 } from '../memory-store.js';
-import { CKQCLAW_OWNER_INTRODUCTION_FLOW_KEY } from '../owner-profile-store.js';
-
-/**
- * Clear all knowledge owned by a retained workspace during a content rebuild.
- * The generic Memory lineage and the hidden Home Owner Profile lifecycle are
- * reset atomically, while the workspace identity/configuration remains intact.
- */
-function resetWorkspaceKnowledgeForRebuild(workspaceJid: string): void {
-  getDatabase().transaction(() => {
-    const workspace = getDatabase()
-      .prepare('SELECT is_home FROM workspaces WHERE jid = ?')
-      .get(workspaceJid) as { is_home: number } | undefined;
-    if (!workspace) {
-      throw new Error(`Workspace not found: ${workspaceJid}`);
-    }
-
-    resetWorkspaceMemoryData(workspaceJid);
-    getDatabase()
-      .prepare(
-        `DELETE FROM workspace_onboarding_states
-       WHERE workspace_jid = ? AND flow_key = ?`,
-      )
-      .run(workspaceJid, CKQCLAW_OWNER_INTRODUCTION_FLOW_KEY);
-
-    if (workspace.is_home === 1) {
-      const at = new Date().toISOString();
-      getDatabase()
-        .prepare(
-          `INSERT INTO workspace_onboarding_states (
-          workspace_jid, flow_key, state, revision, lease_owner, lease_token,
-          lease_expires_at, first_wake_at, completed_at, skipped_at,
-          created_at, updated_at
-        ) VALUES (?, ?, 'pending', 0, NULL, 0, NULL, NULL, NULL, NULL, ?, ?)`,
-        )
-        .run(workspaceJid, CKQCLAW_OWNER_INTRODUCTION_FLOW_KEY, at, at);
-    }
-  })();
-}
 
 class WorkspaceRebuildPersistentStateError extends Error {
   constructor(
@@ -166,7 +128,7 @@ export function rebuildWorkspacePersistentState(input: {
       }
 
       for (const workspaceJid of workspaceJids) {
-        resetWorkspaceKnowledgeForRebuild(workspaceJid);
+        resetWorkspaceMemoryData(workspaceJid);
         getDatabase()
           .prepare('DELETE FROM im_context_bindings WHERE workspace_jid = ?')
           .run(workspaceJid);

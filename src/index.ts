@@ -176,7 +176,6 @@ import {
   restorePromotingFollowUp,
   updateQueuedFollowUpContent,
 } from './db.js';
-import { isCkqclawOwnerProfileRuntimeStructurallyEligible } from './ckqclaw-bootstrap.js';
 import { grantWorkspaceMemoryTurnToCurrentRunner } from './workspace-memory-capability.js';
 import {
   buildDetachedWorkspaceUpdate,
@@ -1488,23 +1487,6 @@ function toContainerAgentProfile(
     modelConfigId: profile.model_config_id,
     runtimePolicy: profile.runtime_policy,
   };
-}
-
-function isCkqclawOwnerProfileRuntimeEligible(input: {
-  group: RegisteredGroup;
-  profile: AgentProfile | undefined;
-  turnId?: string;
-  isScheduledTask?: boolean;
-  runtimeAgentId?: string | null;
-  runtimeAgentKind?: 'task' | 'conversation' | 'spawn' | null;
-}): boolean {
-  return isCkqclawOwnerProfileRuntimeStructurallyEligible({
-    isHome: input.group.is_home === true,
-    isDefaultProfile: input.profile?.is_default === true,
-    isScheduledTask: input.isScheduledTask,
-    runtimeAgentId: input.runtimeAgentId,
-    runtimeAgentKind: input.runtimeAgentKind,
-  });
 }
 
 function hasSessionAgentProfileMismatch(
@@ -5496,8 +5478,6 @@ interface RunAgentTurnOptions {
   onNewSessionId: (sessionId: string) => void;
   /** B 侧按 agent.kind 预解析的 interactionMode；A 缺省按 'main' 解析。 */
   interactionMode?: InteractionMode;
-  /** B 侧预计算的 owner-profile 资格（公式含 runtimeAgentId/Kind 与 task_id）。 */
-  ckqclawOwnerProfileEnabled?: boolean;
   /** B 侧 agent.kind；驱动 agentBuilderEnabled 公式（conversation 守卫）。 */
   agentKind?: 'spawn' | 'conversation';
 }
@@ -5557,14 +5537,6 @@ async function runAgent(
         });
       };
   const containerAgentProfile = toContainerAgentProfile(resolvedAgentProfile);
-  const ckqclawOwnerProfileEnabled =
-    turnOptions?.ckqclawOwnerProfileEnabled ??
-    isCkqclawOwnerProfileRuntimeEligible({
-      group,
-      profile: resolvedAgentProfile,
-      turnId,
-      isScheduledTask: Boolean(messageTaskId),
-    });
 
   // Update tasks snapshot for container to read (filtered by group)
   const tasks = getAllTasks();
@@ -5651,7 +5623,6 @@ async function runAgent(
     channelContext,
     isMain: isHome,
     isHome,
-    ckqclawOwnerProfileEnabled,
     agentBuilderEnabled,
     images,
     messageTaskId,
@@ -7953,14 +7924,6 @@ async function processAgentConversation(
         agentChannelOutboxScope,
       );
     }
-    const ckqclawOwnerProfileEnabled = isCkqclawOwnerProfileRuntimeEligible({
-      group: effectiveGroup,
-      profile: agentProfile,
-      turnId: lastProcessed.id,
-      isScheduledTask: Boolean(lastProcessed.task_id),
-      runtimeAgentId: agentId,
-      runtimeAgentKind: agent.kind,
-    });
     const runnerOutcome = await runAgent(
       effectiveGroup,
       prompt,
@@ -7984,7 +7947,6 @@ async function processAgentConversation(
           });
         },
         interactionMode,
-        ckqclawOwnerProfileEnabled,
         agentKind: agent.kind,
       },
     );

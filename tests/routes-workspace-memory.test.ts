@@ -47,14 +47,6 @@ const memoryRoutes = (await import('../src/routes/memory.js')).default;
 const memoryService = await import('../src/memory-service.js');
 const memoryStore = await import('../src/memory-store.js');
 
-/**
- * THESIS-26：hasRecallableWorkspaceMemoryCanonicalKey 已删；改用按保留键查询
- * 的只读访问器。listWorkspaceMemoryItems 会排除保留键，不能用它做该断言。
- */
-function readReservedOwnerAddressItem(workspaceJid: string) {
-  return memoryStore.getCkqclawOwnerAddressMemoryItem(workspaceJid).item;
-}
-
 const WORKSPACE_A = 'web:memory-a';
 const WORKSPACE_B = 'web:memory-b';
 
@@ -121,17 +113,40 @@ afterAll(() => {
 });
 
 describe('Workspace Memory v2 routes', () => {
-  test('generic memory route cannot write the reserved Owner Profile key', async () => {
-    expect(readReservedOwnerAddressItem(WORKSPACE_A)).toBeNull();
-    const created = await create(WORKSPACE_A, '主人希望被称为小何', {
-      title: '主人称呼',
-      canonicalKey: memoryStore.CKQCLAW_OWNER_PREFERRED_ADDRESS_CANONICAL_KEY,
-    });
-    expect(created).toMatchObject({
-      status: 400,
-      body: { error: 'reserved_canonical_key' },
-    });
-    expect(readReservedOwnerAddressItem(WORKSPACE_A)).toBeNull();
+  test('an owner address hidden by an older version becomes an ordinary memory', async () => {
+    const key = 'ckqclaw.owner.preferred_address';
+    const created = await create(WORKSPACE_A, '小何', { canonicalKey: key });
+    expect(created.status).toBe(201);
+    const id = created.body.item.id;
+
+    // 还原旧版本留下的表和唯一索引，再按升级后的方式重新打开。
+    db.closeDatabase();
+    const raw = new Database(path.join(storeDir, 'messages.db'));
+    raw.exec(`
+      CREATE TABLE workspace_memory_platform_items (
+        item_id TEXT PRIMARY KEY,
+        namespace TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (item_id) REFERENCES workspace_memory_items(id) ON DELETE CASCADE
+      );
+      CREATE UNIQUE INDEX idx_workspace_memory_owner_address_unique
+        ON workspace_memory_items(store_id, canonical_key)
+        WHERE canonical_key = '${key}';
+    `);
+    raw
+      .prepare(
+        "INSERT INTO workspace_memory_platform_items VALUES (?, 'ckqclaw.owner-profile', '2026-01-01')",
+      )
+      .run(id);
+    raw.close();
+    db.initDatabase();
+
+    const listed = await request(route(WORKSPACE_A));
+    expect(listed.body.items).toMatchObject([{ id, content: '小何' }]);
+    expect(
+      (await create(WORKSPACE_A, '何老师', { canonicalKey: key })).status,
+    ).toBe(201);
+    expect(() => db.deleteGroupData(WORKSPACE_A, 'memory-a')).not.toThrow();
   });
 
   test('a workspace that does not exist is 404 on every memory route', async () => {

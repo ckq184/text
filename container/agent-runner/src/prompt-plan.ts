@@ -51,7 +51,6 @@ export interface PromptPlan {
 
 export interface CkqclawPromptSources {
   platformIdentity?: string;
-  platformBootstrap?: string;
   agentIdentity?: string;
   interaction: string;
   security: string;
@@ -174,19 +173,6 @@ export function buildCkqclawPromptPlan(
       required: true,
       condition: 'built-in default CKQClaw AgentProfile',
       text: wrap('platform-identity', sources.platformIdentity),
-    });
-  }
-
-  if (sources.platformBootstrap) {
-    inputs.push({
-      id: 'bootstrap.ckqclaw',
-      version: 1,
-      scope: 'main',
-      owner: 'platform',
-      required: false,
-      condition:
-        'built-in CKQClaw Home runtime; each turn follows the host-authoritative owner-profile block',
-      text: wrap('platform-bootstrap', sources.platformBootstrap),
     });
   }
 

@@ -27,7 +27,6 @@ function setup() {
     groupFolder: 'workspace',
     isHome: true,
     agentBuilderEnabled: true,
-    ownerProfileEnabled: false,
     workspaceIpc: root,
     workspaceGroup: root,
   };

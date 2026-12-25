@@ -28,7 +28,6 @@ function makeContext(overrides: Partial<McpContext> = {}): {
     groupFolder: 'workspace',
     isHome: false,
     agentBuilderEnabled: false,
-    ownerProfileEnabled: false,
     isScheduledTask: true,
     currentTaskId: 'task-1',
     currentInputTurnId: 'turn-1',

@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 
 /**
  * Tiny shared helpers for the SQLite-backed stores
- * (memory-store / owner-profile-store / channel-reliability-store).
+ * (memory-store / channel-reliability-store).
  *
  * The error text below is contract — existing callers and tests match on the
  * exact "<store label> store is not initialized" wording.

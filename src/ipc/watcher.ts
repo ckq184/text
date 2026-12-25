@@ -578,7 +578,6 @@ export function runIpcWatcher(deps: IpcWatcherDeps): void {
           'agent_profile_publish_result_',
           'agent_profile_discard_result_',
           'workspace_memory_result_',
-          'ckqclaw_owner_profile_result_',
           'feishu_capability_result_',
         ];
         const isResultFile = (name: string) =>

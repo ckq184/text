@@ -5,7 +5,6 @@ describe('agent-runner system prompt composition order', () => {
   test('Agent identity leads platform workspace/context material', () => {
     const plan = buildCkqclawPromptPlan({
       platformIdentity: 'CKQClaw',
-      platformBootstrap: 'first wake',
       agentIdentity: 'identity',
       interaction: 'interaction',
       security: 'security',
@@ -13,7 +12,6 @@ describe('agent-runner system prompt composition order', () => {
     });
     expect(plan.blocks.map((block) => block.id)).toEqual([
       'identity.ckqclaw',
-      'bootstrap.ckqclaw',
       'agent-profile',
       'interaction',
       'security-rules',

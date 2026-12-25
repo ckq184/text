@@ -52,7 +52,6 @@ vi.mock('../src/web.js', () => ({
 const db = await import('../src/db.js');
 const { cancelTaskRunNow } = await import('../src/task-scheduler.js');
 const memoryStore = await import('../src/memory-store.js');
-const ownerProfile = await import('../src/owner-profile-store.js');
 const webContext = await import('../src/web-context.js');
 const groupRoutes = (await import('../src/routes/groups.js')).default;
 
@@ -105,7 +104,7 @@ afterAll(() => {
 });
 
 describe('POST /:jid/clear-history workspace rebuild', () => {
-  test('replaces Workspace Memory and Home Owner Profile with a clean slate', async () => {
+  test('replaces Workspace Memory with a clean slate', async () => {
     db.setRegisteredGroup(JID, {
       name: 'Rebuild Memory',
       folder: FOLDER,
@@ -146,19 +145,9 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
       reason: 'Prepare a tombstone for the regression test',
       context,
     });
-    ownerProfile.setCkqclawOwnerPreferredAddress({
-      workspaceJid: JID,
-      preferredAddress: '小何',
-      expectedRevision: 0,
-      context,
-    });
 
     const oldStore = readMemoryStore(JID);
     expect(oldStore?.revision).toBeGreaterThan(0);
-    expect(ownerProfile.getCkqclawOwnerProfileProjection(JID)).toMatchObject({
-      preferredAddress: '小何',
-      onboarding: { state: 'completed' },
-    });
 
     const taskNextRun = new Date(Date.now() + 60_000).toISOString();
     db.createTask({
@@ -252,15 +241,6 @@ describe('POST /:jid/clear-history workspace rebuild', () => {
         code: 'item_not_found',
       }),
     );
-    expect(ownerProfile.getCkqclawOwnerProfileProjection(JID)).toMatchObject({
-      preferredAddress: null,
-      revision: null,
-      onboarding: {
-        state: 'pending',
-        revision: 0,
-        firstWakeAt: null,
-      },
-    });
 
     expect(db.getTaskById(task.id)).toMatchObject({
       id: task.id,

@@ -246,9 +246,6 @@ export interface ContainerInput {
     /** Opaque host-normalized policy; retained only for runtime provenance. */
     runtimePolicy?: unknown;
   };
-  /** Structural capability; the host re-authorizes the actual sender on every
-   * cold/warm Owner Profile IPC request. */
-  ckqclawOwnerProfileEnabled?: boolean;
   /** Host-derived capability flag. True only for an interactive session whose
    * effective top-level AgentProfile is the built-in main CKQClaw. */
   agentBuilderEnabled?: boolean;

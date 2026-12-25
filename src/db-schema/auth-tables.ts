@@ -1,16 +1,9 @@
 import type { DbMigrationContext } from './context.js';
-import { enforceCkqclawOwnerAddressCanonicalInvariant } from '../memory-store.js';
-import {
-  bindOwnerProfileDatabase,
-  createOwnerProfileSchema,
-  reconcileLegacyOwnerProfileMemory,
-} from '../owner-profile-store.js';
 
-// 认证表族（users/user_sessions/user_pinned_groups）与 Owner Profile 的创建/绑定。
-// Owner Profile 只对 rawSchemaVersionBeforeInit < 66 的旧库补建；全新库走 else 分支。
+// 认证表族（users/user_sessions/user_pinned_groups）的创建。
 
 export function ensureAuthTables(ctx: DbMigrationContext): void {
-  const { db, rawSchemaVersionBeforeInit } = ctx;
+  const { db } = ctx;
   // Auth tables
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -59,21 +52,4 @@ export function ensureAuthTables(ctx: DbMigrationContext): void {
       PRIMARY KEY (user_id, jid)
     );
   `);
-
-  // v65 -> v66: CKQClaw Owner Profile remains a reserved Workspace Memory
-  // item; this table tracks only its one-shot onboarding lifecycle. Duplicate
-  // legacy items must be reconciled before the reserved-key unique index is
-  // installed.
-  createOwnerProfileSchema(db);
-  bindOwnerProfileDatabase(db);
-  if (
-    rawSchemaVersionBeforeInit !== null &&
-    Number(rawSchemaVersionBeforeInit) < 66
-  ) {
-    reconcileLegacyOwnerProfileMemory();
-  } else {
-    // Fresh and already-v66 databases need the structural invariant, but must
-    // not re-run legacy sentinel inference on every normal restart.
-    enforceCkqclawOwnerAddressCanonicalInvariant();
-  }
 }

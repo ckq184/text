@@ -27,7 +27,6 @@ const REQUIRED_FILES = [
   'delivery-contract.proactive.md',
   'memory-system.workspace.md',
   'identity.ckqclaw.md',
-  'bootstrap.ckqclaw.md',
 ];
 
 const REQUIRED_CHANNELS = ['feishu', 'qq', 'wechat'];
@@ -107,13 +106,9 @@ describe('prompts/ files', () => {
     );
   });
 
-  test('built-in CKQClaw identity and one-shot owner bootstrap are explicit', () => {
+  test('built-in CKQClaw identity is explicit', () => {
     const identity = fs.readFileSync(
       path.join(PROMPTS_DIR, 'identity.ckqclaw.md'),
-      'utf-8',
-    );
-    const bootstrap = fs.readFileSync(
-      path.join(PROMPTS_DIR, 'bootstrap.ckqclaw.md'),
       'utf-8',
     );
 
@@ -126,10 +121,6 @@ describe('prompts/ files', () => {
     expect(identity).toContain('按以下固定口径回答');
     expect(identity).toContain('具体模型与型号我在会话内读不到');
     expect(identity).toContain('协议兼容层的名字');
-    expect(bootstrap).toContain('刚醒来/刚刚启动');
-    expect(bootstrap).toContain('ckqclaw.owner.preferred_address');
-    expect(bootstrap).toContain('ckqclaw_owner_profile');
-    expect(bootstrap).toContain('禁止用通用 `workspace_memory_*`');
   });
 
   test('reply-mode contracts are explicit delivery rules, not identity prompts', () => {

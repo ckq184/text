@@ -9,7 +9,6 @@ describe('CKQClaw PromptPlan', () => {
   test('keeps identity first and includes only capabilities that are active', () => {
     const plan = buildCkqclawPromptPlan({
       platformIdentity: 'built-in CKQClaw identity',
-      platformBootstrap: 'first wake',
       agentIdentity: '<agent-identity>MAIN_MARKER</agent-identity>',
       interaction: 'interaction',
       security: 'security',
@@ -22,7 +21,6 @@ describe('CKQClaw PromptPlan', () => {
 
     expect(plan.blocks.map((block) => block.id)).toEqual([
       'identity.ckqclaw',
-      'bootstrap.ckqclaw',
       'agent-profile',
       'interaction',
       'security-rules',
@@ -44,11 +42,6 @@ describe('CKQClaw PromptPlan', () => {
       required: true,
     });
     expect(plan.blocks[1]).toMatchObject({
-      owner: 'platform',
-      scope: 'main',
-      required: false,
-    });
-    expect(plan.blocks[2]).toMatchObject({
       owner: 'agent_profile',
       scope: 'main',
       required: false,
@@ -58,7 +51,7 @@ describe('CKQClaw PromptPlan', () => {
     );
   });
 
-  test('does not inject built-in identity or bootstrap into a custom Agent', () => {
+  test('does not inject built-in identity into a custom Agent', () => {
     const plan = buildCkqclawPromptPlan({
       agentIdentity: 'custom identity',
       interaction: 'interaction',
