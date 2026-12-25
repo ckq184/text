@@ -2,7 +2,6 @@ import {
   Gauge,
   Info,
   MessageSquare,
-  Palette,
   Shield,
   ShieldCheck,
   Bot,
@@ -43,11 +42,6 @@ const accountItems: NavItem[] = [
 ];
 
 const systemItems: NavItem[] = [
-  {
-    key: 'appearance',
-    label: '常规与品牌',
-    icon: <Palette className="size-4" />,
-  },
   {
     key: 'claude',
     label: '模型配置',

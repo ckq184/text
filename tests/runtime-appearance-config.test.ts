@@ -17,9 +17,8 @@ afterAll(() => {
 });
 
 describe('system brand migration', () => {
-  test('updates the site name without erasing legacy bot appearance data', () => {
+  test('ignores a saved site name and keeps the main Agent appearance', () => {
     runtime.saveAppearanceConfig({
-      appName: 'Before',
       aiName: 'Legacy bot',
       aiAvatarEmoji: '🦀',
       aiAvatarColor: '#123456',
@@ -27,8 +26,13 @@ describe('system brand migration', () => {
       aiAvatarMode: 'brand',
     });
 
-    expect(runtime.saveAppearanceConfig({ appName: 'Team Claw' })).toEqual({
-      appName: 'Team Claw',
+    const file = path.join(tmpDir, 'config', 'appearance.json');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(saved).not.toHaveProperty('appName');
+    fs.writeFileSync(file, JSON.stringify({ ...saved, appName: 'Team Claw' }));
+
+    expect(runtime.getAppearanceConfig()).toEqual({
+      appName: 'CKQClaw',
       aiName: 'Legacy bot',
       aiAvatarEmoji: '🦀',
       aiAvatarColor: '#123456',

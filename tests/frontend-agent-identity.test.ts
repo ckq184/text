@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
-import { AppearanceConfigSchema } from '../src/schemas.js';
 import { resolveAgentDisplayIdentity } from '../web/src/utils/agent-identity.js';
 
 const root = process.cwd();
@@ -57,20 +56,8 @@ describe('frontend identity ownership', () => {
     });
   });
 
-  test('accepts a system-brand-only appearance update', () => {
-    expect(
-      AppearanceConfigSchema.safeParse({ appName: 'Team Claw' }).success,
-    ).toBe(true);
-    expect(AppearanceConfigSchema.safeParse({ appName: '' }).success).toBe(
-      false,
-    );
-  });
-
   test('removes legacy bot appearance editors and reads from chat rendering', () => {
     const profile = read('web/src/components/settings/ProfileSection.tsx');
-    const appearance = read(
-      'web/src/components/settings/AppearanceSection.tsx',
-    );
     const chatSources = [
       'web/src/components/chat/MessageBubble.tsx',
       'web/src/components/chat/MessageList.tsx',
@@ -80,7 +67,6 @@ describe('frontend identity ownership', () => {
       .join('\n');
 
     expect(profile).not.toContain('我的机器人');
-    expect(appearance).not.toContain('AI 默认外观');
     expect(chatSources).not.toMatch(/ai_name/);
     expect(chatSources.match(/\.\.\.mainAvatarOptions\(/g)).toHaveLength(3);
   });

@@ -40,33 +40,11 @@ export interface SkillDetail extends Skill {
   content: string;
 }
 
-export interface SearchResult {
-  package: string;
-  url: string;
-  description?: string;
-  installs?: number;
-  skillId?: string;
-  source?: string;
-}
-
-interface SearchResultDetail {
-  description: string;
-  skillName?: string;
-  readme?: string;
-  installs: string;
-  age: string;
-  features: string[];
-}
-
 interface SkillsState {
   skills: Skill[];
   loading: boolean;
   error: string | null;
   installing: boolean;
-  searching: boolean;
-  searchResults: SearchResult[];
-  searchDetails: Record<string, SearchResultDetail | null>;
-  searchDetailLoading: Record<string, boolean>;
 
   loadSkills: () => Promise<void>;
   toggleSkill: (id: string, enabled: boolean) => Promise<void>;
@@ -82,8 +60,6 @@ interface SkillsState {
   reinstallSkill: (id: string) => Promise<void>;
   deleteAllUserSkills: () => Promise<number>;
   getSkillDetail: (sourceKey: string) => Promise<SkillDetail>;
-  searchSkills: (query: string) => Promise<void>;
-  fetchSearchDetail: (result: SearchResult) => Promise<void>;
 }
 
 /** 安装类操作：期间标记 installing，成功后重新加载，失败时记下错误再抛出。 */
@@ -110,10 +86,6 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
   loading: false,
   error: null,
   installing: false,
-  searching: false,
-  searchResults: [],
-  searchDetails: {},
-  searchDetailLoading: {},
 
   loadSkills: async () => {
     set({ loading: true });
@@ -229,60 +201,5 @@ export const useSkillsStore = create<SkillsState>((set, get) => ({
       `/api/skills/${encodeURIComponent(id)}?source=${encodeURIComponent(source)}`,
     );
     return data.skill;
-  },
-
-  searchSkills: async (query: string) => {
-    set({
-      searching: true,
-      searchResults: [],
-      searchDetails: {},
-      searchDetailLoading: {},
-    });
-    try {
-      const data = await api.get<{ results: SearchResult[] }>(
-        `/api/skills/search?q=${encodeURIComponent(query)}`,
-      );
-      set({ searching: false, searchResults: data.results });
-    } catch {
-      set({ searching: false, searchResults: [] });
-    }
-  },
-
-  fetchSearchDetail: async (result: SearchResult) => {
-    const key = result.package;
-    const { searchDetails, searchDetailLoading } = get();
-    if (key in searchDetails || searchDetailLoading[key]) return;
-
-    set({ searchDetailLoading: { ...get().searchDetailLoading, [key]: true } });
-    try {
-      // Use source/skillId params if available (new API), fallback to url
-      const params =
-        result.source && result.skillId
-          ? `source=${encodeURIComponent(result.source)}&skillId=${encodeURIComponent(result.skillId)}`
-          : result.url
-            ? `url=${encodeURIComponent(result.url)}`
-            : '';
-
-      if (!params) {
-        set({
-          searchDetails: { ...get().searchDetails, [key]: null },
-          searchDetailLoading: { ...get().searchDetailLoading, [key]: false },
-        });
-        return;
-      }
-
-      const data = await api.get<{ detail: SearchResultDetail | null }>(
-        `/api/skills/search/detail?${params}`,
-      );
-      set({
-        searchDetails: { ...get().searchDetails, [key]: data.detail },
-        searchDetailLoading: { ...get().searchDetailLoading, [key]: false },
-      });
-    } catch {
-      set({
-        searchDetails: { ...get().searchDetails, [key]: null },
-        searchDetailLoading: { ...get().searchDetailLoading, [key]: false },
-      });
-    }
   },
 }));

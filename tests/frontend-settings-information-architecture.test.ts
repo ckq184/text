@@ -208,7 +208,7 @@ describe('settings information architecture', () => {
     const importer = read('src/skill-import-service.ts');
 
     expect(dialog).toMatch(
-      /搜索市场|HTTPS Git 仓库地址|技能 ZIP 文件|覆盖同名用户级技能/,
+      /HTTPS Git 仓库地址|技能 ZIP 文件|覆盖同名用户级技能/,
     );
     expect(routes).toMatch(
       /\/import\/git|\/import\/archive|recordImportedSkills/,

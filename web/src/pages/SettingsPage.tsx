@@ -9,7 +9,6 @@ import { ProfileSection } from '../components/settings/ProfileSection';
 import { PreferencesSection } from '../components/settings/PreferencesSection';
 import { SecuritySection } from '../components/settings/SecuritySection';
 import { AboutSection } from '../components/settings/AboutSection';
-import { AppearanceSection } from '../components/settings/AppearanceSection';
 import { MainAgentIdentitySection } from '../components/settings/MainAgentIdentitySection';
 import { MainAgentCapabilitiesSection } from '../components/settings/MainAgentCapabilitiesSection';
 import {
@@ -22,7 +21,6 @@ import type { SettingsTab } from '../components/settings/types';
 
 const VALID_TABS: SettingsTab[] = [
   'claude',
-  'appearance',
   'system',
   'main-agent',
   'host-integration',
@@ -56,7 +54,6 @@ export function SettingsPage() {
 
   const sectionTitle: Record<SettingsTab, string> = {
     claude: '模型配置',
-    appearance: '常规与品牌',
     system: '运行与容量',
     'main-agent': '主 CKQClaw',
     'host-integration': '宿主机集成',
@@ -144,7 +141,6 @@ export function SettingsPage() {
                       />
                     </div>
                   )}
-                  {activeTab === 'appearance' && <AppearanceSection />}
                   {activeTab === 'profile' && <ProfileSection />}
                   {activeTab === 'preferences' && <PreferencesSection />}
                   {activeTab === 'my-channels' && <UserChannelsSection />}

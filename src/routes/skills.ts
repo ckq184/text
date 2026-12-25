@@ -4,8 +4,6 @@ import { Hono } from 'hono';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import type { Variables } from '../web-context.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { DATA_DIR } from '../config.js';
@@ -32,7 +30,6 @@ import {
   runCommandWithDirectoryQuota,
 } from '../skill-import-service.js';
 import {
-  parseFrontmatter,
   validateSkillId,
   validateSkillPath,
   skillTogglePaths,
@@ -41,7 +38,6 @@ import {
 } from '../skill-utils.js';
 import { resolveEffectiveSkills } from '../effective-skill-resolver.js';
 
-const execFileAsync = promisify(execFile);
 const MAX_SKILL_INSTALL_BYTES = 64 * 1024 * 1024;
 
 interface SkillMutationLockState {
@@ -94,15 +90,6 @@ interface SkillsManifest {
       version?: string;
     }
   >;
-}
-
-interface SearchResult {
-  package: string;
-  url: string;
-  description?: string;
-  installs?: number;
-  skillId?: string;
-  source?: string;
 }
 
 // --- Utility Functions ---
@@ -380,181 +367,6 @@ function getSkillDetail(
   return null;
 }
 
-/**
- * Parse the output of `npx skills find <query>` to extract search results.
- * The output contains ANSI codes and formatted text like:
- *   owner/repo@skill-name
- *   https://skills.sh/owner/repo/skill
- */
-function parseSearchOutput(output: string): SearchResult[] {
-  // Strip ANSI escape codes
-  const clean = output.replace(/\x1b\[[0-9;]*m/g, '');
-  const results: SearchResult[] = [];
-
-  const lines = clean
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    // Match package pattern: owner/repo or owner/repo@skill
-    const pkgMatch = line.match(/^([\w\-]+\/[\w\-.]+(?:@[\w\-.]+)?)$/);
-    if (pkgMatch) {
-      const pkg = pkgMatch[1];
-      // Next line might be the URL (possibly prefixed with └ or similar chars)
-      let url = '';
-      if (i + 1 < lines.length) {
-        const nextLine = lines[i + 1].replace(/^[└├│─\s]+/, '');
-        if (nextLine.startsWith('http')) {
-          url = nextLine;
-          i++;
-        }
-      }
-      results.push({ package: pkg, url });
-    }
-  }
-
-  return results;
-}
-
-// --- Search cache (LRU, 5min TTL, max 100 entries) ---
-
-interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
-}
-
-const SEARCH_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
-const SEARCH_CACHE_MAX = 100;
-const searchCache = new Map<string, CacheEntry<SearchResult[]>>();
-
-function getCachedSearch(key: string): SearchResult[] | null {
-  const entry = searchCache.get(key);
-  if (!entry) return null;
-  if (Date.now() > entry.expiresAt) {
-    searchCache.delete(key);
-    return null;
-  }
-  return entry.value;
-}
-
-function setCachedSearch(key: string, value: SearchResult[]): void {
-  // Evict oldest if at capacity
-  if (searchCache.size >= SEARCH_CACHE_MAX) {
-    const oldest = searchCache.keys().next().value;
-    if (oldest !== undefined) searchCache.delete(oldest);
-  }
-  searchCache.set(key, { value, expiresAt: Date.now() + SEARCH_CACHE_TTL });
-}
-
-/**
- * Search skills via skills.sh API.
- * Returns structured results with install counts.
- */
-async function searchSkillsApi(query: string): Promise<SearchResult[]> {
-  const cached = getCachedSearch(query);
-  if (cached) return cached;
-
-  try {
-    const resp = await fetch(
-      `https://skills.sh/api/search?q=${encodeURIComponent(query)}&limit=20`,
-      { signal: AbortSignal.timeout(10_000) },
-    );
-    if (!resp.ok) throw new Error(`skills.sh returned ${resp.status}`);
-
-    const data = (await resp.json()) as {
-      skills?: Array<{
-        id: string;
-        skillId: string;
-        name: string;
-        installs: number;
-        source: string;
-      }>;
-    };
-
-    const results: SearchResult[] = (data.skills || []).map((s) => ({
-      package:
-        s.source === s.skillId || !s.skillId
-          ? s.source
-          : `${s.source}@${s.skillId}`,
-      url: `https://skills.sh/s/${s.id}`,
-      description: '',
-      installs: s.installs,
-      skillId: s.skillId,
-      source: s.source,
-    }));
-
-    setCachedSearch(query, results);
-    return results;
-  } catch {
-    // Fallback to npx skills find
-    return searchSkillsFallback(query);
-  }
-}
-
-/**
- * Fallback search using npx skills find CLI.
- */
-async function searchSkillsFallback(query: string): Promise<SearchResult[]> {
-  try {
-    const { stdout } = await execFileAsync(
-      'npx',
-      ['-y', 'skills', 'find', query],
-      { timeout: 30_000 },
-    );
-    return parseSearchOutput(stdout);
-  } catch (error) {
-    if (error && typeof error === 'object' && 'stdout' in error) {
-      const results = parseSearchOutput((error as any).stdout || '');
-      if (results.length > 0) return results;
-    }
-    return [];
-  }
-}
-
-/**
- * Fetch SKILL.md content from GitHub for a given source repo and skill ID.
- * Tries multiple common directory layouts.
- */
-async function fetchSkillMdFromGitHub(
-  source: string,
-  skillId: string,
-): Promise<{ content: string; description: string; skillName: string } | null> {
-  // Try common paths where SKILL.md might live
-  const pathCandidates = [
-    `skills/${skillId}/SKILL.md`,
-    `${skillId}/SKILL.md`,
-    `.claude/skills/${skillId}/SKILL.md`,
-    `SKILL.md`,
-  ];
-
-  for (const branch of ['main', 'master']) {
-    for (const filePath of pathCandidates) {
-      try {
-        const url = `https://raw.githubusercontent.com/${source}/${branch}/${filePath}`;
-        const resp = await fetch(url, { signal: AbortSignal.timeout(8_000) });
-        if (!resp.ok) continue;
-
-        const content = await resp.text();
-        // Verify it looks like a SKILL.md (has frontmatter)
-        if (!content.startsWith('---')) continue;
-
-        const frontmatter = parseFrontmatter(content);
-        return {
-          content,
-          description: frontmatter.description || '',
-          skillName: frontmatter.name || skillId,
-        };
-      } catch {
-        continue;
-      }
-    }
-  }
-
-  return null;
-}
-
 async function withPrivateSkillMutationLock<T>(
   fn: () => Promise<T> | T,
 ): Promise<T> {
@@ -605,81 +417,6 @@ async function withSkillRuntimeMutation<T>(
 skillsRoutes.get('/', authMiddleware, (c) => {
   const skills = discoverSkills();
   return c.json({ skills });
-});
-
-skillsRoutes.get('/search', authMiddleware, async (c) => {
-  const query = c.req.query('q')?.trim();
-  if (!query) {
-    return c.json({ results: [] });
-  }
-
-  const results = await searchSkillsApi(query);
-  return c.json({ results });
-});
-
-skillsRoutes.get('/search/detail', authMiddleware, async (c) => {
-  const source = c.req.query('source')?.trim();
-  const skillId = c.req.query('skillId')?.trim();
-
-  // Support legacy url-based lookup for backwards compat
-  const url = c.req.query('url')?.trim();
-
-  if (source && skillId) {
-    // New path: fetch SKILL.md from GitHub using source/skillId
-    const result = await fetchSkillMdFromGitHub(source, skillId);
-    if (!result) {
-      return c.json({ detail: null });
-    }
-
-    return c.json({
-      detail: {
-        description: result.description,
-        skillName: result.skillName,
-        readme: result.content,
-        installs: '',
-        age: '',
-        features: [],
-      },
-    });
-  }
-
-  // Legacy: extract source/skillId from skills.sh URL
-  if (url) {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname === 'skills.sh') {
-        // URL pattern: https://skills.sh/s/{owner}/{repo}/{skillId}
-        const segments = parsed.pathname
-          .replace(/^\/s\//, '')
-          .split('/')
-          .filter(Boolean);
-        if (segments.length >= 3) {
-          const srcFromUrl = `${segments[0]}/${segments[1]}`;
-          const skillIdFromUrl = segments[2];
-          const result = await fetchSkillMdFromGitHub(
-            srcFromUrl,
-            skillIdFromUrl,
-          );
-          if (result) {
-            return c.json({
-              detail: {
-                description: result.description,
-                skillName: result.skillName,
-                readme: result.content,
-                installs: '',
-                age: '',
-                features: [],
-              },
-            });
-          }
-        }
-      }
-    } catch {
-      // fall through
-    }
-  }
-
-  return c.json({ detail: null });
 });
 
 skillsRoutes.post('/import/git', authMiddleware, async (c) => {

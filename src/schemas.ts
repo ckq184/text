@@ -578,7 +578,6 @@ export const HostIntegrationSettingsSchema = z
   .strict();
 
 export const AppearanceConfigSchema = z.object({
-  appName: z.string().min(1).max(32).optional(),
   // Compatibility field names; these now describe the global main Agent.
   aiName: z.string().min(1).max(32).optional(),
   aiAvatarEmoji: z.string().min(1).max(8).optional(),

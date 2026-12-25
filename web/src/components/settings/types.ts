@@ -83,7 +83,6 @@ export interface HostIntegrationSettings {
 
 export type SettingsTab =
   | 'claude'
-  | 'appearance'
   | 'system'
   | 'main-agent'
   | 'host-integration'

@@ -1487,10 +1487,7 @@ export function getAppearanceConfig(): AppearanceConfig {
       fs.readFileSync(APPEARANCE_CONFIG_FILE, 'utf-8'),
     ) as Record<string, unknown>;
     return {
-      appName:
-        typeof raw.appName === 'string' && raw.appName
-          ? raw.appName
-          : DEFAULT_APPEARANCE_CONFIG.appName,
+      appName: DEFAULT_APPEARANCE_CONFIG.appName,
       aiName:
         typeof raw.aiName === 'string' && raw.aiName
           ? raw.aiName
@@ -1519,11 +1516,10 @@ export function getAppearanceConfig(): AppearanceConfig {
 }
 
 export function saveAppearanceConfig(
-  next: Partial<AppearanceConfig>,
+  next: Partial<Omit<AppearanceConfig, 'appName'>>,
 ): AppearanceConfig {
   const existing = getAppearanceConfig();
   const config = {
-    appName: next.appName || existing.appName,
     aiName: next.aiName || existing.aiName,
     aiAvatarEmoji: next.aiAvatarEmoji || existing.aiAvatarEmoji,
     aiAvatarColor: next.aiAvatarColor || existing.aiAvatarColor,
@@ -1537,7 +1533,7 @@ export function saveAppearanceConfig(
   fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + '\n', 'utf-8');
   fs.renameSync(tmp, APPEARANCE_CONFIG_FILE);
   return {
-    appName: config.appName,
+    appName: existing.appName,
     aiName: config.aiName,
     aiAvatarEmoji: config.aiAvatarEmoji,
     aiAvatarColor: config.aiAvatarColor,
