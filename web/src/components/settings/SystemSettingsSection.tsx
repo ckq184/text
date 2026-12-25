@@ -46,9 +46,9 @@ const fieldGroups: FieldGroup[] = [
     fields: [
       {
         key: 'containerTimeout',
-        label: '默认任务最大运行时间',
+        label: '运行超时时间',
         description:
-          '容器或宿主机进程单次运行的默认最长时间；工作区可单独覆盖。',
+          '智能体持续这么久没有任何输出时停止运行；脚本任务则按总运行时长计算。',
         unit: '分钟',
         toDisplay: (value) => Math.round(value / 60_000),
         toStored: (value) => value * 60_000,

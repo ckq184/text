@@ -54,7 +54,7 @@ export function SettingsPage() {
 
   const sectionTitle: Record<SettingsTab, string> = {
     claude: '模型配置',
-    system: '运行与容量',
+    system: '执行与容量',
     'main-agent': '主 CKQClaw',
     'host-integration': '宿主机集成',
     profile: '个人资料',
