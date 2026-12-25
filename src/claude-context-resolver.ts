@@ -161,7 +161,6 @@ export function buildClaudeContextPlan(
       selectedSkillIds: effectiveSkills.selected.map((skill) => skill.id),
       sources: skillAuditSources,
     },
-    ckqclawPrompt: { totalBytes: 0, files: [] },
     warnings,
   };
 

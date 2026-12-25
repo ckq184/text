@@ -249,7 +249,7 @@ function RunContextRow({
         <span className="text-xs leading-5 text-muted-foreground">
           {workspaceSelected
             ? '这个工作区还没有可用的运行快照；发送一条消息后刷新即可查看。'
-            : '选择一个工作区后，可查看真实请求实际加载的提示词和 Skill。'}
+            : '选择一个工作区后，可查看真实请求实际加载的 Skill。'}
         </span>
       </PreviewRow>
     );
@@ -273,14 +273,7 @@ function RunContextRow({
           </span>
         </div>
 
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-lg bg-muted/50 px-3 py-2">
-            <dt className="text-[11px] text-muted-foreground">平台提示词</dt>
-            <dd className="mt-1 text-xs font-medium text-foreground">
-              {compactNumber(snapshot.prompt.estimatedTokens)} tokens ·{' '}
-              {snapshot.prompt.blocks.length} 个区块
-            </dd>
-          </div>
+        <dl>
           <div className="rounded-lg bg-muted/50 px-3 py-2">
             <dt className="text-[11px] text-muted-foreground">Skills</dt>
             <dd className="mt-1 text-xs font-medium text-foreground">
@@ -296,33 +289,6 @@ function RunContextRow({
             )}
           </div>
         </dl>
-
-        {snapshot.prompt.blocks.length > 0 && (
-          <div>
-            <div className="text-[11px] font-medium text-muted-foreground">
-              Prompt Plan
-              {snapshot.prompt.planHash
-                ? ` · ${snapshot.prompt.planHash.slice(0, 10)}`
-                : ''}
-            </div>
-            <div className="mt-1 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-              {snapshot.prompt.blocks.map((block) => (
-                <Badge
-                  key={`${block.id}-${block.hash ?? block.version ?? 0}`}
-                  variant="outline"
-                  title={
-                    [block.condition, block.hash ? `hash ${block.hash}` : null]
-                      .filter(Boolean)
-                      .join(' · ') || undefined
-                  }
-                >
-                  {block.id} · {block.owner ?? 'unknown'} ·{' '}
-                  {compactNumber(block.estimatedTokens)} tokens
-                </Badge>
-              ))}
-            </div>
-          </div>
-        )}
 
         {snapshot.mcp.manifestHash && (
           <p className="text-[11px] leading-5 text-muted-foreground">

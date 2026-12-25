@@ -79,38 +79,6 @@ export interface ClaudeContextSkillsAudit {
   sources: ClaudeContextSkillsSourceAudit[];
 }
 
-/** CKQClaw 平台提示词（prompt plan）的装配审计。 */
-export interface ClaudeContextPromptAudit {
-  /** 提示词总字节数。 */
-  totalBytes: number;
-  /** token 占用估算。 */
-  estimatedTokens?: number;
-  /** 提示词计划哈希。 */
-  planHash?: string;
-  files: Array<{
-    /** 提示词文件名。 */
-    name: string;
-    /** 文件字节数。 */
-    bytes: number;
-    /** 提示词文件 ID。 */
-    id?: string;
-    /** 提示词文件版本。 */
-    version?: number;
-    /** 生效范围：main=主代理，subagent=子代理，both=两者。 */
-    scope?: 'main' | 'subagent' | 'both';
-    /** 归属：platform=平台，agent_profile=智能体档案，workspace=工作区，channel=渠道。 */
-    owner?: 'platform' | 'agent_profile' | 'workspace' | 'channel';
-    /** 是否必需（缺失即装配失败）。 */
-    required?: boolean;
-    /** 装配条件。 */
-    condition?: string;
-    /** 内容哈希。 */
-    hash?: string;
-    /** token 占用估算。 */
-    estimatedTokens?: number;
-  }>;
-}
-
 /** 一次运行的 Claude 上下文装配总审计（宿主构造后经
  * `recordRunContextSnapshot` 直记快照，供预览接口读取）。 */
 export interface ClaudeContextAudit {
@@ -135,8 +103,6 @@ export interface ClaudeContextAudit {
   skills: ClaudeContextSkillsAudit;
   /** MCP 清单哈希与本轮启用的服务 ID。 */
   mcp?: { manifestHash: string; serverIds: string[] };
-  /** 平台提示词装配审计。 */
-  ckqclawPrompt: ClaudeContextPromptAudit;
   /** 装配警告列表。 */
   warnings: string[];
 }

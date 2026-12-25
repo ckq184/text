@@ -253,22 +253,6 @@ export interface RunContextSnapshot {
     identityHash: string;
     runtimePolicyHash: string | null;
   } | null;
-  prompt: {
-    planHash: string | null;
-    totalBytes: number;
-    estimatedTokens: number | null;
-    blocks: Array<{
-      id: string;
-      version: number | null;
-      scope: 'main' | 'subagent' | 'both' | null;
-      owner: 'platform' | 'agent_profile' | 'workspace' | 'channel' | null;
-      required: boolean | null;
-      condition: string | null;
-      hash: string | null;
-      bytes: number;
-      estimatedTokens: number | null;
-    }>;
-  };
   skills: {
     manifestHash: string | null;
     selectedSkillIds: string[];

@@ -3,9 +3,7 @@
  * 记忆、渠道格式等）装配为有序、带哈希与 token 估算的 PromptPlan。
  *
  * 设计要点：
- * - 每个 block 携带 id/version/scope/owner/required/condition 及内容哈希——
- *   该清单随 `context_audit` 事件上报（ClaudeContextPromptAudit），供
- *   监控面板核对"模型实际看到了哪些提示词"；
+ * - 每个 block 携带 id/version/scope/owner/required/condition 及内容哈希；
  * - PromptPlan.hash 只含 block 元数据（不含正文），同一提示词结构在
  *   多次运行间可比对；
  * - 块顺序是文档化约定（见 buildCkqclawPromptPlan 头注释），保持稳定、

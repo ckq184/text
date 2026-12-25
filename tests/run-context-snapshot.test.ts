@@ -43,24 +43,6 @@ describe('run context explainability snapshot', () => {
           ],
         },
         mcp: { manifestHash: 'mcp-a', serverIds: ['search'] },
-        ckqclawPrompt: {
-          totalBytes: 800,
-          estimatedTokens: 200,
-          planHash: 'plan-hash',
-          files: [
-            {
-              name: 'interaction',
-              id: 'interaction',
-              version: 1,
-              scope: 'main',
-              owner: 'platform',
-              required: true,
-              hash: 'block-hash',
-              bytes: 800,
-              estimatedTokens: 200,
-            },
-          ],
-        },
         warnings: [],
       },
     });
@@ -73,17 +55,6 @@ describe('run context explainability snapshot', () => {
         version: 3,
         identityHash: 'identity-a',
         runtimePolicyHash: hashRuntimePolicy({ mcp: { mode: 'inherit' } }),
-      },
-      prompt: {
-        planHash: 'plan-hash',
-        estimatedTokens: 200,
-        blocks: [
-          expect.objectContaining({
-            id: 'interaction',
-            owner: 'platform',
-            hash: 'block-hash',
-          }),
-        ],
       },
       skills: {
         manifestHash: 'skills-a',
@@ -101,7 +72,6 @@ describe('run context explainability snapshot', () => {
     const baseAudit = {
       executionMode: 'container' as const,
       skills: { sources: [] },
-      ckqclawPrompt: { totalBytes: 0, files: [] },
       warnings: [],
     };
     recordRunContextSnapshot({ chatJid: 'web:a', audit: baseAudit });
@@ -136,7 +106,6 @@ describe('run context explainability snapshot', () => {
           sources: [],
         },
         mcp: { manifestHash: 'mcp-manifest-a', serverIds: ['mcp-a'] },
-        ckqclawPrompt: { totalBytes: 0, files: [] },
         warnings: [],
       },
     });

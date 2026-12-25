@@ -17,22 +17,6 @@ export interface RunContextSnapshot {
     identityHash: string;
     runtimePolicyHash: string | null;
   } | null;
-  prompt: {
-    planHash: string | null;
-    totalBytes: number;
-    estimatedTokens: number | null;
-    blocks: Array<{
-      id: string;
-      version: number | null;
-      scope: 'main' | 'subagent' | 'both' | null;
-      owner: 'platform' | 'agent_profile' | 'workspace' | 'channel' | null;
-      required: boolean | null;
-      condition: string | null;
-      hash: string | null;
-      bytes: number;
-      estimatedTokens: number | null;
-    }>;
-  };
   skills: {
     manifestHash: string | null;
     selectedSkillIds: string[];
@@ -101,22 +85,6 @@ export function recordRunContextSnapshot(input: {
           runtimePolicyHash: audit.agentProfile.runtimePolicyHash ?? null,
         }
       : null,
-    prompt: {
-      planHash: audit.ckqclawPrompt.planHash ?? null,
-      totalBytes: audit.ckqclawPrompt.totalBytes,
-      estimatedTokens: nullableNumber(audit.ckqclawPrompt.estimatedTokens),
-      blocks: audit.ckqclawPrompt.files.map((block) => ({
-        id: block.id ?? block.name,
-        version: nullableNumber(block.version),
-        scope: block.scope ?? null,
-        owner: block.owner ?? null,
-        required: typeof block.required === 'boolean' ? block.required : null,
-        condition: block.condition ?? null,
-        hash: block.hash ?? null,
-        bytes: block.bytes,
-        estimatedTokens: nullableNumber(block.estimatedTokens),
-      })),
-    },
     skills: {
       manifestHash: audit.skills.manifestHash ?? null,
       selectedSkillIds: [...(audit.skills.selectedSkillIds ?? [])],

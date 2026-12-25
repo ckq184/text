@@ -29,7 +29,6 @@ function minimalAudit(
   return {
     executionMode: 'host',
     skills: { manifestHash: 'skills-hash', sources: [] },
-    ckqclawPrompt: { totalBytes: 0, files: [] },
     warnings: [],
     ...overrides,
   };
