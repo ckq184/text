@@ -168,11 +168,6 @@ describe('GroupQueue IPC delivery receipts', () => {
     });
 
     expect(
-      queue.requiresFeishuCliContainerRestart(JID, {
-        feishuCliAccountId: null,
-      }),
-    ).toBe(true);
-    expect(
       queue.sendMessage(
         JID,
         'use native unbound config',

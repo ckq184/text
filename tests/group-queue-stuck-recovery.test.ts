@@ -149,24 +149,6 @@ describe('#618: IPC-injected follow-ups are visible to stuck recovery', () => {
     expect(q.getStuckPendingGroups(IDLE_THRESHOLD_MS)).toHaveLength(0);
   });
 
-  test('markIpcInjectedMessage restarts the idle window', () => {
-    const q = new GroupQueue();
-    const jid = `web:${folder}`;
-    seedRunner(q, jid, {
-      groupFolder: folder,
-      lastActivityAt: 1,
-    });
-
-    const before = Date.now();
-    q.markIpcInjectedMessage(jid);
-    const after = Date.now();
-
-    const last = getState(q, jid).lastActivityAt as number;
-    expect(last).toBeGreaterThanOrEqual(before);
-    expect(last).toBeLessThanOrEqual(after);
-    expect(getState(q, jid).ipcOwedSinceAt).toBe(last);
-  });
-
   test('ordinary runner output refreshes idle activity without moving the absolute IPC debt clock', () => {
     const q = new GroupQueue();
     const jid = `web:${folder}`;

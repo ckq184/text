@@ -552,12 +552,6 @@ export interface TaskRunNotificationSummary {
   failed_channels: string[];
 }
 
-export interface TaskRunNotificationReceipt {
-  status: Exclude<TaskRunNotificationStatus, 'pending'>;
-  summary: TaskRunNotificationSummary;
-  error?: string | null;
-}
-
 /**
  * Immutable, non-secret definition used by one occurrence. A queued/retried run
  * must never silently switch to a newer task definition.

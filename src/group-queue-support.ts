@@ -367,25 +367,6 @@ export abstract class GroupQueueSupport {
     return true;
   }
 
-  /**
-   * Mark that a message was IPC-injected into the running agent.
-   * The caller (web.ts) has already advanced the per-group cursor for this
-   * message.  If the agent crashes without processing it, the close handler
-   * uses this flag to force pendingMessages so drainGroup re-reads from DB.
-   */
-  markIpcInjectedMessage(groupJid: string): void {
-    const state = this.resolveActiveState(groupJid);
-    if (!state?.active) return;
-    state.hasIpcInjectedMessages = true;
-    // Restart the idle window at the user's latest message: stuck detection
-    // must measure silence *after* the inject, not since the previous turn's
-    // last output — otherwise a follow-up injected into a long-idle warm
-    // runner would look instantly stuck (#618).
-    const injectedAt = Date.now();
-    state.lastActivityAt = injectedAt;
-    state.ipcOwedSinceAt ??= injectedAt;
-  }
-
   acknowledgeIpcDeliveries(
     groupJid: string,
     receipts: IpcDeliveryReceipt[],

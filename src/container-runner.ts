@@ -431,10 +431,7 @@ function resolveAgentProfileUserSkillsPolicy(
 function resolveAgentProfileMcpPolicy(
   servers: Record<string, Record<string, unknown>>,
   agentProfile?: RunnerAgentProfile,
-): {
-  servers: Record<string, Record<string, unknown>>;
-  replaceMcpServers: boolean;
-} {
+): Record<string, Record<string, unknown>> {
   const policy = agentProfile?.runtimePolicy?.mcp;
   const resolved = resolveMcpPolicy(
     servers,
@@ -447,20 +444,14 @@ function resolveAgentProfileMcpPolicy(
       `agent_profile_unavailable: AgentProfile ${agentProfile?.id ?? 'unknown'} requires unavailable MCP server(s): ${resolved.missing.join(', ')}`,
     );
   }
-  return {
-    servers: resolved.servers,
-    replaceMcpServers: policy?.mode !== 'inherit',
-  };
+  return resolved.servers;
 }
 
 function resolveRuntimeMcpServers(
   group: RegisteredGroup,
   agentProfile?: RunnerAgentProfile,
 ): Record<string, Record<string, unknown>> {
-  const managed = resolveAgentProfileMcpPolicy(
-    loadMcpServers(),
-    agentProfile,
-  ).servers;
+  const managed = resolveAgentProfileMcpPolicy(loadMcpServers(), agentProfile);
   const context = loadClaudeContextMcpServers({
     workspaceDir: path.join(GROUPS_DIR, group.folder),
     externalClaudeDir: getEffectiveExternalDir(),

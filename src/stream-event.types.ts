@@ -87,15 +87,6 @@ export interface ClaudeContextPromptAudit {
   estimatedTokens?: number;
   /** 提示词计划哈希。 */
   planHash?: string;
-  /** 回合锚点截断审计：原始字符数、锚定保留字符数与是否截断。 */
-  turnAnchor?: {
-    provider: 'custom';
-    maxChars: number;
-    sourceChars: number;
-    anchoredChars: number;
-    truncated: boolean;
-    estimatedTokens: number;
-  };
   files: Array<{
     /** 提示词文件名。 */
     name: string;
@@ -120,102 +111,18 @@ export interface ClaudeContextPromptAudit {
   }>;
 }
 
-/** SDK 上下文用量审计：分类 token 占用与可视化网格数据。 */
+/** SDK 上下文用量审计（只含运行快照读取的字段）。 */
 export interface ClaudeSdkContextUsageAudit {
-  /** 分类占用明细（名称 / token / 展示颜色）。 */
-  categories: Array<{
-    name: string;
-    tokens: number;
-    color: string;
-    /** 是否延后载入（未实际占用当前窗口）。 */
-    isDeferred?: boolean;
-  }>;
   /** 已用 token 总数。 */
   totalTokens: number;
   /** 上下文窗口上限。 */
   maxTokens: number;
-  /** 模型原始（未打折）窗口上限。 */
-  rawMaxTokens: number;
   /** 已用占比（0–100）。 */
   percentage: number;
-  gridRows: Array<
-    Array<{
-      color: string;
-      isFilled: boolean;
-      categoryName: string;
-      tokens: number;
-      percentage: number;
-      squareFullness: number;
-    }>
-  >;
   /** 本次运行使用的模型名。 */
   model: string;
-  /** 记忆文件占用明细。 */
-  memoryFiles: Array<{ path: string; type: string; tokens: number }>;
   /** MCP 工具占用明细。 */
-  mcpTools: Array<{
-    name: string;
-    serverName: string;
-    tokens: number;
-    /** 是否已实际载入上下文。 */
-    isLoaded?: boolean;
-  }>;
-  /** 延迟载入的内置工具及其 token 估算。 */
-  deferredBuiltinTools?: Array<{
-    name: string;
-    tokens: number;
-    isLoaded: boolean;
-  }>;
-  /** 系统内置工具占用。 */
-  systemTools?: Array<{ name: string; tokens: number }>;
-  /** 系统提示词各分节占用。 */
-  systemPromptSections?: Array<{ name: string; tokens: number }>;
-  /** 子代理定义占用（类型 + 来源）。 */
-  agents: Array<{ agentType: string; source: string; tokens: number }>;
-  /** 斜杠命令的数量与占用。 */
-  slashCommands?: {
-    totalCommands: number;
-    includedCommands: number;
-    tokens: number;
-  };
-  /** 技能数量与占用（含 frontmatter 明细）。 */
-  skills?: {
-    totalSkills: number;
-    includedSkills: number;
-    tokens: number;
-    skillFrontmatter: Array<{
-      name: string;
-      source: string;
-      tokens: number;
-    }>;
-  };
-  /** 自动压缩触发阈值。 */
-  autoCompactThreshold?: number;
-  /** 是否启用自动压缩。 */
-  isAutoCompactEnabled: boolean;
-  /** 按消息构成的细分占用（工具调用/结果、附件、助手/用户消息等）。 */
-  messageBreakdown?: {
-    toolCallTokens: number;
-    toolResultTokens: number;
-    attachmentTokens: number;
-    assistantMessageTokens: number;
-    userMessageTokens: number;
-    redirectedContextTokens: number;
-    unattributedTokens: number;
-    toolCallsByType: Array<{
-      name: string;
-      callTokens: number;
-      resultTokens: number;
-    }>;
-    attachmentsByType: Array<{ name: string; tokens: number }>;
-  };
-  /** SDK 原始 API 用量（输入/输出/缓存写入/缓存读取）。 */
-  apiUsage: {
-    input_tokens: number;
-    output_tokens: number;
-    cache_creation_input_tokens: number;
-    cache_read_input_tokens: number;
-  } | null;
+  mcpTools: Array<{ name: string; serverName: string; tokens: number }>;
 }
 
 /** 一次运行的 Claude 上下文装配总审计（宿主构造后经
@@ -238,8 +145,6 @@ export interface ClaudeContextAudit {
   claudeConfigDir?: string;
   /** 外部 Claude 数据目录。 */
   externalClaudeDir?: string;
-  /** SDK memory exclusion patterns applied for this run. */
-  claudeMdExcludes?: string[];
   /** 技能装配审计。 */
   skills: ClaudeContextSkillsAudit;
   /** MCP 清单哈希与本轮启用的服务 ID。 */

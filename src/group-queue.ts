@@ -798,25 +798,6 @@ export class GroupQueue extends GroupQueueSupport {
     return current;
   }
 
-  /**
-   * Get the PID of the active runner process for a group.
-   * Returns undefined if no active process or running in container mode.
-   */
-  requiresFeishuCliContainerRestart(
-    groupJid: string,
-    requirements: RunnerMessageRequirements,
-  ): boolean {
-    const state = this.resolveActiveState(groupJid);
-    const identityRequirement =
-      resolveFeishuCliIdentityRequirement(requirements);
-    return (
-      state !== null &&
-      state.containerName !== null &&
-      identityRequirement.specified &&
-      identityRequirement.accountId !== state.feishuCliAccountId
-    );
-  }
-
   enqueueMessageCheck(groupJid: string): void {
     if (this.shuttingDown) return;
 

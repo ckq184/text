@@ -111,7 +111,6 @@ export function validatePassword(password: string): string | null {
 interface AttemptRecord {
   count: number;
   firstAttempt: number;
-  lastAttempt: number;
 }
 
 const loginAttempts = new Map<string, AttemptRecord>();
@@ -126,7 +125,7 @@ const GLOBAL_USERNAME_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 // must therefore be >= every possible rate-limit window, or records would be
 // reclaimed early and an attacker could reset the global limit by pausing.
 // lockoutMinutes is runtime-configurable, so use a generous upper bound and
-// key the reclamation on firstAttempt (not lastAttempt) to match the window
+// key the reclamation on firstAttempt to match the window
 // semantics used by checkAttemptRecord.
 const ATTEMPT_RECORD_RECLAIM_MS = Math.max(
   24 * 60 * 60 * 1000, // 24h safety upper bound
@@ -201,9 +200,8 @@ function incrementAttempt(key: string, now: number): void {
   const record = loginAttempts.get(key);
   if (record) {
     record.count += 1;
-    record.lastAttempt = now;
   } else {
-    loginAttempts.set(key, { count: 1, firstAttempt: now, lastAttempt: now });
+    loginAttempts.set(key, { count: 1, firstAttempt: now });
   }
 }
 

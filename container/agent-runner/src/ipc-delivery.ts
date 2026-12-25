@@ -165,11 +165,6 @@ export class IpcTurnDeliveryTracker {
     return this.turns.length > 0;
   }
 
-  /** Exact IPC batch owned by the SDK turn that will complete next. */
-  get currentTurnMessages(): IpcInputMessage[] {
-    return [...(this.turns[0] ?? [])];
-  }
-
   /**
    * Intentionally cancel only the input turn currently owned by the aborted
    * SDK query. Later accepted turns remain unacknowledged and can be requeued.

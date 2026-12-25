@@ -27,6 +27,3 @@ export const authBodyLimit = bodyLimit({
   maxSize: 64 * 1024,
   onError: (c) => c.json({ error: 'Payload too large' }, 413),
 });
-
-// Exported for focused middleware tests with a tiny byte budget.
-export const createUploadBodyLimitForTest = createUploadBodyLimit;

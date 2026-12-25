@@ -9,7 +9,6 @@ import {
   TaskRunNotificationStatus,
   TaskRunNotificationSummary,
   TaskRunStatus,
-  TaskRunTrigger,
 } from '../types.js';
 
 /** task_runs 表的一行；JSON 列还是字符串，并多出投递租约列。 */

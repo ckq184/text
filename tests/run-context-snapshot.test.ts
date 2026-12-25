@@ -62,18 +62,11 @@ describe('run context explainability snapshot', () => {
           ],
         },
         sdkContextUsage: {
-          categories: [],
           totalTokens: 14_000,
           maxTokens: 200_000,
-          rawMaxTokens: 200_000,
           percentage: 7,
-          gridRows: [],
           model: 'claude-test',
-          memoryFiles: [],
           mcpTools: [],
-          agents: [],
-          isAutoCompactEnabled: true,
-          apiUsage: null,
         },
         contextBudget: {
           status: 'ok',

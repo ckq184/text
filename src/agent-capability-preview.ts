@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, GROUPS_DIR } from './config.js';
 import { buildEffectiveMcpManifest } from './effective-mcp-manifest.js';

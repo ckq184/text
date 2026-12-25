@@ -51,8 +51,6 @@ export interface ChannelOnboardingState {
   qrDataUrl?: string;
   needsVerifyCode?: boolean;
   error?: string;
-  meJid?: string;
-  meName?: string;
 }
 
 export interface ChannelAccount {

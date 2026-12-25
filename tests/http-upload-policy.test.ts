@@ -1,12 +1,12 @@
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { createUploadBodyLimitForTest } from '../src/http-upload-policy.js';
+import { createUploadBodyLimit } from '../src/http-upload-policy.js';
 
 describe('upload body limits', () => {
   test('rejects an oversized Content-Length before invoking the handler', async () => {
     const app = new Hono();
     let invoked = false;
-    app.post('/upload', createUploadBodyLimitForTest(8), (c) => {
+    app.post('/upload', createUploadBodyLimit(8), (c) => {
       invoked = true;
       return c.text('ok');
     });
@@ -24,7 +24,7 @@ describe('upload body limits', () => {
   test('rejects a streamed body that crosses the limit', async () => {
     const app = new Hono();
     let invoked = false;
-    app.post('/upload', createUploadBodyLimitForTest(8), async (c) => {
+    app.post('/upload', createUploadBodyLimit(8), async (c) => {
       invoked = true;
       await c.req.arrayBuffer();
       return c.text('ok');
