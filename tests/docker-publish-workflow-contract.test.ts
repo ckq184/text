@@ -10,7 +10,8 @@ describe('Docker image distribution contract', () => {
   test('builds and smokes on pinned native runners before promoting latest', () => {
     const workflow = read('.github/workflows/docker-publish.yml');
 
-    expect(workflow).toContain('branches: [main]');
+    // 只能手动发布：推送 main 不再触发。
+    expect(workflow).toMatch(/^on:\n  workflow_dispatch:\n\n/m);
     expect(workflow).toContain('platform: linux/amd64');
     expect(workflow).toContain('platform: linux/arm64');
     expect(workflow).toContain('runner: ubuntu-24.04');
