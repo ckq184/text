@@ -12,7 +12,7 @@ import { AboutSection } from '../components/settings/AboutSection';
 import { MainAgentIdentitySection } from '../components/settings/MainAgentIdentitySection';
 import { MainAgentCapabilitiesSection } from '../components/settings/MainAgentCapabilitiesSection';
 import {
-  HostIntegrationSettingsSection,
+  HostOnlyModeSection,
   SystemSettingsSection,
 } from '../components/settings/SystemSettingsSection';
 import { UserChannelsSection } from '../components/settings/UserChannelsSection';
@@ -23,7 +23,6 @@ const VALID_TABS: SettingsTab[] = [
   'claude',
   'system',
   'main-agent',
-  'host-integration',
   'profile',
   'preferences',
   'my-channels',
@@ -56,7 +55,6 @@ export function SettingsPage() {
     claude: '模型配置',
     system: '执行与容量',
     'main-agent': '主 CKQClaw',
-    'host-integration': '宿主机集成',
     profile: '个人资料',
     preferences: '常规',
     'my-channels': '消息渠道',
@@ -66,9 +64,7 @@ export function SettingsPage() {
   };
 
   const sectionDescription: Partial<Record<SettingsTab, string>> = {
-    'main-agent':
-      '管理主智能体的头像、系统附加能力、宿主机配置继承和上下文压缩策略。',
-    'host-integration': '管理宿主机 Claude 目录的来源。',
+    'main-agent': '管理主智能体的头像、模型和系统附加能力。',
   };
 
   return (
@@ -115,19 +111,14 @@ export function SettingsPage() {
               </header>
 
               {activeTab === 'system' ? (
-                <SystemSettingsSection />
-              ) : activeTab === 'main-agent' ||
-                activeTab === 'host-integration' ? (
+                <>
+                  <SystemSettingsSection />
+                  <HostOnlyModeSection />
+                </>
+              ) : activeTab === 'main-agent' ? (
                 <div>
-                  {activeTab === 'main-agent' && <MainAgentIdentitySection />}
-                  {activeTab === 'main-agent' && (
-                    <MainAgentCapabilitiesSection />
-                  )}
-                  <div className={activeTab === 'main-agent' ? 'pt-6' : ''}>
-                    <HostIntegrationSettingsSection
-                      scope={activeTab === 'main-agent' ? 'main-agent' : 'host'}
-                    />
-                  </div>
+                  <MainAgentIdentitySection />
+                  <MainAgentCapabilitiesSection />
                 </div>
               ) : (
                 <>

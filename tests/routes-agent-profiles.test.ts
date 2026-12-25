@@ -50,7 +50,6 @@ const routes = routeModule.default;
 
 beforeAll(() => {
   db.initDatabase();
-  runtimeConfig.saveSystemSettings({ mainAgentContextSource: 'managed' });
   const now = new Date().toISOString();
   db.createUser({
     id: 'routes-agent-user',
@@ -106,7 +105,6 @@ describe('/api/agent-profiles routes', () => {
       effort: 'inherit',
     });
     expect(body.profiles[0].runtime_policy.context).toEqual({
-      source: 'managed',
       auto_compact_window: 0,
       auto_compact_percentage: 0,
     });
@@ -204,7 +202,6 @@ describe('/api/agent-profiles routes', () => {
     expect(created.include_claude_preset).toBe(false);
     expect(created.runtime_policy).toMatchObject({
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -231,7 +228,6 @@ describe('/api/agent-profiles routes', () => {
     expect(patchedBody.profile.include_claude_preset).toBe(true);
     expect(patchedBody.profile.runtime_policy).toMatchObject({
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -503,7 +499,6 @@ describe('/api/agent-profiles routes', () => {
     expect(body.profile.runtime_policy).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -561,150 +556,31 @@ describe('/api/agent-profiles routes', () => {
     });
   });
 
-  test('rejects empty custom host Skill selections on create and patch', async () => {
+  test('ignores the removed host options and protects the default CKQClaw profile', async () => {
     const createRes = await routes.request('/', {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        name: 'Empty Host Skills Agent',
+        name: 'Old Client Agent',
         runtime_policy: {
-          skills: { host: { mode: 'custom', ids: [] } },
+          context: { source: 'host_claude' },
+          skills: { host: { mode: 'custom', ids: ['host-a'] } },
         },
-      }),
-    });
-    expect(createRes.status).toBe(400);
-    expect(await createRes.json()).toEqual({
-      error: 'Custom host skills require at least one selected skill',
-    });
-
-    const profile = db.createAgentProfile({
-      ownerUserId: 'routes-agent-user',
-      name: 'Managed Skills Agent',
-    });
-    const patchRes = await routes.request(`/${profile.id}`, {
-      method: 'PATCH',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({
-        runtime_policy: {
-          skills: { host: { mode: 'custom', ids: [] } },
-        },
-      }),
-    });
-    expect(patchRes.status).toBe(400);
-    expect(await patchRes.json()).toEqual({
-      error: 'Custom host skills require at least one selected skill',
-    });
-  });
-
-  test('persists an admin host Skills switch from custom to inherit', async () => {
-    const profile = db.createAgentProfile({
-      ownerUserId: 'routes-agent-user',
-      name: 'All Host Skills Agent',
-      runtimePolicy: {
-        context: {
-          source: 'managed',
-          auto_compact_window: 0,
-          auto_compact_percentage: 80,
-        },
-        skills: {
-          mode: 'disabled',
-          ids: [],
-          host: {
-            mode: 'custom',
-            ids: ['legacy-custom-selection'],
-          },
-        },
-        mcp: { mode: 'custom', ids: ['github'] },
-      },
-    });
-
-    const patchRes = await routes.request(`/${profile.id}`, {
-      method: 'PATCH',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({
-        runtime_policy: {
-          skills: {
-            host: { mode: 'inherit', ids: [] },
-          },
-        },
-      }),
-    });
-
-    expect(patchRes.status).toBe(200);
-    const patched = (await patchRes.json()).profile;
-    expect(patched.runtime_policy.skills.host).toEqual({
-      mode: 'inherit',
-      ids: [],
-    });
-    expect(patched.runtime_policy).toMatchObject({
-      context: {
-        source: 'managed',
-        auto_compact_window: 0,
-        auto_compact_percentage: 80,
-      },
-      skills: { mode: 'disabled', ids: [] },
-      mcp: { mode: 'custom', ids: ['github'] },
-    });
-    expect(patched.version).toBe(profile.version + 1);
-    expect(
-      db.getActiveAgentProfile(profile.id)?.runtime_policy.skills.host,
-    ).toEqual({ mode: 'inherit', ids: [] });
-  });
-
-  test('allows the account to create host agents and patch the default CKQClaw profile', async () => {
-    const createRes = await routes.request('/', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({
-        name: 'Admin Host Agent',
-        runtime_policy: { context: { source: 'host_claude' } },
       }),
     });
     expect(createRes.status).toBe(201);
-    expect((await createRes.json()).profile.runtime_policy.context).toEqual({
-      source: 'host_claude',
+    const created = (await createRes.json()).profile.runtime_policy;
+    expect(created.context).toEqual({
       auto_compact_window: 0,
       auto_compact_percentage: 0,
     });
+    expect(created.skills).toEqual({ mode: 'inherit', ids: [] });
 
     const defaultProfile = db
       .listAgentProfiles()
       .find((profile) => profile.is_default)!;
-    const patchRes = await routes.request(`/${defaultProfile.id}`, {
-      method: 'PATCH',
-      headers: {
-        'content-type': 'application/json',
-        'x-test-role': 'admin',
-      },
-      body: JSON.stringify({
-        runtime_policy: { context: { source: 'host_claude' } },
-      }),
-    });
-    expect(patchRes.status).toBe(200);
-    const patched = (await patchRes.json()).profile;
-    expect(patched.runtime_policy.context).toEqual({
-      source: 'host_claude',
-      auto_compact_window: 0,
-      auto_compact_percentage: 0,
-    });
-    expect(patched.version).toBe(defaultProfile.version + 1);
-    expect(patched.identity_hash).not.toBe(defaultProfile.identity_hash);
-
     const deleteRes = await routes.request(`/${defaultProfile.id}`, {
       method: 'DELETE',
-      headers: { 'x-test-role': 'admin' },
     });
     expect(deleteRes.status).toBe(400);
   });

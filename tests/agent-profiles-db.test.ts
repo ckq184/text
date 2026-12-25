@@ -75,7 +75,6 @@ describe('AgentProfile DB model', () => {
     expect(profiles[0].runtime_policy).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -87,28 +86,7 @@ describe('AgentProfile DB model', () => {
     );
   });
 
-  test('persists admin CKQClaw as managed; global host policy is resolved at runtime', () => {
-    const userId = 'agent-profile-admin-context';
-    createTestUserRow({ createUser }, userId);
-
-    const original = listAgentProfiles()[0];
-    expect(original).toMatchObject({
-      is_default: true,
-      runtime_policy: { context: { source: 'managed' } },
-    });
-
-    const managed = updateAgentProfile(original.id, {
-      runtimePolicy: { context: { source: 'managed' } },
-    });
-    expect(managed?.version).toBe(original.version);
-    expect(managed?.runtime_policy.context.source).toBe('managed');
-
-    const reread = listAgentProfiles()[0];
-    expect(reread.version).toBe(managed?.version);
-    expect(reread.runtime_policy.context.source).toBe('managed');
-  });
-
-  test('does not rewrite legacy admin context policy during profile reads', () => {
+  test('does not rewrite a legacy policy during profile reads', () => {
     const userId = 'agent-profile-admin-legacy-context';
     createTestUserRow({ createUser }, userId);
     const original = listAgentProfiles()[0];
@@ -126,7 +104,6 @@ describe('AgentProfile DB model', () => {
     const migrated = listAgentProfiles().find(
       (candidate) => candidate.id === original.id,
     )!;
-    expect(migrated.runtime_policy.context.source).toBe('managed');
     expect(migrated.version).toBe(original.version);
     expect(migrated.identity_hash).toBe(
       computeAgentProfileIdentityHash(
@@ -195,7 +172,6 @@ describe('AgentProfile DB model', () => {
     ).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -386,7 +362,6 @@ describe('AgentProfile DB model', () => {
     expect(profile.runtime_policy).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'managed',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -409,7 +384,6 @@ describe('AgentProfile DB model', () => {
 
     const updated = updateAgentProfile(profile.id, {
       runtimePolicy: {
-        context: { source: 'host_claude' },
         skills: { mode: 'inherit', ids: [] },
         mcp: { mode: 'custom', ids: ['github'] },
       },
@@ -418,7 +392,6 @@ describe('AgentProfile DB model', () => {
     expect(updated?.runtime_policy).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'host_claude',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -493,7 +466,6 @@ describe('AgentProfile DB model', () => {
       ownerUserId: 'agent-profile-user-policy-merge',
       name: 'Strict Policy Agent',
       runtimePolicy: {
-        context: { source: 'host_claude' },
         skills: { mode: 'disabled', ids: ['kept-for-audit'] },
         mcp: { mode: 'custom', ids: ['github'] },
       },
@@ -506,7 +478,6 @@ describe('AgentProfile DB model', () => {
     expect(updated?.runtime_policy).toEqual({
       reasoning: { effort: 'inherit' },
       context: {
-        source: 'host_claude',
         auto_compact_window: 0,
         auto_compact_percentage: 0,
       },
@@ -515,40 +486,21 @@ describe('AgentProfile DB model', () => {
     });
   });
 
-  test('preserves legacy missing host Skill policy and deep-merges explicit host selection', () => {
-    const legacy = normalizeAgentProfileRuntimePolicy({
-      context: { source: 'host_claude' },
-      skills: { mode: 'custom', ids: ['managed-a'] },
-    });
-    expect(legacy.skills.host).toBeUndefined();
-
-    const userId = 'agent-profile-host-skills-merge';
-    createTestUserRow({ createUser }, userId);
-    const profile = createAgentProfile({
-      ownerUserId: userId,
-      name: 'Host Skill Agent',
-      runtimePolicy: {
-        skills: {
-          mode: 'custom',
-          ids: ['managed-a'],
-          host: {
-            mode: 'custom',
-            ids: ['host-a', 'host-b'],
-          },
-        },
+  test('drops the removed host options stored by older versions', () => {
+    const legacy = {
+      context: { source: 'host_claude', auto_compact_percentage: 80 },
+      skills: {
+        mode: 'custom',
+        ids: ['managed-a'],
+        host: { mode: 'custom', ids: ['host-a'] },
       },
+    } as any;
+    const normalized = normalizeAgentProfileRuntimePolicy(legacy);
+    expect(normalized.context).toEqual({
+      auto_compact_window: 0,
+      auto_compact_percentage: 80,
     });
-
-    const updated = updateAgentProfile(profile.id, {
-      runtimePolicy: { skills: { host: { mode: 'disabled' } } },
-    })!;
-    expect(updated.runtime_policy.skills).toEqual({
-      mode: 'custom',
-      ids: ['managed-a'],
-      host: { mode: 'disabled', ids: ['host-a', 'host-b'] },
-    });
-    expect(updated.version).toBe(profile.version + 1);
-    expect(updated.identity_hash).not.toBe(profile.identity_hash);
+    expect(normalized.skills).toEqual({ mode: 'custom', ids: ['managed-a'] });
   });
 
   test('migrates the legacy system compact threshold without bumping identity metadata', () => {
@@ -561,7 +513,7 @@ describe('AgentProfile DB model', () => {
     const rawDb = new Database(path.join(tmpStoreDir, 'messages.db'));
     rawDb
       .prepare('UPDATE agent_profiles SET runtime_policy = ? WHERE id = ?')
-      .run(JSON.stringify({ context: { source: 'managed' } }), profile.id);
+      .run(JSON.stringify({ context: {} }), profile.id);
     rawDb.close();
 
     expect(migrateAgentProfileAutoCompactWindow(240_000)).toBeGreaterThan(0);

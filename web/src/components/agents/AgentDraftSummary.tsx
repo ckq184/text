@@ -1,7 +1,6 @@
 import { AGENT_EFFORT_OPTIONS } from '@/utils/agent-runtime-policy-form';
-import { skillPolicySummary } from '@/utils/agent-runtime-policy';
 import type { AgentPromptParts } from '@/utils/agent-prompts';
-import type { AgentContextSource, AgentEffortLevel } from '@/types';
+import type { AgentEffortLevel } from '@/types';
 import type { RuntimePolicyMode } from '@/utils/agent-runtime-policy';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 
@@ -18,11 +17,8 @@ export interface AgentDraftSummaryProps {
   defaultModelConfigId: string | null;
   modelConfigs: ModelConfigRow;
   effort: AgentEffortLevel;
-  contextSource: AgentContextSource;
   skillsMode: RuntimePolicyMode;
   skillIds: string[];
-  hostSkillsMode: RuntimePolicyMode;
-  hostSkillIds: string[];
   mcpMode: RuntimePolicyMode;
   mcpIds: string[];
   capabilityError: string | null;
@@ -44,11 +40,8 @@ export function AgentDraftSummary(props: AgentDraftSummaryProps) {
     defaultModelConfigId,
     modelConfigs,
     effort,
-    contextSource,
     skillsMode,
     skillIds,
-    hostSkillsMode,
-    hostSkillIds,
     mcpMode,
     mcpIds,
     capabilityError,
@@ -85,14 +78,6 @@ export function AgentDraftSummary(props: AgentDraftSummaryProps) {
           }
         />
         <SummaryItem
-          label="宿主机配置"
-          value={
-            contextSource === 'host_claude'
-              ? '使用宿主机 MCP（Skills 独立设置）'
-              : '不加载'
-          }
-        />
-        <SummaryItem
           label="CKQClaw Skills"
           value={
             skillsMode === 'inherit'
@@ -101,13 +86,6 @@ export function AgentDraftSummary(props: AgentDraftSummaryProps) {
                 ? '关闭'
                 : `所选 ${skillIds.length} 项`
           }
-        />
-        <SummaryItem
-          label="宿主机 Skills"
-          value={skillPolicySummary(
-            { mode: hostSkillsMode, ids: hostSkillIds },
-            '全部使用',
-          )}
         />
         <SummaryItem
           label="CKQClaw MCP"

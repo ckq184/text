@@ -57,7 +57,6 @@ import {
   getBalancingConfig,
   getProviders,
   getSystemSettings,
-  getEffectiveExternalDir,
   resolveProviderById,
   shellQuoteEnvLines,
 } from './runtime-config.js';
@@ -99,10 +98,7 @@ import type {
   InteractionMode,
 } from './types.js';
 import { validateSkillId, validateSkillPath } from './skill-utils.js';
-import {
-  resolveHostSkillPolicy,
-  type HostSkillPolicy,
-} from './agent-profile-policy.js';
+import {} from './agent-profile-policy.js';
 import {
   attachStderrHandler,
   attachStdoutHandler,
@@ -323,36 +319,6 @@ function sanitizeRuntimePolicyPathSegment(value: string): string {
   );
 }
 
-function shouldIncludeHostClaudeContext(
-  agentProfile?: RunnerAgentProfile,
-): boolean {
-  return agentProfile?.runtimePolicy?.context?.source === 'host_claude';
-}
-
-function resolveAgentProfileHostSkillPolicy(
-  agentProfile?: RunnerAgentProfile,
-): HostSkillPolicy {
-  const policy: HostSkillPolicy = agentProfile?.runtimePolicy
-    ? resolveHostSkillPolicy(agentProfile.runtimePolicy)
-    : { mode: 'disabled', ids: [] };
-  if (!agentProfile || policy.mode !== 'custom') return policy;
-
-  const sourceRoot = path.join(getEffectiveExternalDir(), 'skills');
-  for (const id of policy.ids) {
-    const source = path.join(sourceRoot, id);
-    if (
-      !validateSkillId(id) ||
-      !validateSkillPath(sourceRoot, source) ||
-      !fs.existsSync(path.join(source, 'SKILL.md'))
-    ) {
-      throw new Error(
-        `agent_profile_unavailable: AgentProfile ${agentProfile.id} requires unavailable host skill ${id}`,
-      );
-    }
-  }
-  return policy;
-}
-
 function resolveAgentProfileUserSkillsPolicy(
   agentProfile?: RunnerAgentProfile,
 ): { mountUserSkills: boolean; userSkillsDirOverride?: string } {
@@ -454,8 +420,6 @@ function resolveRuntimeMcpServers(
   const managed = resolveAgentProfileMcpPolicy(loadMcpServers(), agentProfile);
   const context = loadClaudeContextMcpServers({
     workspaceDir: path.join(GROUPS_DIR, group.folder),
-    externalClaudeDir: getEffectiveExternalDir(),
-    includeHostClaudeContext: shouldIncludeHostClaudeContext(agentProfile),
   });
   return mergeMcpServerLayers(context, managed);
 }
@@ -828,12 +792,9 @@ export function buildVolumeMounts(
   const claudeContextPlan = buildClaudeContextPlan({
     executionMode: 'container',
     group,
-    externalClaudeDir: getEffectiveExternalDir(),
     projectRoot,
     dataDir: DATA_DIR,
     groupSessionsDir,
-    includeHostClaudeContext: shouldIncludeHostClaudeContext(agentProfile),
-    hostSkillPolicy: resolveAgentProfileHostSkillPolicy(agentProfile),
     mountUserSkills: mountUserSkills && userSkillsPolicy.mountUserSkills,
     userSkillsDirOverride: userSkillsPolicy.userSkillsDirOverride,
     managedSkillPolicy: agentProfile?.runtimePolicy?.skills,
@@ -1359,7 +1320,6 @@ export async function runContainerAgent(
         const audit = buildClaudeContextPlan({
           executionMode: 'container',
           group,
-          externalClaudeDir: getEffectiveExternalDir(),
           projectRoot: process.cwd(),
           dataDir: DATA_DIR,
           groupSessionsDir: sessionAgentId
@@ -1372,12 +1332,6 @@ export async function runContainerAgent(
                 '.claude',
               )
             : path.join(DATA_DIR, 'sessions', group.folder, '.claude'),
-          includeHostClaudeContext: shouldIncludeHostClaudeContext(
-            input.agentProfile,
-          ),
-          hostSkillPolicy: resolveAgentProfileHostSkillPolicy(
-            input.agentProfile,
-          ),
           mountUserSkills: skillsPolicy.mountUserSkills,
           userSkillsDirOverride: skillsPolicy.userSkillsDirOverride,
           managedSkillPolicy: input.agentProfile?.runtimePolicy?.skills,
@@ -1863,14 +1817,9 @@ export async function runHostAgent(
   const hostClaudeContextPlan = buildClaudeContextPlan({
     executionMode: 'host',
     group,
-    externalClaudeDir: getEffectiveExternalDir(),
     projectRoot: process.cwd(),
     dataDir: DATA_DIR,
     groupSessionsDir,
-    includeHostClaudeContext: shouldIncludeHostClaudeContext(
-      input.agentProfile,
-    ),
-    hostSkillPolicy: resolveAgentProfileHostSkillPolicy(input.agentProfile),
     mountUserSkills: hostUserSkillsPolicy.mountUserSkills,
     userSkillsDirOverride: hostUserSkillsPolicy.userSkillsDirOverride,
     managedSkillPolicy: input.agentProfile?.runtimePolicy?.skills,
@@ -2003,8 +1952,7 @@ export async function runHostAgent(
     hostEnv['CKQCLAW_WORKSPACE_IPC'] = groupIpcDir;
 
     // Resolve symlinks so CLAUDE_CONFIG_DIR ends up as the real on-disk path.
-    // Host mode also goes through the synchronized session .claude directory so
-    // explicit externalClaudeDir is authoritative for host Skills.
+    // Host mode also goes through the synchronized session .claude directory.
     let resolvedSessionsDir = groupSessionsDir;
     try {
       resolvedSessionsDir = fs.realpathSync(groupSessionsDir);

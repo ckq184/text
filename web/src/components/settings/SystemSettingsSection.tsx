@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Loader2, RotateCcw } from 'lucide-react';
+import { AlertCircle, Loader2, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { api } from '../../api/client';
@@ -380,11 +379,7 @@ export function SystemSettingsSection() {
   );
 }
 
-export function HostIntegrationSettingsSection({
-  scope = 'host',
-}: {
-  scope?: 'main-agent' | 'host';
-}) {
+export function HostOnlyModeSection() {
   const [settings, setSettings] = useState<HostIntegrationSettings | null>(
     null,
   );
@@ -404,7 +399,7 @@ export function HostIntegrationSettingsSection({
       setDraft(data);
     } catch (error) {
       setLoadError(
-        getErrorMessage(error, '无法读取宿主机集成设置，请稍后重试。'),
+        getErrorMessage(error, '无法读取纯宿主机模式设置，请稍后重试。'),
       );
     } finally {
       setLoading(false);
@@ -419,7 +414,7 @@ export function HostIntegrationSettingsSection({
     return (
       <div
         className="flex min-h-32 items-center justify-center"
-        aria-label="正在加载宿主机集成设置"
+        aria-label="正在加载纯宿主机模式设置"
       >
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
       </div>
@@ -429,181 +424,62 @@ export function HostIntegrationSettingsSection({
   if (loadError || !draft || !settings) {
     return (
       <RetryState
-        message={loadError ?? '宿主机集成设置不可用。'}
+        message={loadError ?? '纯宿主机模式设置不可用。'}
         onRetry={() => void loadSettings()}
       />
     );
   }
 
-  const dirty =
-    scope === 'main-agent'
-      ? draft.mainAgentContextSource !== settings.mainAgentContextSource
-      : draft.externalClaudeDir !== settings.externalClaudeDir ||
-        draft.adminHostOnlyMode !== settings.adminHostOnlyMode;
+  const dirty = draft.adminHostOnlyMode !== settings.adminHostOnlyMode;
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      const adminHostOnlyModeChanged =
-        draft.adminHostOnlyMode !== settings.adminHostOnlyMode;
       const data = await api.put<HostIntegrationSettings>(
         '/api/config/host-integration',
-        draft,
+        { adminHostOnlyMode: draft.adminHostOnlyMode },
       );
-      if (adminHostOnlyModeChanged) {
-        await Promise.allSettled([
-          useChatStore.getState().loadGroups(),
-          useTasksStore.getState().loadTasks(),
-        ]);
-      }
+      await Promise.allSettled([
+        useChatStore.getState().loadGroups(),
+        useTasksStore.getState().loadTasks(),
+      ]);
       setSettings(data);
       setDraft(data);
-      toast.success(
-        scope === 'main-agent'
-          ? '主 CKQClaw 默认策略已保存'
-          : '宿主机集成设置已保存',
-      );
+      toast.success('纯宿主机模式设置已保存');
     } catch (error) {
-      toast.error(
-        getErrorMessage(error, '宿主机集成设置保存失败，请稍后重试。'),
-      );
+      toast.error(getErrorMessage(error, '纯宿主机模式保存失败，请稍后重试。'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div>
-      {scope === 'host' && (
-        <div className="rounded-lg border border-warning/30 bg-warning-bg px-4 py-3 text-xs leading-5 text-warning">
-          这些设置会读取宿主机文件，属于系统级配置。自定义智能体的继承方式请在对应智能体的设置中管理。
+    <section className="mt-8">
+      <div className="flex min-h-16 items-start justify-between gap-6">
+        <div className="min-w-0">
+          <Label htmlFor="admin-host-only-mode">纯宿主机模式</Label>
+          <p
+            id="admin-host-only-mode-description"
+            className="mt-1 text-xs leading-5 text-muted-foreground"
+          >
+            开启后，工作区和定时任务会统一迁移到宿主机，并禁止再选择
+            Docker。关闭后不会自动把已有工作区迁回
+            Docker。宿主机工作区暂不支持网页终端。
+          </p>
         </div>
-      )}
+        <Switch
+          id="admin-host-only-mode"
+          checked={draft.adminHostOnlyMode}
+          onCheckedChange={(checked) =>
+            setDraft((current) =>
+              current ? { ...current, adminHostOnlyMode: checked } : current,
+            )
+          }
+          aria-describedby="admin-host-only-mode-description"
+        />
+      </div>
 
-      <section className="mt-6 space-y-6">
-        {scope === 'main-agent' && (
-          <>
-            <div className="flex min-h-16 items-start justify-between gap-6">
-              <div className="min-w-0">
-                <Label htmlFor="host-integration-main-agent-context">
-                  主 CKQClaw 使用宿主机的 MCP 与 Skills
-                </Label>
-                <p
-                  id="host-integration-main-agent-context-description"
-                  className="mt-1 text-xs leading-5 text-muted-foreground"
-                >
-                  开启后使用宿主机 ~/.claude 里的全部 Skills 与
-                  MCP，无需逐项选择；CLAUDE.md、Rules、Hooks
-                  和设置不会传给智能体。CKQClaw
-                  管理的能力继续附加。自定义智能体的默认 CKQClaw
-                  始终使用托管配置。
-                </p>
-              </div>
-              <Switch
-                id="host-integration-main-agent-context"
-                checked={draft.mainAgentContextSource === 'host_claude'}
-                onCheckedChange={(checked) =>
-                  setDraft((current) =>
-                    current
-                      ? {
-                          ...current,
-                          mainAgentContextSource: checked
-                            ? 'host_claude'
-                            : 'managed',
-                        }
-                      : current,
-                  )
-                }
-                aria-describedby="host-integration-main-agent-context-description"
-              />
-            </div>
-
-            <div className="border-t border-border pt-6">
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-foreground">自动压缩</p>
-                <p
-                  id="main-agent-auto-compact-default-description"
-                  className="mt-1 text-xs leading-5 text-muted-foreground"
-                >
-                  全局作用于默认 CKQClaw。Pi 运行时在上下文接近窗口
-                  上限时自动压缩；历史百分比与固定阈值配置已于 Pi 运行时下线
-                  （存量值仅保留存储兼容），实际压缩时机由运行时决定。
-                </p>
-              </div>
-            </div>
-          </>
-        )}
-
-        {scope === 'host' && (
-          <>
-            <div className="flex min-h-16 items-start justify-between gap-6">
-              <div className="min-w-0">
-                <Label htmlFor="admin-host-only-mode">纯宿主机模式</Label>
-                <p
-                  id="admin-host-only-mode-description"
-                  className="mt-1 text-xs leading-5 text-muted-foreground"
-                >
-                  开启后，工作区和定时任务会统一迁移到宿主机，并禁止再选择
-                  Docker。关闭后不会自动把已有工作区迁回
-                  Docker。宿主机工作区暂不支持网页终端。
-                </p>
-              </div>
-              <Switch
-                id="admin-host-only-mode"
-                checked={draft.adminHostOnlyMode}
-                onCheckedChange={(checked) =>
-                  setDraft((current) =>
-                    current
-                      ? { ...current, adminHostOnlyMode: checked }
-                      : current,
-                  )
-                }
-                aria-describedby="admin-host-only-mode-description"
-              />
-            </div>
-
-            <div className="border-t border-border pt-6">
-              <Label htmlFor="host-integration-claude-dir">
-                宿主机 Claude 目录
-              </Label>
-              <Input
-                id="host-integration-claude-dir"
-                value={draft.externalClaudeDir}
-                onChange={(event) =>
-                  setDraft((current) =>
-                    current
-                      ? { ...current, externalClaudeDir: event.target.value }
-                      : current,
-                  )
-                }
-                placeholder="留空使用 ~/.claude"
-                aria-describedby="host-integration-claude-dir-description"
-                className="mt-2 h-11"
-              />
-              <p
-                id="host-integration-claude-dir-description"
-                className="mt-1.5 text-xs leading-5 text-muted-foreground"
-              >
-                留空时使用当前服务用户的
-                ~/.claude；自定义目录必须是宿主机上的绝对路径。 这里只作为
-                Skills 与 MCP 的来源，不读取提示词和 Rules。
-              </p>
-            </div>
-
-            <div className="grid gap-2 border-t border-border pt-6 sm:grid-cols-2">
-              <Link
-                to="/capabilities/mcp"
-                className="flex min-h-11 items-center justify-between rounded-lg border border-border px-3 text-sm font-medium text-foreground hover:bg-muted"
-              >
-                导入宿主机 MCP 副本
-                <ArrowRight className="size-4 text-muted-foreground" />
-              </Link>
-            </div>
-          </>
-        )}
-      </section>
-
-      <div className="mt-6 flex justify-end border-t border-border pt-4">
+      <div className="mt-4 flex justify-end">
         <Button
           onClick={() => void handleSave()}
           disabled={saving || !dirty}
@@ -612,9 +488,9 @@ export function HostIntegrationSettingsSection({
           {saving && (
             <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           )}
-          {scope === 'main-agent' ? '保存主智能体设置' : '保存宿主机设置'}
+          保存宿主机设置
         </Button>
       </div>
-    </div>
+    </section>
   );
 }

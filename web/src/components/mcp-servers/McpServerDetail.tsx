@@ -1,13 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Download,
-  KeyRound,
-  Pencil,
-  Plus,
-  Save,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { KeyRound, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -55,7 +47,6 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
   }
 
   const isHttp = server.type === 'http' || server.type === 'sse';
-  const isImported = server.importedFromHost || server.syncedFromHost;
   const secretKeys = isHttp
     ? (server.headerKeys ?? [])
     : (server.envKeys ?? []);
@@ -139,11 +130,6 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-xl font-semibold">{server.id}</h2>
-            {isImported && (
-              <span className="inline-flex items-center gap-1 rounded bg-warning-bg px-2 py-0.5 text-xs text-warning">
-                <Download size={10} /> 宿主机副本
-              </span>
-            )}
             <span
               className={`rounded px-2 py-0.5 text-xs ${server.enabled ? 'bg-success-bg text-success' : 'bg-muted text-muted-foreground'}`}
             >
@@ -407,9 +393,8 @@ export function McpServerDetail({ server, onDeleted }: McpServerDetailProps) {
             添加时间：{new Date(server.addedAt).toLocaleString()}
           </p>
           <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs leading-5 text-muted-foreground">
-            {isImported
-              ? '这是从宿主机导入的独立副本，后续导入不会覆盖它。'
-              : '修改会影响新启动的智能体运行环境。已有密钥不会通过 API 或界面再次显示。'}
+            修改会影响新启动的智能体运行环境。已有密钥不会通过 API
+            或界面再次显示。
           </p>
         </div>
       )}

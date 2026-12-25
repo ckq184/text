@@ -103,7 +103,7 @@ export function EffectiveCapabilitiesPreview({
             最终生效能力
           </h2>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            按来源展示 CKQClaw、宿主机和工作区能力，并标出同名来源冲突。
+            按来源展示 CKQClaw 与工作区能力，并标出同名来源冲突。
             系统内置能力始终生效，不进入用户选择器。
           </p>
         </div>
@@ -150,36 +150,12 @@ export function EffectiveCapabilitiesPreview({
           </div>
         ) : preview ? (
           <div className="divide-y divide-border">
-            <PreviewRow label="上下文">
-              <Badge variant="secondary">
-                {preview.context.source === 'host_claude'
-                  ? '宿主机 ~/.claude'
-                  : 'CKQClaw 管理'}
-              </Badge>
-              {preview.context.source === 'host_claude' && (
-                <span className="text-xs text-muted-foreground">
-                  仅加载宿主机的 MCP 与 Skills
-                </span>
-              )}
-            </PreviewRow>
             <CapabilityEntriesRow
               label="CKQClaw Skills"
               entries={preview.skills.entries.filter(
-                (entry) =>
-                  entry.source !== 'host' && entry.source !== 'workspace',
+                (entry) => entry.source !== 'workspace',
               )}
               emptyText="无生效项"
-            />
-            <CapabilityEntriesRow
-              label="宿主机 Skills"
-              entries={preview.skills.entries.filter(
-                (entry) => entry.source === 'host',
-              )}
-              emptyText={
-                preview.skills.host.mode === 'disabled'
-                  ? '未启用'
-                  : '当前无宿主机来源胜出项'
-              }
             />
             <CapabilityEntriesRow
               label="工作区 Skills"

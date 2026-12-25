@@ -17,7 +17,7 @@ export interface Skill {
   id: string;
   name: string;
   description: string;
-  source: 'user' | 'project' | 'external';
+  source: 'user' | 'project';
   sourceKey: string;
   conflictSources?: Skill['source'][];
   effectiveSource?: Skill['source'] | null;

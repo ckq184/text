@@ -16,17 +16,8 @@ export interface McpServer {
   hasHeaderSecrets?: boolean;
   // metadata
   enabled: boolean;
-  importedFromHost?: boolean;
-  /** @deprecated Older imported entries still expose this marker. */
-  syncedFromHost?: boolean;
   description?: string;
   addedAt: string;
-}
-
-interface SyncHostResult {
-  added: number;
-  skipped: number;
-  importedFrom?: string;
 }
 
 export interface McpServerCreate {
@@ -55,7 +46,6 @@ interface McpServersState {
   servers: McpServer[];
   loading: boolean;
   error: string | null;
-  syncing: boolean;
 
   loadServers: () => Promise<void>;
   addServer: (server: McpServerCreate) => Promise<void>;
@@ -63,7 +53,6 @@ interface McpServersState {
   updateServer: (id: string, updates: McpServerUpdate) => Promise<void>;
   toggleServer: (id: string, enabled: boolean) => Promise<void>;
   deleteServer: (id: string) => Promise<void>;
-  syncHostServers: () => Promise<SyncHostResult>;
 }
 
 function withSecretKeyDefaults(server: McpServer): McpServer {
@@ -92,7 +81,6 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
   servers: [],
   loading: false,
   error: null,
-  syncing: false,
 
   loadServers: async () => {
     set({ loading: true });
@@ -134,22 +122,5 @@ export const useMcpServersStore = create<McpServersState>((set, get) => ({
 
   deleteServer: async (id) => {
     await mutateServers(() => api.delete(mcpServerEndpoint(id)));
-  },
-
-  syncHostServers: async () => {
-    set({ syncing: true, error: null });
-    try {
-      const result = await api.post<SyncHostResult>(
-        '/api/mcp-servers/sync-host',
-        {},
-      );
-      await get().loadServers();
-      return result;
-    } catch (err: any) {
-      set({ error: err?.message || '同步失败，请稍后重试' });
-      throw err;
-    } finally {
-      set({ syncing: false });
-    }
   },
 }));

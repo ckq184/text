@@ -1,8 +1,6 @@
 // Configuration management routes
 
 import { zodBadRequest } from '../validation-response.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import { Hono, type Context } from 'hono';
 import { avatarUploadBodyLimit } from '../http-upload-policy.js';
 import { reapAvatarFiles, storeAvatarUpload } from '../avatar-upload.js';
@@ -78,7 +76,6 @@ import { providerPool } from '../provider-pool.js';
 import {
   getWorkspaceRuntimeJids,
   quiesceWorkspaceRunnersAroundCommit,
-  resolveEffectiveAgentProfile,
   withAgentProfileLocks,
   WorkspaceRuntimeQuiesceError,
 } from '../agent-profile-runtime.js';
@@ -1157,9 +1154,7 @@ function toHostIntegrationResponse(
   settings: ReturnType<typeof getSystemSettings>,
 ) {
   return {
-    externalClaudeDir: settings.externalClaudeDir,
     adminHostOnlyMode: settings.adminHostOnlyMode,
-    mainAgentContextSource: settings.mainAgentContextSource,
     mainAgentAutoCompactWindow: settings.mainAgentAutoCompactWindow,
     mainAgentAutoCompactPercentage: settings.mainAgentAutoCompactPercentage,
   };
@@ -1175,34 +1170,9 @@ configRoutes.put('/host-integration', authMiddleware, async (c) => {
   if (!validation.success) {
     return zodBadRequest(c, validation.error, 'body-format');
   }
-  const requestedDir = validation.data.externalClaudeDir?.trim();
-  if (requestedDir) {
-    try {
-      const resolved = fs.realpathSync(requestedDir);
-      if (
-        !path.isAbsolute(requestedDir) ||
-        !fs.statSync(resolved).isDirectory()
-      ) {
-        throw new Error('not an absolute directory');
-      }
-    } catch {
-      return c.json(
-        { error: 'externalClaudeDir must be an existing absolute directory' },
-        400,
-      );
-    }
-  }
 
   return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], async () => {
     const before = toHostIntegrationResponse(getSystemSettings());
-    const mainContextSourceChanged =
-      validation.data.mainAgentContextSource !== undefined &&
-      validation.data.mainAgentContextSource !== before.mainAgentContextSource;
-    const externalClaudeDirChanged =
-      validation.data.externalClaudeDir !== undefined &&
-      validation.data.externalClaudeDir !== before.externalClaudeDir;
-    const hostContextChanged =
-      mainContextSourceChanged || externalClaudeDirChanged;
     const adminHostOnlyModeChanged =
       validation.data.adminHostOnlyMode !== undefined &&
       validation.data.adminHostOnlyMode !== before.adminHostOnlyMode;
@@ -1224,36 +1194,18 @@ configRoutes.put('/host-integration', authMiddleware, async (c) => {
         validation.data.mainAgentAutoCompactPercentage !==
           before.mainAgentAutoCompactPercentage);
     const contextMutationRequested =
-      hostContextChanged ||
       defaultCompactChanged ||
       enablingAdminHostOnlyMode ||
       repairingRuntimeCleanup;
-    const contextWorkspaces =
-      hostContextChanged || defaultCompactChanged
-        ? Object.entries(getAllRegisteredGroups())
-            .map(([jid, group]) => ({
-              jid,
-              group,
-              profile: getAgentProfileForWorkspace(group.folder),
-            }))
-            .filter(({ profile }) => {
-              if (!profile) return false;
-              const currentContextSource =
-                resolveEffectiveAgentProfile(profile)?.runtime_policy.context
-                  .source ?? 'managed';
-              const nextContextSource = profile.is_default
-                ? (validation.data.mainAgentContextSource ??
-                  before.mainAgentContextSource)
-                : profile.runtime_policy.context.source;
-              return (
-                (defaultCompactChanged && profile.is_default) ||
-                (mainContextSourceChanged && profile.is_default) ||
-                (externalClaudeDirChanged &&
-                  (currentContextSource === 'host_claude' ||
-                    nextContextSource === 'host_claude'))
-              );
-            })
-        : [];
+    const contextWorkspaces = defaultCompactChanged
+      ? Object.entries(getAllRegisteredGroups())
+          .map(([jid, group]) => ({
+            jid,
+            group,
+            profile: getAgentProfileForWorkspace(group.folder),
+          }))
+          .filter(({ profile }) => profile?.is_default)
+      : [];
     const allGroups =
       enablingAdminHostOnlyMode || repairingRuntimeCleanup
         ? getAllRegisteredGroups()

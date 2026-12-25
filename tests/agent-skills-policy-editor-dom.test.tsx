@@ -24,17 +24,17 @@ const options = [
   {
     value: 'disabled' as const,
     label: '不使用',
-    description: '不加载宿主机 Skill。',
+    description: '不加载用户 Skill。',
   },
   {
     value: 'custom' as const,
     label: '选择部分',
-    description: '只加载明确选择的宿主机 Skills。',
+    description: '只加载明确选择的用户 Skills。',
   },
   {
     value: 'inherit' as const,
     label: '全部使用',
-    description: '现在和以后新增的宿主机 Skills 都会生效。',
+    description: '现在和以后新增的用户 Skills 都会生效。',
   },
 ];
 
@@ -50,7 +50,7 @@ function Harness({ onSubmit }: { onSubmit: () => void }) {
         }}
       >
         <PolicyModeCards
-          label="宿主机 Skills 使用方式"
+          label="用户 Skills 使用方式"
           value={mode}
           onChange={setMode}
           options={options}
@@ -60,7 +60,7 @@ function Harness({ onSubmit }: { onSubmit: () => void }) {
   );
 }
 
-describe('宿主机 Skills 模式卡片', () => {
+describe('用户 Skills 模式卡片', () => {
   test('点击全部使用不会提交表单、导航或清空页面', () => {
     const submit = vi.fn();
     window.history.replaceState(

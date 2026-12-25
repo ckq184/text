@@ -1,8 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import {
-  AgentSkillsPolicyEditor,
-  type HostSkillSaveStatus,
-} from './AgentSkillsPolicyEditor';
+import { AgentSkillsPolicyEditor } from './AgentSkillsPolicyEditor';
 import {
   PolicyResourcePicker,
   type PolicyResourceOption,
@@ -26,19 +23,9 @@ export interface AgentCapabilitiesSectionProps {
   skillIds: string[];
   setSkillIds: Dispatch<SetStateAction<string[]>>;
   skillOptions: PolicyResourceOption[];
-  hostSkillsMode: RuntimePolicyMode;
-  hostSkillIds: string[];
-  handleHostSkillsModeChange: (mode: RuntimePolicyMode) => void;
-  handleHostSkillIdsChange: (ids: string[]) => void;
-  hostSkillOptions: PolicyResourceOption[];
   skillsLoading: boolean;
   skillsError: string | null;
-  hostSkillsSaving: boolean;
-  runtimeCleanupRepairing: boolean;
-  hostSkillsSaveStatus: HostSkillSaveStatus;
-  handleRetryHostSkillSave: () => void;
-  managedSkillsError: string | null;
-  hostSkillsError: string | null;
+  capabilityError: string | null;
   mcpMode: RuntimePolicyMode;
   setMcpMode: Dispatch<SetStateAction<RuntimePolicyMode>>;
   mcpOptions: PolicyResourceOption[];
@@ -57,19 +44,9 @@ export function AgentCapabilitiesSection(props: AgentCapabilitiesSectionProps) {
     skillIds,
     setSkillIds,
     skillOptions,
-    hostSkillsMode,
-    hostSkillIds,
-    handleHostSkillsModeChange,
-    handleHostSkillIdsChange,
-    hostSkillOptions,
     skillsLoading,
     skillsError,
-    hostSkillsSaving,
-    runtimeCleanupRepairing,
-    hostSkillsSaveStatus,
-    handleRetryHostSkillSave,
-    managedSkillsError,
-    hostSkillsError,
+    capabilityError,
     mcpMode,
     setMcpMode,
     mcpOptions,
@@ -82,13 +59,13 @@ export function AgentCapabilitiesSection(props: AgentCapabilitiesSectionProps) {
   return (
     <section
       id="agent-capabilities"
-      hidden={draftMode && draftStep !== 4}
+      hidden={draftMode && draftStep !== 3}
       className="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
     >
       <div className="border-b border-border px-5 py-4">
         <h2 className="text-sm font-semibold text-foreground">能力配置</h2>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          按来源配置 Skills。CKQClaw、宿主机与工作区能力会在运行时叠加；
+          按来源配置 Skills。CKQClaw 与工作区能力会在运行时叠加；
           同名项以“最终生效能力”中的结果为准。
         </p>
       </div>
@@ -98,21 +75,9 @@ export function AgentCapabilitiesSection(props: AgentCapabilitiesSectionProps) {
           onManagedModeChange={setSkillsMode}
           onManagedIdsChange={setSkillIds}
           managedOptions={skillOptions}
-          hostPolicy={{
-            mode: hostSkillsMode,
-            ids: hostSkillIds,
-          }}
-          onHostModeChange={handleHostSkillsModeChange}
-          onHostIdsChange={handleHostSkillIdsChange}
-          hostOptions={hostSkillOptions}
           loading={skillsLoading}
           error={skillsError}
-          hostAutoSave={!draftMode}
-          hostSaving={hostSkillsSaving || runtimeCleanupRepairing}
-          hostSaveStatus={hostSkillsSaveStatus}
-          onRetryHostSave={handleRetryHostSkillSave}
-          managedError={managedSkillsError}
-          hostError={hostSkillsError}
+          managedError={capabilityError}
         />
 
         <section className="min-w-0 space-y-2 border-t border-border pt-5">
@@ -121,8 +86,7 @@ export function AgentCapabilitiesSection(props: AgentCapabilitiesSectionProps) {
               CKQClaw MCP
             </h3>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              控制 CKQClaw 额外附加的 MCP；宿主机 MCP
-              仍由上一步的宿主机配置控制。
+              控制 CKQClaw 额外附加的 MCP。
             </p>
           </div>
           <div className="max-w-xl">

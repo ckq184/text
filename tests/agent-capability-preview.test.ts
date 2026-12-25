@@ -6,14 +6,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'capability-preview-'));
 const dataDir = path.join(root, 'data');
 const groupsDir = path.join(dataDir, 'groups');
-const externalDir = path.join(root, '.claude');
 
 vi.mock('../src/config.js', () => ({
   DATA_DIR: dataDir,
   GROUPS_DIR: groupsDir,
-}));
-vi.mock('../src/runtime-config.js', () => ({
-  getEffectiveExternalDir: () => externalDir,
 }));
 
 const { buildAgentCapabilityPreview } =
@@ -33,31 +29,21 @@ function writeDisabledSkill(dir: string, id: string): void {
 }
 
 beforeAll(() => {
-  writeSkill(path.join(externalDir, 'skills'), 'shared');
-  writeSkill(path.join(externalDir, 'skills'), 'disabled-collision');
   writeSkill(path.join(dataDir, 'skills'), 'shared');
   writeSkill(path.join(dataDir, 'skills'), 'managed-only');
   writeDisabledSkill(path.join(dataDir, 'skills'), 'disabled-collision');
   writeSkill(path.join(groupsDir, 'workspace', '.claude', 'skills'), 'shared');
-  fs.mkdirSync(path.join(externalDir, 'rules'), { recursive: true });
-  fs.writeFileSync(path.join(externalDir, 'CLAUDE.md'), '# host');
-  fs.writeFileSync(path.join(externalDir, 'rules', 'rule.md'), '# rule');
-  fs.mkdirSync(path.join(externalDir, 'agents'), { recursive: true });
-  fs.writeFileSync(
-    path.join(externalDir, 'agents', 'researcher.md'),
-    '# agent',
-  );
-  fs.writeFileSync(path.join(externalDir, 'keybindings.json'), '{}');
-  fs.writeFileSync(
-    path.join(externalDir, 'settings.json'),
-    JSON.stringify({ mcpServers: { shared: { command: 'host' } } }),
-  );
   fs.mkdirSync(path.join(groupsDir, 'workspace', '.claude'), {
     recursive: true,
   });
   fs.writeFileSync(
     path.join(groupsDir, 'workspace', '.mcp.json'),
-    JSON.stringify({ mcpServers: { project: { command: 'project' } } }),
+    JSON.stringify({
+      mcpServers: {
+        shared: { command: 'project' },
+        project: { command: 'project' },
+      },
+    }),
   );
   fs.mkdirSync(path.join(dataDir, 'mcp-servers'), { recursive: true });
   fs.writeFileSync(
@@ -74,131 +60,7 @@ beforeAll(() => {
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('buildAgentCapabilityPreview', () => {
-  test('inherit discovers a host Skill added after the profile was configured', () => {
-    const profile = {
-      id: 'future-host-skills-profile',
-      owner_user_id: 'owner',
-      name: 'Future Host Skills',
-      identity_prompt: '',
-      soul_prompt: '',
-      agents_prompt: '',
-      tools_prompt: '',
-      prompt_mode: 'append' as const,
-      include_claude_preset: true,
-      avatar_emoji: null,
-      avatar_color: null,
-      avatar_url: null,
-      identity_hash: 'hash',
-      version: 1,
-      is_default: false,
-      status: 'active' as const,
-      created_at: '',
-      updated_at: '',
-      runtime_policy: {
-        context: {
-          source: 'managed' as const,
-          auto_compact_window: 0,
-          auto_compact_percentage: 0,
-        },
-        skills: {
-          mode: 'disabled' as const,
-          ids: [],
-          host: { mode: 'inherit' as const, ids: [] },
-        },
-        mcp: { mode: 'disabled' as const, ids: [] },
-      },
-    };
-    const before = buildAgentCapabilityPreview({
-      profile,
-    });
-    expect(
-      before.skills.entries.some((entry) => entry.id === 'added-later'),
-    ).toBe(false);
-
-    writeSkill(path.join(externalDir, 'skills'), 'added-later');
-    try {
-      const after = buildAgentCapabilityPreview({
-        profile,
-      });
-      expect(after.skills.entries).toContainEqual(
-        expect.objectContaining({
-          id: 'added-later',
-          source: 'host',
-        }),
-      );
-    } finally {
-      fs.rmSync(path.join(externalDir, 'skills', 'added-later'), {
-        recursive: true,
-        force: true,
-      });
-    }
-  });
-
-  test('returns a complete preview when all host Skills are inherited independently', () => {
-    const preview = buildAgentCapabilityPreview({
-      profile: {
-        id: 'all-host-skills-profile',
-        owner_user_id: 'owner',
-        name: 'All Host Skills',
-        identity_prompt: '',
-        include_claude_preset: true,
-        avatar_emoji: null,
-        avatar_color: null,
-        avatar_url: null,
-        identity_hash: 'hash',
-        version: 1,
-        is_default: false,
-        status: 'active',
-        created_at: '',
-        updated_at: '',
-        runtime_policy: {
-          context: {
-            source: 'managed',
-            auto_compact_window: 0,
-            auto_compact_percentage: 0,
-          },
-          skills: {
-            mode: 'inherit',
-            ids: [],
-            host: {
-              mode: 'inherit',
-              // A previous custom selection may remain for audit after the
-              // mode changes. Inherit must ignore that list and stay renderable.
-              ids: ['shared'],
-            },
-          },
-          mcp: { mode: 'inherit', ids: [] },
-        },
-      },
-    });
-
-    expect(preview.skills.host).toEqual({
-      mode: 'inherit',
-      ids: ['shared'],
-    });
-    expect(preview.skills.entries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: 'shared',
-          source: 'managed',
-          overrides: ['host'],
-        }),
-        expect.objectContaining({
-          id: 'disabled-collision',
-          source: 'host',
-          overrides: [],
-        }),
-      ]),
-    );
-    for (const entry of preview.skills.entries) {
-      expect(typeof entry.id).toBe('string');
-      expect(Array.isArray(entry.overrides)).toBe(true);
-    }
-    expect(Array.isArray(preview.skills.conflicts)).toBe(true);
-    expect(Array.isArray(preview.notes)).toBe(true);
-  });
-
-  test('shows additive layers, overrides and host context', () => {
+  test('shows additive layers and overrides', () => {
     const preview = buildAgentCapabilityPreview({
       profile: {
         id: 'profile',
@@ -217,7 +79,6 @@ describe('buildAgentCapabilityPreview', () => {
         updated_at: '',
         runtime_policy: {
           context: {
-            source: 'host_claude',
             auto_compact_window: 0,
             auto_compact_percentage: 0,
           },
@@ -236,30 +97,26 @@ describe('buildAgentCapabilityPreview', () => {
       },
     });
 
-    expect(preview.context).toEqual({
-      source: 'host_claude',
-    });
     expect(preview.skills.entries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: 'managed-only', source: 'managed' }),
         expect.objectContaining({
-          id: 'disabled-collision',
-          source: 'host',
-        }),
-        expect.objectContaining({
           id: 'shared',
           source: 'workspace',
-          overrides: ['host', 'managed'],
+          overrides: ['managed'],
         }),
       ]),
     );
+    expect(
+      preview.skills.entries.some((entry) => entry.id === 'disabled-collision'),
+    ).toBe(false);
     expect(preview.skills.conflicts).toContain('shared');
     expect(preview.mcp.entries).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: 'shared',
           source: 'managed',
-          overrides: ['host'],
+          overrides: ['workspace'],
           available: true,
         }),
         expect.objectContaining({
@@ -270,7 +127,7 @@ describe('buildAgentCapabilityPreview', () => {
       ]),
     );
     for (const entry of preview.mcp.entries) {
-      expect(['host', 'workspace', 'managed']).toContain(entry.source);
+      expect(['workspace', 'managed']).toContain(entry.source);
     }
   });
 
@@ -293,7 +150,6 @@ describe('buildAgentCapabilityPreview', () => {
         updated_at: '',
         runtime_policy: {
           context: {
-            source: 'managed' as const,
             auto_compact_window: 0,
             auto_compact_percentage: 0,
           },

@@ -27,14 +27,12 @@ vi.mock('../src/logger.js', () => ({
 const createdAt = '2026-08-01T00:00:00.000Z';
 const legacyPolicy = {
   context: {
-    source: 'host_claude',
     auto_compact_window: 0,
     auto_compact_percentage: 0,
   },
   skills: {
     mode: 'custom',
     ids: ['legacy-skill'],
-    host: { mode: 'custom', ids: ['legacy-host-skill'] },
   },
   mcp: { mode: 'custom', ids: ['legacy-mcp'] },
 };
@@ -51,7 +49,7 @@ const legacyIdentityHash = createHash('sha256')
       prompts: legacyPrompts,
       name: 'Legacy Agent',
       runtimePolicy: {
-        context: { source: legacyPolicy.context.source },
+        context: { source: 'managed' },
         skills: legacyPolicy.skills,
         mcp: legacyPolicy.mcp,
       },
@@ -135,7 +133,10 @@ legacy
     'legacy-agent',
     'legacy-user',
     'Legacy Agent',
-    JSON.stringify(legacyPolicy),
+    JSON.stringify({
+      ...legacyPolicy,
+      context: { source: 'managed', ...legacyPolicy.context },
+    }),
     legacyIdentityHash,
     7,
     0,

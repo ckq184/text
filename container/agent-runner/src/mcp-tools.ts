@@ -1852,9 +1852,6 @@ You can optionally specify execution_mode: "container" (default, isolated Docker
       mode: z.enum(['inherit', 'custom', 'disabled']),
       ids: z.array(z.string()).max(100),
     });
-    const skillsPolicySchema = capabilityPolicySchema.extend({
-      host: capabilityPolicySchema.optional(),
-    });
     const requiredPromptSection = (description: string) =>
       z
         .string()
@@ -1910,12 +1907,11 @@ You can optionally specify execution_mode: "container" (default, isolated Docker
             .optional(),
           context: z
             .object({
-              source: z.enum(['managed', 'host_claude']),
               auto_compact_window: z.number().int().min(0),
               auto_compact_percentage: z.number().int().min(0),
             })
             .optional(),
-          skills: skillsPolicySchema.optional(),
+          skills: capabilityPolicySchema.optional(),
           mcp: capabilityPolicySchema.optional(),
         })
         .optional(),

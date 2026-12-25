@@ -37,7 +37,6 @@ const definition = (name: string) => ({
   prompt_mode: 'append' as const,
   runtime_policy: {
     context: {
-      source: 'managed' as const,
       auto_compact_window: 0,
       auto_compact_percentage: 0,
     },
@@ -209,24 +208,6 @@ describe('conversational Agent Builder', () => {
         },
       }),
     ).toThrow('Agent definition is invalid');
-  });
-
-  test('rejects custom host Skills without a selection', () => {
-    expect(() =>
-      builder.prepareAgentBuilderDraft(actor('turn-empty-host-skills'), {
-        definition: {
-          ...definition('Empty Host Skills'),
-          runtime_policy: {
-            ...definition('Empty Host Skills').runtime_policy,
-            skills: {
-              mode: 'inherit',
-              ids: [],
-              host: { mode: 'custom', ids: [] },
-            },
-          },
-        },
-      }),
-    ).toThrow('Custom host skills require at least one selected skill');
   });
 
   test('handles concurrent duplicate publication idempotently', async () => {

@@ -7,7 +7,6 @@ import {
   estimatePromptTokens,
   totalPromptStats,
 } from '../web/src/utils/agent-prompts';
-import { hostSkillPolicyForMode } from '../web/src/utils/agent-runtime-policy';
 
 const root = process.cwd();
 const read = (relativePath: string) =>
@@ -76,7 +75,7 @@ describe('Agent prompt and capability frontend contract', () => {
     );
 
     expect(page).toMatch(
-      /基本信息[\s\S]*四段提示词[\s\S]*宿主机配置[\s\S]*Skills \/ MCP[\s\S]*确认创建/,
+      /基本信息[\s\S]*四段提示词[\s\S]*Skills \/ MCP[\s\S]*确认创建/,
     );
     expect(page).toContain('draftStep');
     // ISSUE-12 波 5 单元 5.6：确认创建汇总 section（含提示词完成度）已迁
@@ -91,65 +90,19 @@ describe('Agent prompt and capability frontend contract', () => {
     expect(history).toContain('<PromptSnapshot');
   });
 
-  test('governs host Skills independently from host Prompt and Rules', () => {
-    const profiles = read('web/src/pages/AgentProfilesPage.tsx');
+  test('shares the Skills policy editor between the main and custom Agents', () => {
     const skillEditor = read(
       'web/src/components/agents/AgentSkillsPolicyEditor.tsx',
     );
     const main = read(
       'web/src/components/settings/MainAgentCapabilitiesSection.tsx',
     );
-    const system = read(
-      'web/src/components/settings/SystemSettingsSection.tsx',
-    );
-
-    // ISSUE-12 波 5 单元 5.7：宿主机配置开关说明（CKQClaw MCP 与宿主机
-    // Skills 独立控制注记）已随身份区迁
-    // web/src/components/agents/AgentIdentitySection.tsx（原文搬运），
-    // 锚随体迁、断言语义不变。
-    expect(read('web/src/components/agents/AgentIdentitySection.tsx')).toMatch(
-      /CKQClaw MCP[\s\S]*宿主机 Skills[\s\S]*“能力配置”独立控制/,
-    );
-    // ISSUE-12 波 5 单元 5.3：hostSkillOptions memo（external 过滤）已随
-    // useAgentRuntimePolicy hook 迁 web/src/hooks/useAgentRuntimePolicy.ts
-    // （原文搬运），锚随体迁、断言文本不变。
-    // 主智能体与档案页共用 useCapabilityOptions。
     const options = read('web/src/hooks/useAgentRuntimePolicy.ts');
+
     expect(options).toContain("skill.source === 'user' && skill.enabled");
-    expect(options).toContain("skill.source === 'external' && skill.enabled");
-    expect(skillEditor).toMatch(/不使用[\s\S]*选择部分[\s\S]*全部使用/);
-    expect(skillEditor).toContain('来自 ~/.claude/skills，可单独启用');
+    expect(skillEditor).toMatch(/全部已启用[\s\S]*选择部分[\s\S]*不使用/);
     expect(main).toContain('<AgentSkillsPolicyEditor');
     expect(main).toContain('useCapabilityOptions(');
-    expect(system).toContain('宿主机');
-  });
-
-  test('treats all host Skills as symbolic inherit and auto-applies existing-profile changes', () => {
-    expect(
-      hostSkillPolicyForMode('inherit', [
-        'old-custom-selection',
-        'another-selection',
-      ]),
-    ).toEqual({ mode: 'inherit', ids: [] });
-    expect(
-      hostSkillPolicyForMode('custom', ['research', 'research', 'docs']),
-    ).toEqual({ mode: 'custom', ids: ['research', 'docs'] });
-
-    const profiles = read('web/src/pages/AgentProfilesPage.tsx');
-    // ISSUE-12 波 5 单元 5.8：能力配置区 JSX 已迁
-    // web/src/components/agents/AgentCapabilitiesSection.tsx（原文搬运），
-    // onHostModeChange 接线锚随体迁、断言文本不变。
-    expect(
-      read('web/src/components/agents/AgentCapabilitiesSection.tsx'),
-    ).toContain('onHostModeChange={handleHostSkillsModeChange}');
-    // ISSUE-12 波 5 单元 5.2：persistHostSkillPolicy 及其调用点已随
-    // useHostSkillAutosave hook 迁 web/src/hooks/useHostSkillAutosave.ts
-    // （原文搬运），锚随体迁、断言文本不变；JSX 接线锚仍读页面。
-    const autosave = read('web/src/hooks/useHostSkillAutosave.ts');
-    expect(autosave).toContain('void persistHostSkillPolicy(');
-    expect(autosave).toMatch(
-      /runtime_policy:\s*\{\s*skills:\s*\{\s*host: nextPolicy/,
-    );
   });
 
   test('isolates capability preview failures instead of blanking the page', () => {
@@ -189,7 +142,7 @@ describe('Agent prompt and capability frontend contract', () => {
     expect(detail).toContain('buildMcpSecretReplacement');
     const responseShape = store.slice(
       store.indexOf('export interface McpServer'),
-      store.indexOf('interface SyncHostResult'),
+      store.indexOf('export interface McpServerCreate'),
     );
     expect(responseShape).not.toContain('env?: Record');
     expect(responseShape).not.toContain('headers?: Record');
@@ -200,7 +153,7 @@ describe('Agent prompt and capability frontend contract', () => {
     const card = read('web/src/components/skills/SkillCard.tsx');
     const store = read('web/src/stores/skills.ts');
 
-    expect(page).toMatch(/我的 Skills[\s\S]*CKQClaw 内置[\s\S]*宿主机/);
+    expect(page).toMatch(/我的 Skills[\s\S]*CKQClaw 内置/);
     expect(page).toContain('skill.sourceKey');
     expect(card).toContain('isReadonlySkill(skill)');
     expect(card).toContain('skillConflictLabel');

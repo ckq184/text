@@ -78,12 +78,10 @@ export function SkillCard({ skill, selected, onSelect }: SkillCardProps) {
         {isReadonly && (
           <div
             className="flex items-center gap-1.5 text-xs text-muted-foreground"
-            title="此来源由系统或宿主机管理"
+            title="此来源由系统管理"
           >
             <Lock size={16} className="text-muted-foreground" />
-            <Badge variant="outline">
-              由{skill.source === 'external' ? '宿主机' : '系统'}管理
-            </Badge>
+            <Badge variant="outline">由系统管理</Badge>
           </div>
         )}
 

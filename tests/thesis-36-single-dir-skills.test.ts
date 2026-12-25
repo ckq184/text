@@ -9,7 +9,6 @@ const dataDir = path.join(root, 'data');
 const groupsDir = path.join(dataDir, 'groups');
 const storeDir = path.join(dataDir, 'db');
 const projectRoot = path.join(root, 'project');
-const externalClaudeDir = path.join(root, 'external-claude');
 const userId = 'single-dir-user';
 
 vi.mock('../src/config.js', async (importOriginal) => {
@@ -243,7 +242,6 @@ describe('THESIS-36 managed Skills single directory', () => {
         folder: 'workspace',
         added_at: '2026-11-27T00:00:00.000Z',
       } as any,
-      externalClaudeDir,
       projectRoot,
       dataDir,
       groupSessionsDir: path.join(root, 'sessions', '.claude'),
@@ -261,7 +259,6 @@ describe('THESIS-36 managed Skills single directory', () => {
         folder: 'workspace',
         added_at: '2026-11-27T00:00:00.000Z',
       } as any,
-      externalClaudeDir,
       projectRoot,
       dataDir,
       groupSessionsDir: path.join(root, 'sessions', '.claude'),
@@ -282,7 +279,6 @@ describe('THESIS-36 managed Skills single directory', () => {
       id: 'profile-single-dir',
       version: 3,
       runtimePolicy: {
-        context: { source: 'managed' },
         skills: { mode: 'custom', ids: ['selected'] },
         mcp: { mode: 'disabled', ids: [] },
       },

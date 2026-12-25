@@ -38,17 +38,10 @@ describe('Claude context MCP layering', () => {
     expect(readMcpServersFile(file)).toEqual({});
   });
 
-  test('project-local declarations override project and authorized host context', () => {
+  test('project-local declarations override project and never read ~/.claude.json', () => {
     const root = tempRoot();
-    const externalClaudeDir = path.join(root, '.claude');
     const workspaceDir = path.join(root, 'workspace');
 
-    writeJson(path.join(externalClaudeDir, 'settings.json'), {
-      mcpServers: {
-        hostSettings: { command: 'host-settings' },
-        shared: { command: 'host-settings-shared' },
-      },
-    });
     writeJson(path.join(root, '.claude.json'), {
       mcpServers: {
         hostGlobal: { command: 'host-global' },
@@ -65,38 +58,10 @@ describe('Claude context MCP layering', () => {
       mcpServers: { shared: { command: 'project-local-shared' } },
     });
 
-    expect(
-      loadClaudeContextMcpServers({
-        workspaceDir,
-        externalClaudeDir,
-        includeHostClaudeContext: true,
-      }),
-    ).toEqual({
-      hostSettings: { command: 'host-settings' },
-      hostGlobal: { command: 'host-global' },
+    expect(loadClaudeContextMcpServers({ workspaceDir })).toEqual({
       project: { command: 'project' },
       shared: { command: 'project-local-shared' },
     });
-  });
-
-  test('container-only context never reads host MCP', () => {
-    const root = tempRoot();
-    const externalClaudeDir = path.join(root, '.claude');
-    const workspaceDir = path.join(root, 'workspace');
-    writeJson(path.join(root, '.claude.json'), {
-      mcpServers: { secretHost: { command: 'secret' } },
-    });
-    writeJson(path.join(workspaceDir, '.mcp.json'), {
-      mcpServers: { project: { command: 'project' } },
-    });
-
-    expect(
-      loadClaudeContextMcpServers({
-        workspaceDir,
-        externalClaudeDir,
-        includeHostClaudeContext: false,
-      }),
-    ).toEqual({ project: { command: 'project' } });
   });
 
   test('CKQClaw-managed MCP is additive and wins deterministic name collisions', () => {
@@ -152,25 +117,6 @@ describe('工作区文件不可越界（ISSUE-58）', () => {
     expect(loadClaudeContextMcpServers({ workspaceDir })).toEqual({
       inside: { command: 'x' },
     });
-  });
-
-  test('主人自己链接过来的宿主机配置照常读取', () => {
-    const root = tempRoot();
-    const externalClaudeDir = path.join(root, '.claude');
-    writeJson(path.join(root, 'dotfiles', 'settings.json'), server('mine'));
-    fs.mkdirSync(externalClaudeDir);
-    fs.symlinkSync(
-      path.join(root, 'dotfiles', 'settings.json'),
-      path.join(externalClaudeDir, 'settings.json'),
-    );
-
-    expect(
-      loadClaudeContextMcpServers({
-        workspaceDir: path.join(root, 'workspace'),
-        externalClaudeDir,
-        includeHostClaudeContext: true,
-      }),
-    ).toEqual({ mine: { command: 'x' } });
   });
 
   test.skipIf(process.platform === 'win32')('命名管道直接忽略', () => {

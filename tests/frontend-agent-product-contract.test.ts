@@ -13,10 +13,6 @@ import {
 } from '../web/src/utils/agent-product';
 import { buildTaskWorkspacePatch } from '../web/src/utils/task-edit';
 import type { GroupEntry } from '../web/src/utils/group-utils';
-import {
-  getAgentContextSource,
-  type AgentProfileRuntimePolicy,
-} from '../web/src/types';
 
 function workspace(
   jid: string,
@@ -33,17 +29,6 @@ function workspace(
 }
 
 describe('Agent-first frontend product contracts', () => {
-  it('treats managed and host Claude context as an Agent setting independent of execution mode', () => {
-    const managedPolicy: AgentProfileRuntimePolicy = {
-      context: { source: 'managed' },
-      skills: { mode: 'custom', ids: ['review'] },
-      mcp: { mode: 'custom', ids: ['github'] },
-    };
-
-    expect(getAgentContextSource(managedPolicy)).toBe('managed');
-    expect(getAgentContextSource({})).toBe('managed');
-  });
-
   it('shows the legacy built-in Agent name as CKQClaw', () => {
     expect(getAgentProfileDisplayName('Default Agent')).toBe('CKQClaw');
     expect(getAgentProfileDisplayName(undefined)).toBe('CKQClaw');

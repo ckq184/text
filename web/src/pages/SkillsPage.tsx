@@ -30,9 +30,9 @@ export function SkillsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showInstallDialog, setShowInstallDialog] = useState(false);
   const [deletingAll, setDeletingAll] = useState(false);
-  const [sourceFilter, setSourceFilter] = useState<
-    'all' | 'user' | 'project' | 'external'
-  >('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'user' | 'project'>(
+    'all',
+  );
 
   useEffect(() => {
     loadSkills();
@@ -56,7 +56,6 @@ export function SkillsPage() {
     skillCount: skills.length,
     filteredCount: filtered.length,
   });
-  const externalSkills = filtered.filter((s) => s.source === 'external');
   const projectSkills = filtered.filter((s) => s.source === 'project');
 
   const enabledCount = skills.filter((s) => s.enabled).length;
@@ -85,7 +84,7 @@ export function SkillsPage() {
         <div className="bg-background border-b border-border px-6 py-4">
           <PageHeader
             title="Skills"
-            subtitle={`我的 ${skills.filter((item) => item.source === 'user').length} · CKQClaw 内置 ${skills.filter((item) => item.source === 'project').length} · 宿主机 ${skills.filter((item) => item.source === 'external').length} · 启用 ${enabledCount}`}
+            subtitle={`我的 ${skills.filter((item) => item.source === 'user').length} · CKQClaw 内置 ${skills.filter((item) => item.source === 'project').length} · 启用 ${enabledCount}`}
             actions={
               <div className="flex items-center gap-3">
                 <Button
@@ -109,10 +108,8 @@ export function SkillsPage() {
         </div>
 
         <div className="mx-6 mt-4 rounded-lg bg-muted px-4 py-3 text-xs leading-5 text-muted-foreground">
-          “我的 Skills”可安装和管理；CKQClaw 内置与宿主机 Skills 只读。智能体
-          可以独立选择不使用、使用部分或使用全部宿主机
-          Skills，不必同时继承宿主机 Prompt 或
-          Rules。不同来源的同名项会并列显示。
+          “我的 Skills”可安装和管理；CKQClaw 内置 Skills
+          只读。不同来源的同名项会并列显示。
         </div>
 
         {/* Content */}
@@ -134,7 +131,6 @@ export function SkillsPage() {
                     ['all', '全部'],
                     ['user', '我的'],
                     ['project', 'CKQClaw 内置'],
-                    ['external', '宿主机'],
                   ] as const
                 ).map(([value, label]) => (
                   <button
@@ -191,12 +187,7 @@ export function SkillsPage() {
                           className="text-xs text-muted-foreground hover:text-error flex items-center gap-1 cursor-pointer"
                           disabled={deletingAll}
                           onClick={async () => {
-                            if (
-                              !confirm(
-                                '确定删除所有用户级技能？宿主机技能不受影响。',
-                              )
-                            )
-                              return;
+                            if (!confirm('确定删除所有用户级技能？')) return;
                             setDeletingAll(true);
                             try {
                               const n = await deleteAllUserSkills();
@@ -213,15 +204,6 @@ export function SkillsPage() {
                         </button>
                       </div>
                       {renderCards(userSkills)}
-                    </div>
-                  )}
-
-                  {externalSkills.length > 0 && (
-                    <div>
-                      <h2 className="text-sm font-semibold text-muted-foreground mb-3">
-                        宿主机 Skills ({externalSkills.length})
-                      </h2>
-                      {renderCards(externalSkills)}
                     </div>
                   )}
 

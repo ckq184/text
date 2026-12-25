@@ -1,22 +1,17 @@
 import path from 'node:path';
 import { DATA_DIR, GROUPS_DIR } from './config.js';
 import { buildEffectiveMcpManifest } from './effective-mcp-manifest.js';
-import { getEffectiveExternalDir } from './runtime-config.js';
 import { loadMcpServers, resolveMcpPolicy } from './mcp-utils.js';
 import {
-  getHostClaudeMcpSourcePaths,
   loadClaudeContextMcpServers,
-  loadHostClaudeMcpServers,
   mergeMcpServerLayers,
   readMcpServersFile,
 } from './mcp-context.js';
 import { resolveEffectiveSkills } from './effective-skill-resolver.js';
-import { resolveHostSkillPolicy } from './agent-profile-policy.js';
 import type { AgentProfile, RegisteredGroup } from './types.js';
 
 export type CapabilityLayerSource =
   | 'builtin'
-  | 'host'
   | 'project'
   | 'workspace'
   | 'managed';
@@ -30,12 +25,8 @@ export interface EffectiveCapabilityEntry {
 
 export interface AgentCapabilityPreview {
   workspace: { jid: string; name: string; folder: string } | null;
-  context: {
-    source: 'managed' | 'host_claude';
-  };
   skills: {
     mode: AgentProfile['runtime_policy']['skills']['mode'];
-    host: NonNullable<AgentProfile['runtime_policy']['skills']['host']>;
     manifestHash: string;
     entries: EffectiveCapabilityEntry[];
     conflicts: string[];
@@ -91,24 +82,13 @@ export function buildAgentCapabilityPreview(options: {
 }): AgentCapabilityPreview {
   const { profile, workspace } = options;
   const policy = profile.runtime_policy;
-  const externalClaudeDir = getEffectiveExternalDir();
   const workspaceDir = workspace
     ? path.join(GROUPS_DIR, workspace.group.folder)
     : undefined;
-  const hostContext = policy.context.source === 'host_claude';
-  const hostSkillPolicy = resolveHostSkillPolicy(policy);
 
   const skillManifest = resolveEffectiveSkills({
     layers: [
       { source: 'builtin', root: path.join(DATA_DIR, 'builtin-skills') },
-      ...(hostSkillPolicy.mode !== 'disabled'
-        ? [
-            {
-              source: 'host' as const,
-              root: path.join(externalClaudeDir, 'skills'),
-            },
-          ]
-        : []),
       {
         source: 'project',
         root: path.resolve(process.cwd(), 'container', 'skills'),
@@ -127,7 +107,6 @@ export function buildAgentCapabilityPreview(options: {
         : []),
     ],
     managedPolicy: policy.skills,
-    hostPolicy: hostSkillPolicy,
   });
   const skills = {
     entries: skillManifest.selected.map((skill) => ({
@@ -152,12 +131,6 @@ export function buildAgentCapabilityPreview(options: {
     source: CapabilityLayerSource;
     ids: string[];
   }> = [];
-  if (hostContext) {
-    mcpLayers.push({
-      source: 'host',
-      ids: getHostClaudeMcpSourcePaths(externalClaudeDir).flatMap(mcpIds),
-    });
-  }
   if (workspaceDir) {
     mcpLayers.push({
       source: 'workspace',
@@ -175,38 +148,25 @@ export function buildAgentCapabilityPreview(options: {
     policy.mcp,
   ).servers;
   const contextMcpServers = workspaceDir
-    ? loadClaudeContextMcpServers({
-        workspaceDir,
-        externalClaudeDir,
-        includeHostClaudeContext: hostContext,
-      })
-    : hostContext
-      ? loadHostClaudeMcpServers(externalClaudeDir)
-      : {};
+    ? loadClaudeContextMcpServers({ workspaceDir })
+    : {};
   const mcpManifest = buildEffectiveMcpManifest(
     mergeMcpServerLayers(contextMcpServers, runtimeManagedServers),
   );
 
-  const notes = [
-    '系统附加能力与宿主机、项目上下文是叠加关系，不会因继承宿主机配置而被替换。',
-  ];
+  const notes = ['系统附加能力与项目上下文是叠加关系。'];
   if (!workspace)
     notes.push('选择一个工作区后可检查该工作区的项目级 Skills 与 MCP。');
   if (skills.conflicts.length > 0) {
     notes.push(
-      '同名 Skill 按内置 → 宿主机 → CKQClaw 项目 → 系统附加 → 工作区项目的顺序解析。',
+      '同名 Skill 按内置 → CKQClaw 项目 → 系统附加 → 工作区项目的顺序解析。',
     );
   }
   notes.push(
-    'CKQClaw 用户 Skills 与宿主机 Skills 独立筛选；内置、项目和工作区 Skills 仍按来源优先级解析。',
+    '只有 CKQClaw 用户 Skills 可以筛选；内置、项目和工作区 Skills 按来源优先级解析。',
   );
-  if (hostContext) {
-    notes.push(
-      '宿主机 ~/.claude 只提供 MCP 与 Skills；其中的 CLAUDE.md、Rules、Agents、Commands、Hooks 和设置不会传给智能体。',
-    );
-  }
   if (mcp.conflicts.length > 0)
-    notes.push('同名 MCP 按宿主机 → 工作区 → CKQClaw 附加的稳定顺序覆盖。');
+    notes.push('同名 MCP 按工作区 → CKQClaw 附加的稳定顺序覆盖。');
 
   return {
     workspace: workspace
@@ -216,10 +176,8 @@ export function buildAgentCapabilityPreview(options: {
           folder: workspace.group.folder,
         }
       : null,
-    context: { source: policy.context.source },
     skills: {
       mode: policy.skills.mode,
-      host: hostSkillPolicy,
       manifestHash: skillManifest.hash,
       ...skills,
     },

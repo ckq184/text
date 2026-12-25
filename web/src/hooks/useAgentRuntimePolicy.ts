@@ -1,14 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { buildMcpPolicyOptions } from '../utils/mcp-servers';
+import type { AgentEffortLevel, AgentProfileRuntimePolicy } from '../types';
 import {
-  getAgentContextSource,
-  type AgentContextSource,
-  type AgentEffortLevel,
-  type AgentProfileRuntimePolicy,
-} from '../types';
-import type { HostSkillSaveStatus } from '../components/agents/AgentSkillsPolicyEditor';
-import {
-  hostSkillPolicyForMode,
   skillSelectionError,
   type RuntimePolicyMode,
 } from '../utils/agent-runtime-policy';
@@ -19,12 +12,8 @@ import { useMcpServersStore } from '../stores/mcp-servers';
 // AgentProfilesPage 的运行时策略状态、选项与错误。ISSUE-04 的存量透传 state
 // 刻意保留，不得当死代码清理。
 
-/** 可选的用户 Skill / 宿主机 Skill / MCP；已选但不可用的 id 保留并标记。 */
-export function useCapabilityOptions(
-  skillIds: string[],
-  hostSkillIds: string[],
-  mcpIds: string[],
-) {
+/** 可选的用户 Skill / MCP；已选但不可用的 id 保留并标记。 */
+export function useCapabilityOptions(skillIds: string[], mcpIds: string[]) {
   const skills = useSkillsStore((state) => state.skills);
   const mcpServers = useMcpServersStore((state) => state.servers);
 
@@ -45,29 +34,6 @@ export function useCapabilityOptions(
     ];
   }, [skillIds, skills]);
 
-  const hostSkillOptions = useMemo(() => {
-    const available = skills
-      .filter((skill) => skill.source === 'external' && skill.enabled)
-      .map((skill) => ({
-        id: skill.id,
-        name: skill.name || skill.id,
-        description: skill.description,
-        sourceLabel: '宿主机',
-      }));
-    const known = new Set(available.map((option) => option.id));
-    return [
-      ...available,
-      ...hostSkillIds
-        .filter((id) => !known.has(id))
-        .map((id) => ({
-          id,
-          name: id,
-          sourceLabel: '宿主机',
-          unavailable: true,
-        })),
-    ];
-  }, [hostSkillIds, skills]);
-
   const mcpOptions = useMemo(() => {
     const available = buildMcpPolicyOptions(mcpServers);
     const known = new Set(available.map((option) => option.id));
@@ -79,13 +45,11 @@ export function useCapabilityOptions(
     ];
   }, [mcpIds, mcpServers]);
 
-  return { skillOptions, hostSkillOptions, mcpOptions };
+  return { skillOptions, mcpOptions };
 }
 
 export function useAgentRuntimePolicy() {
   const [effort, setEffort] = useState<AgentEffortLevel>('inherit');
-  const [contextSource, setContextSource] =
-    useState<AgentContextSource>('managed');
   // ISSUE-04 ⑤：自动压缩百分比/固定阈值旋钮已下线（Pi 运行时自主决定压缩
   // 时机）。存量策略值仅透传保存，不再提供编辑控件。
   const [storedAutoCompactWindow, setStoredAutoCompactWindow] = useState(0);
@@ -93,21 +57,8 @@ export function useAgentRuntimePolicy() {
     useState(0);
   const [skillsMode, setSkillsMode] = useState<RuntimePolicyMode>('inherit');
   const [skillIds, setSkillIds] = useState<string[]>([]);
-  const [hostSkillsMode, setHostSkillsMode] =
-    useState<RuntimePolicyMode>('disabled');
-  const [hostSkillIds, setHostSkillIds] = useState<string[]>([]);
-  const [hostSkillsSaving, setHostSkillsSaving] = useState(false);
   const [runtimeCleanupRepairing, setRuntimeCleanupRepairing] = useState(false);
-  const [hostSkillsSaveStatus, setHostSkillsSaveStatus] =
-    useState<HostSkillSaveStatus>('idle');
-  const hostSkillsSavingRef = useRef(false);
   const selectedIdRef = useRef<string | null>(null);
-  const confirmedHostSkillPolicyRef = useRef(
-    hostSkillPolicyForMode('disabled', []),
-  );
-  const attemptedHostSkillPolicyRef = useRef(
-    hostSkillPolicyForMode('disabled', []),
-  );
   const [mcpMode, setMcpMode] = useState<RuntimePolicyMode>('inherit');
   const [mcpIds, setMcpIds] = useState<string[]>([]);
 
@@ -118,31 +69,15 @@ export function useAgentRuntimePolicy() {
     setEffort(normalized.reasoning.effort);
     setSkillsMode(normalized.skills.mode);
     setSkillIds(normalized.skills.ids);
-    const hostPolicy = normalized.skills.host ?? {
-      mode: 'disabled' as const,
-      ids: [],
-    };
-    setHostSkillsMode(hostPolicy.mode);
-    setHostSkillIds(hostPolicy.ids);
-    confirmedHostSkillPolicyRef.current = {
-      mode: hostPolicy.mode,
-      ids: [...hostPolicy.ids],
-    };
-    attemptedHostSkillPolicyRef.current = {
-      mode: hostPolicy.mode,
-      ids: [...hostPolicy.ids],
-    };
-    setHostSkillsSaveStatus('idle');
     setMcpMode(normalized.mcp.mode);
     setMcpIds(normalized.mcp.ids);
-    setContextSource(getAgentContextSource(normalized));
     setStoredAutoCompactWindow(normalized.context?.auto_compact_window ?? 0);
     setStoredAutoCompactPercentage(
       normalized.context?.auto_compact_percentage ?? 0,
     );
   };
 
-  const managedSkillsError = useMemo(
+  const capabilityError = useMemo(
     () =>
       skillSelectionError(' CKQClaw Skill', {
         mode: skillsMode,
@@ -150,37 +85,20 @@ export function useAgentRuntimePolicy() {
       }),
     [skillIds, skillsMode],
   );
-  const hostSkillsError = useMemo(
-    () =>
-      skillSelectionError('宿主机 Skill', {
-        mode: hostSkillsMode,
-        ids: hostSkillIds,
-      }),
-    [hostSkillIds, hostSkillsMode],
-  );
-  const capabilityError = managedSkillsError ?? hostSkillsError;
 
   const currentRuntimePolicy = useMemo(
     () =>
       normalizeRuntimePolicy({
         reasoning: { effort },
         context: {
-          source: contextSource,
           auto_compact_window: storedAutoCompactWindow,
           auto_compact_percentage: storedAutoCompactPercentage,
         },
-        skills: {
-          mode: skillsMode,
-          ids: skillIds,
-          host: { mode: hostSkillsMode, ids: hostSkillIds },
-        },
+        skills: { mode: skillsMode, ids: skillIds },
         mcp: { mode: mcpMode, ids: mcpIds },
       }),
     [
-      contextSource,
       effort,
-      hostSkillIds,
-      hostSkillsMode,
       mcpIds,
       mcpMode,
       skillIds,
@@ -190,17 +108,11 @@ export function useAgentRuntimePolicy() {
     ],
   );
 
-  const { skillOptions, hostSkillOptions, mcpOptions } = useCapabilityOptions(
-    skillIds,
-    hostSkillIds,
-    mcpIds,
-  );
+  const { skillOptions, mcpOptions } = useCapabilityOptions(skillIds, mcpIds);
 
   return {
     effort,
     setEffort,
-    contextSource,
-    setContextSource,
     storedAutoCompactWindow,
     setStoredAutoCompactWindow,
     storedAutoCompactPercentage,
@@ -209,31 +121,17 @@ export function useAgentRuntimePolicy() {
     setSkillsMode,
     skillIds,
     setSkillIds,
-    hostSkillsMode,
-    setHostSkillsMode,
-    hostSkillIds,
-    setHostSkillIds,
-    hostSkillsSaving,
-    setHostSkillsSaving,
     runtimeCleanupRepairing,
     setRuntimeCleanupRepairing,
-    hostSkillsSaveStatus,
-    setHostSkillsSaveStatus,
-    hostSkillsSavingRef,
     selectedIdRef,
-    confirmedHostSkillPolicyRef,
-    attemptedHostSkillPolicyRef,
     mcpMode,
     setMcpMode,
     mcpIds,
     setMcpIds,
     applyRuntimePolicyToForm,
-    managedSkillsError,
-    hostSkillsError,
     capabilityError,
     currentRuntimePolicy,
     skillOptions,
-    hostSkillOptions,
     mcpOptions,
   };
 }

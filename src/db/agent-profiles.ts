@@ -35,7 +35,6 @@ const LEGACY_DEFAULT_AGENT_PROFILE_NAMES = ['Default Agent'];
 const DEFAULT_AGENT_PROFILE_RUNTIME_POLICY: AgentProfileRuntimePolicy = {
   reasoning: { effort: 'inherit' },
   context: {
-    source: 'managed',
     auto_compact_window: 0,
     auto_compact_percentage: 0,
   },
@@ -46,13 +45,7 @@ const DEFAULT_AGENT_PROFILE_RUNTIME_POLICY: AgentProfileRuntimePolicy = {
 type RuntimePolicyInput = Partial<{
   reasoning: Partial<AgentProfileRuntimePolicy['reasoning']> | null;
   context: Partial<AgentProfileRuntimePolicy['context']> | null;
-  skills:
-    | (Partial<Omit<AgentProfileRuntimePolicy['skills'], 'host'>> & {
-        host?: Partial<
-          NonNullable<AgentProfileRuntimePolicy['skills']['host']>
-        > | null;
-      })
-    | null;
+  skills: Partial<AgentProfileRuntimePolicy['skills']> | null;
   mcp: Partial<AgentProfileRuntimePolicy['mcp']> | null;
 }>;
 
@@ -87,11 +80,6 @@ export function normalizeAgentProfileRuntimePolicy(
       effort: normalizeAgentEffort(raw.reasoning?.effort),
     },
     context: {
-      source: normalizeMode(
-        raw.context?.source,
-        ['managed', 'host_claude'] as const,
-        'managed',
-      ),
       auto_compact_window: (() => {
         const value = raw.context?.auto_compact_window;
         if (
@@ -122,18 +110,6 @@ export function normalizeAgentProfileRuntimePolicy(
         'inherit',
       ),
       ids: normalizeIdList(raw.skills?.ids),
-      ...(raw.skills?.host
-        ? {
-            host: {
-              mode: normalizeMode(
-                raw.skills.host.mode,
-                ['inherit', 'custom', 'disabled'] as const,
-                'disabled',
-              ),
-              ids: normalizeIdList(raw.skills.host.ids),
-            },
-          }
-        : {}),
     },
     mcp: {
       mode: normalizeMode(
@@ -161,24 +137,10 @@ export function mergeAgentProfileRuntimePolicy(
   const mergeCapability = <T extends 'skills' | 'mcp'>(key: T) => {
     const value = patch[key];
     if (value === null) return DEFAULT_AGENT_PROFILE_RUNTIME_POLICY[key];
-    const merged = {
+    return {
       mode: value?.mode ?? current[key].mode,
       ids: value?.ids ?? current[key].ids,
     };
-    if (key !== 'skills') return merged;
-    const skillsValue = value as RuntimePolicyInput['skills'];
-    if (skillsValue?.host === null) return merged;
-    const currentHost = current.skills.host;
-    if (skillsValue?.host !== undefined) {
-      return {
-        ...merged,
-        host: {
-          mode: skillsValue.host.mode ?? currentHost?.mode ?? 'disabled',
-          ids: skillsValue.host.ids ?? currentHost?.ids ?? [],
-        },
-      };
-    }
-    return currentHost ? { ...merged, host: currentHost } : merged;
   };
 
   return normalizeAgentProfileRuntimePolicy({
@@ -193,7 +155,6 @@ export function mergeAgentProfileRuntimePolicy(
       ? patch.context === null
         ? DEFAULT_AGENT_PROFILE_RUNTIME_POLICY.context
         : {
-            source: patch.context?.source ?? current.context.source,
             auto_compact_window:
               patch.context?.auto_compact_window ??
               current.context.auto_compact_window,
@@ -443,12 +404,13 @@ export function computeAgentProfileIdentityHash(
     ...(normalizedPolicy.reasoning.effort === 'inherit'
       ? {}
       : { reasoning: normalizedPolicy.reasoning }),
-    context: { source: normalizedPolicy.context.source },
+    // Constant: a removed option. Dropping it would change existing hashes.
+    context: { source: 'managed' },
     skills: normalizedPolicy.skills,
     mcp: normalizedPolicy.mcp,
   };
   const defaultIdentityPolicy = {
-    context: { source: DEFAULT_AGENT_PROFILE_RUNTIME_POLICY.context.source },
+    context: { source: 'managed' },
     skills: DEFAULT_AGENT_PROFILE_RUNTIME_POLICY.skills,
     mcp: DEFAULT_AGENT_PROFILE_RUNTIME_POLICY.mcp,
   };

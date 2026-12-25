@@ -19,7 +19,7 @@ describe('settings information architecture', () => {
     expect(nav).toContain("key: 'my-channels'");
     expect(nav).toContain("key: 'security'");
     expect(nav).toContain("key: 'main-agent'");
-    expect(nav).toContain("key: 'host-integration'");
+    expect(nav).not.toContain('host-integration');
     expect(nav).toContain('min-h-0 flex-1 overflow-y-auto px-3 pb-28');
     expect(nav).toContain('SheetDescription');
     expect(nav).not.toMatch(
@@ -104,6 +104,9 @@ describe('settings information architecture', () => {
     const system = read(
       'web/src/components/settings/SystemSettingsSection.tsx',
     );
+    const mainAgent = read(
+      'web/src/components/settings/MainAgentCapabilitiesSection.tsx',
+    );
     const page = read('web/src/pages/SettingsPage.tsx');
 
     // D-D2 ②：登录限流设置界面已删除，SystemSettingsSection 只剩运行资源。
@@ -119,13 +122,13 @@ describe('settings information architecture', () => {
     expect(validTabs).not.toContain("'automation'");
     // THESIS-23：automation 特判随旧 tab 重定向一起删除。
     expect(page).not.toContain("'automation'");
-    expect(system).toMatch(/Pi 运行时在上下文接近窗口\s+上限时自动压缩/);
+    expect(mainAgent).toMatch(/Pi 运行时在上下文接近窗口\s+上限时自动压缩/);
     // ISSUE-04 ⑤：百分比/固定阈值旋钮已下线（注记如实说明，控件不再提供）
-    expect(system).toMatch(/历史百分比与固定阈值配置已于 Pi 运行时下线/);
-    expect(system).not.toMatch(
+    expect(mainAgent).toMatch(/历史百分比与固定阈值配置已于 Pi 运行时下线/);
+    expect(mainAgent).not.toMatch(
       /id="main-agent-auto-compact-percentage"|id="main-agent-auto-compact-default"/,
     );
-    expect(system).toMatch(/这里只作为\s+Skills 与 MCP 的来源/);
+    expect(page).toContain('<HostOnlyModeSection');
     // V-E5：单账号下「普通成员仍固定使用 Docker」不再成立，文案已改写。
     expect(system).toContain(
       '<Label htmlFor="admin-host-only-mode">纯宿主机模式</Label>',
@@ -194,7 +197,9 @@ describe('settings information architecture', () => {
     expect(workspaceEnv).toMatch(/环境变量加载失败|保存失败/);
     expect(chatView).not.toContain('canModifyWorkspaceConfig');
     expect(chatView).toContain("contextPanelView === 'env' ? (");
-    expect(agentProfiles).toContain('能力配置');
+    expect(
+      read('web/src/components/agents/AgentCapabilitiesSection.tsx'),
+    ).toContain('能力配置');
     expect(agentProfiles).toContain('<EffectiveCapabilitiesPreview');
     expect(effectivePreview).toMatch(/最终生效能力|同名来源冲突|预览工作区/);
   });
@@ -224,7 +229,7 @@ describe('settings information architecture', () => {
       updatedAt: '',
       files: [],
     } satisfies Omit<Skill, 'source'>;
-    expect(isReadonlySkill({ ...base, source: 'external' })).toBe(true);
+    expect(isReadonlySkill({ ...base, source: 'project' })).toBe(true);
     expect(isReadonlySkill({ ...base, source: 'user' })).toBe(false);
     expect(isReadonlySkill({ ...base, source: 'user', readonly: true })).toBe(
       true,
@@ -252,9 +257,6 @@ describe('settings information architecture', () => {
     const bindingDialog = read('web/src/components/chat/ImBindingDialog.tsx');
     const bindings = read('web/src/components/settings/BindingsSection.tsx');
     const mobileChat = read('web/src/pages/ChatPage.tsx');
-    const createWorkspace = read(
-      'web/src/components/chat/CreateContainerDialog.tsx',
-    );
     const bindingRoute = read('src/routes/config.ts');
 
     expect(sessions).toContain('? () => onBindSession(null)');
@@ -272,7 +274,6 @@ describe('settings information architecture', () => {
     expect(bindings).toContain("item.conversation_kind === 'direct'");
     expect(bindings).toContain('恢复账号默认工作区');
     expect(mobileChat).toMatch(/onRename=|onTogglePin=|onDelete=/);
-    expect(createWorkspace).toContain('effective_runtime_policy');
     expect(bindingRoute).toContain(
       "threadCapable ? 'thread_map' : 'single_session'",
     );

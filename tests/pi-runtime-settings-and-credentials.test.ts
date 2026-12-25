@@ -275,13 +275,13 @@ describe('ISSUE-04 web UI source contracts', () => {
     fs.readFileSync(path.join(webRoot, rel), 'utf8').replace(/\r\n/g, '\n');
 
   test('auto-compact override controls are downlined with honest annotations (⑤)', () => {
-    const systemSettings = readSource(
-      'components/settings/SystemSettingsSection.tsx',
+    const mainAgentSettings = readSource(
+      'components/settings/MainAgentCapabilitiesSection.tsx',
     );
     const profilesPage = readSource('pages/AgentProfilesPage.tsx');
 
     // 覆盖编辑控件（含 legacy 阈值迁移按钮）不再提供
-    expect(systemSettings).not.toMatch(
+    expect(mainAgentSettings).not.toMatch(
       /id="main-agent-auto-compact-(default|percentage)"/,
     );
     expect(profilesPage).not.toMatch(
@@ -291,7 +291,7 @@ describe('ISSUE-04 web UI source contracts', () => {
       /setUseSdkCompactDefault|autoCompactPercentage === 'legacy'/,
     );
     // 如实注记保留：运行时自主决定 + 旋钮下线说明
-    expect(systemSettings).toMatch(
+    expect(mainAgentSettings).toMatch(
       /历史百分比与固定阈值配置已于 Pi 运行时下线/,
     );
     // ISSUE-12 波 5 单元 5.8：SDK 自动压缩说明已随能力配置区迁

@@ -6,13 +6,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-governance-'));
 const dataDir = path.join(root, 'data');
-const externalDir = path.join(root, 'external-claude');
 const customProfiles = vi.hoisted(() => [] as any[]);
 
 vi.mock('../src/config.js', () => ({ DATA_DIR: dataDir }));
-vi.mock('../src/runtime-config.js', () => ({
-  getEffectiveExternalDir: () => externalDir,
-}));
+vi.mock('../src/runtime-config.js', () => ({}));
 vi.mock('../src/middleware/auth.js', () => ({
   authMiddleware: async (c: any, next: () => Promise<void>) => {
     c.set('user', { id: 'skills-owner', role: 'admin' });
@@ -45,11 +42,6 @@ beforeAll(() => {
     path.resolve(process.cwd(), 'container', 'skills'),
     '__governance_test_shared__',
     'Project',
-  );
-  writeSkill(
-    path.join(externalDir, 'skills'),
-    '__governance_test_shared__',
-    'Host',
   );
   writeSkill(
     path.join(dataDir, 'skills'),
@@ -99,9 +91,8 @@ describe('Skills source and deletion governance', () => {
     const shared = body.skills.filter(
       (skill: any) => skill.id === '__governance_test_shared__',
     );
-    expect(shared).toHaveLength(3);
+    expect(shared).toHaveLength(2);
     expect(shared.map((skill: any) => skill.sourceKey)).toEqual([
-      'external:__governance_test_shared__',
       'project:__governance_test_shared__',
       'user:__governance_test_shared__',
     ]);
@@ -110,13 +101,13 @@ describe('Skills source and deletion governance', () => {
     ]);
 
     const detail = await app.request(
-      '/api/skills/__governance_test_shared__?source=external',
+      '/api/skills/__governance_test_shared__?source=project',
     );
     expect(await detail.json()).toMatchObject({
       skill: {
-        name: 'Host',
-        source: 'external',
-        sourceKey: 'external:__governance_test_shared__',
+        name: 'Project',
+        source: 'project',
+        sourceKey: 'project:__governance_test_shared__',
         readonly: true,
       },
     });

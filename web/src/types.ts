@@ -119,17 +119,12 @@ export interface AgentProfileRuntimePolicy {
     effort: AgentEffortLevel;
   };
   context?: {
-    source: 'managed' | 'host_claude';
     auto_compact_window?: number;
     auto_compact_percentage?: number;
   };
   skills: {
     mode: 'inherit' | 'custom' | 'disabled';
     ids: string[];
-    host?: {
-      mode: 'inherit' | 'custom' | 'disabled';
-      ids: string[];
-    };
   };
   mcp: {
     mode: 'inherit' | 'custom' | 'disabled';
@@ -140,22 +135,8 @@ export interface AgentProfileRuntimePolicy {
 export interface AgentProfileRuntimePolicyPatch {
   reasoning?: Partial<AgentProfileRuntimePolicy['reasoning']>;
   context?: Partial<NonNullable<AgentProfileRuntimePolicy['context']>>;
-  skills?: {
-    mode?: AgentProfileRuntimePolicy['skills']['mode'];
-    ids?: string[];
-    host?: Partial<NonNullable<AgentProfileRuntimePolicy['skills']['host']>>;
-  };
+  skills?: Partial<AgentProfileRuntimePolicy['skills']>;
   mcp?: Partial<AgentProfileRuntimePolicy['mcp']>;
-}
-
-export type AgentContextSource = NonNullable<
-  AgentProfileRuntimePolicy['context']
->['source'];
-
-export function getAgentContextSource(
-  policy?: Partial<AgentProfileRuntimePolicy> | null,
-): AgentContextSource {
-  return policy?.context?.source === 'host_claude' ? 'host_claude' : 'managed';
 }
 
 interface AgentProfileWorkspaceRuntimeSession {
@@ -207,7 +188,6 @@ export interface AgentProfileGovernance {
 
 export type CapabilityLayerSource =
   | 'builtin'
-  | 'host'
   | 'project'
   | 'workspace'
   | 'managed';
@@ -221,12 +201,8 @@ export interface EffectiveCapabilityEntry {
 
 export interface AgentCapabilityPreview {
   workspace: { jid: string; name: string; folder: string } | null;
-  context: {
-    source: 'managed' | 'host_claude';
-  };
   skills: {
     mode: AgentProfileRuntimePolicy['skills']['mode'];
-    host: NonNullable<AgentProfileRuntimePolicy['skills']['host']>;
     manifestHash: string;
     entries: EffectiveCapabilityEntry[];
     conflicts: string[];

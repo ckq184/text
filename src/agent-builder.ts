@@ -18,7 +18,6 @@ import path from 'node:path';
 
 import { AgentProfileCreateSchema } from './schemas.js';
 import { DATA_DIR } from './config.js';
-import { getEffectiveExternalDir } from './runtime-config.js';
 import { loadMcpServers } from './mcp-utils.js';
 import { scanSkillDirectory } from './skill-utils.js';
 import {
@@ -34,7 +33,6 @@ import {
   updateAgentProfile,
 } from './db.js';
 import {
-  hasEmptyCustomHostSkillSelection,
   hasInvalidRuntimePolicyReferences,
   validateRuntimePolicyReferences,
 } from './agent-profile-policy.js';
@@ -83,8 +81,6 @@ function normalizeDefinition(input: unknown): AgentBuilderDefinition {
       .join('; ');
     throw new Error(`Agent definition is invalid: ${details}`);
   }
-  const policy = normalizeAgentProfileRuntimePolicy(parsed.data.runtime_policy);
-  policy.skills.host ??= { mode: 'disabled', ids: [] };
   return {
     name: parsed.data.name,
     identity_prompt: parsed.data.identity_prompt ?? '',
@@ -94,7 +90,9 @@ function normalizeDefinition(input: unknown): AgentBuilderDefinition {
     prompt_mode: parsed.data.prompt_mode ?? 'append',
     avatar_emoji: parsed.data.avatar_emoji ?? null,
     avatar_color: parsed.data.avatar_color ?? null,
-    runtime_policy: policy,
+    runtime_policy: normalizeAgentProfileRuntimePolicy(
+      parsed.data.runtime_policy,
+    ),
   };
 }
 
@@ -116,9 +114,6 @@ function validateDefinitionForActor(
 ): void {
   if (actor.user.status !== 'active') throw new Error('User is not active');
   validatePromptStructure(definition);
-  if (hasEmptyCustomHostSkillSelection(definition.runtime_policy)) {
-    throw new Error('Custom host skills require at least one selected skill');
-  }
   const invalid = validateRuntimePolicyReferences(definition.runtime_policy);
   if (hasInvalidRuntimePolicyReferences(invalid)) {
     throw new Error(
@@ -187,7 +182,6 @@ export function listAgentProfilesForBuilder(): {
 
 export function getAgentCapabilityCatalogForBuilder(): {
   skills: Array<{ id: string; name: string; description: string }>;
-  host_skills: Array<{ id: string; name: string; description: string }>;
   mcp: Array<{ reference: string }>;
 } {
   const skills = scanSkillDirectory(path.join(DATA_DIR, 'skills'), 'user')
@@ -197,19 +191,8 @@ export function getAgentCapabilityCatalogForBuilder(): {
       name: skill.name,
       description: skill.description,
     }));
-  const hostSkills = scanSkillDirectory(
-    path.join(getEffectiveExternalDir(), 'skills'),
-    'host',
-  )
-    .filter((skill) => skill.enabled)
-    .map((skill) => ({
-      id: skill.id,
-      name: skill.name,
-      description: skill.description,
-    }));
   return {
     skills,
-    host_skills: hostSkills,
     mcp: Object.keys(loadMcpServers()).map((id) => ({ reference: id })),
   };
 }

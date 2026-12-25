@@ -14,9 +14,6 @@ export interface StoredMcpServerDefinition {
   type?: 'http' | 'sse';
   url?: string;
   enabled: boolean;
-  importedFromHost?: boolean;
-  /** @deprecated Kept while older clients migrate to importedFromHost. */
-  syncedFromHost?: boolean;
   description?: string;
   addedAt: string;
 }

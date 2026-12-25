@@ -5,17 +5,11 @@ import { Hono } from 'hono';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-single-scope-'));
-const externalDir = path.join(root, 'configured-claude');
 const customProfiles = vi.hoisted(() => [] as any[]);
 
 vi.mock('../src/config.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/config.js')>();
   return { ...real, DATA_DIR: root };
-});
-vi.mock('../src/runtime-config.js', async (importOriginal) => {
-  const real =
-    await importOriginal<typeof import('../src/runtime-config.js')>();
-  return { ...real, getEffectiveExternalDir: () => externalDir };
 });
 vi.mock('../src/db.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../src/db.js')>();
@@ -66,7 +60,6 @@ function readStoredDefinitions(): Record<string, Record<string, unknown>> {
 beforeEach(() => {
   customProfiles.length = 0;
   fs.rmSync(fixedDir, { recursive: true, force: true });
-  fs.rmSync(externalDir, { recursive: true, force: true });
 });
 
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -191,7 +184,6 @@ describe('THESIS-37 MCP single scope storage', () => {
     });
     expect(legacy).toEqual({
       skills: [],
-      host_skills: [],
       mcp: ['system:github', 'user:github'],
     });
     expect(legacy).not.toHaveProperty('restricted_system_mcp');
@@ -399,48 +391,5 @@ describe('THESIS-37 MCP single scope routes', () => {
       method: 'DELETE',
     });
     expect(legacyRemove.status).toBe(200);
-  });
-
-  test('imports host copies into the fixed store without overwriting existing entries', async () => {
-    fs.mkdirSync(externalDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(externalDir, 'settings.json'),
-      JSON.stringify({
-        mcpServers: {
-          native: {
-            command: 'native-v1',
-            env: { NATIVE_TOKEN: 'host-secret' },
-          },
-        },
-      }),
-    );
-    const headers = { 'x-test-role': 'admin' };
-    const first = await app.request('/api/mcp-servers/sync-host', {
-      method: 'POST',
-      headers,
-    });
-    expect(first.status).toBe(200);
-    expect(await first.json()).toMatchObject({ added: 1, skipped: 0 });
-    expect(readStoredDefinitions().native).toMatchObject({
-      command: 'native-v1',
-      importedFromHost: true,
-    });
-    const secrets = JSON.parse(
-      fs.readFileSync(path.join(fixedDir, 'secrets.json'), 'utf8'),
-    ).servers;
-    expect(secrets.native).toEqual({ env: { NATIVE_TOKEN: 'host-secret' } });
-
-    fs.writeFileSync(
-      path.join(externalDir, 'settings.json'),
-      JSON.stringify({ mcpServers: { native: { command: 'native-v2' } } }),
-    );
-    const second = await app.request('/api/mcp-servers/sync-host', {
-      method: 'POST',
-      headers,
-    });
-    expect(await second.json()).toMatchObject({ added: 0, skipped: 1 });
-    expect(readStoredDefinitions().native).toMatchObject({
-      command: 'native-v1',
-    });
   });
 });

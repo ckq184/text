@@ -7,7 +7,6 @@ export interface PolicyResourceOption {
   id: string;
   name: string;
   description?: string;
-  sourceLabel?: string;
   unavailable?: boolean;
 }
 
@@ -118,11 +117,6 @@ export function PolicyResourcePicker({
                 <span className="min-w-0 flex-1">
                   <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-foreground">
                     <span className="truncate">{option.name}</span>
-                    {option.sourceLabel && (
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
-                        {option.sourceLabel}
-                      </span>
-                    )}
                     {option.unavailable && (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
                         当前不可用

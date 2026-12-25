@@ -12,8 +12,8 @@ function skill(overrides: Partial<Skill>): Skill {
     id: 'deploy',
     name: 'Deploy',
     description: '',
-    source: 'external',
-    sourceKey: 'external:deploy',
+    source: 'project',
+    sourceKey: 'project:deploy',
     enabled: true,
     userInvocable: true,
     allowedTools: [],
@@ -27,13 +27,12 @@ function skill(overrides: Partial<Skill>): Skill {
 describe('frontend capability source semantics', () => {
   test('labels every capability layer returned by the backend', () => {
     expect(capabilitySourceLabel('managed')).toBe('系统附加');
-    expect(capabilitySourceLabel('host')).toBe('宿主机');
     expect(capabilitySourceLabel('workspace')).toBe('工作区项目');
   });
 
   test('identifies the effective definition for same-name Skills', () => {
     const shadowed = skill({
-      conflictSources: ['project', 'user'],
+      conflictSources: ['user'],
       effective: false,
     });
     expect(effectiveSkillSource(shadowed)).toBe('user');
@@ -42,10 +41,10 @@ describe('frontend capability source semantics', () => {
     const effective = skill({
       source: 'user',
       sourceKey: 'user:deploy',
-      conflictSources: ['external', 'project'],
+      conflictSources: ['project'],
       effective: true,
     });
-    expect(skillConflictLabel(effective)).toBe('当前生效 · 同名来源 3');
+    expect(skillConflictLabel(effective)).toBe('当前生效 · 同名来源 2');
   });
 
   test('does not present a disabled managed collision as effective', () => {

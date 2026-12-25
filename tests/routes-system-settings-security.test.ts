@@ -158,13 +158,26 @@ describe('system settings capability boundaries', () => {
         await app.request('/api/config/host-integration', {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ externalClaudeDir: tmpDir }),
+          body: JSON.stringify({ adminHostOnlyMode: false }),
         })
       ).status,
     ).toBe(200);
   });
 
-  test('combined host and compact update quiesces admin custom and member default workspaces without discarding work', async () => {
+  test.each(['externalClaudeDir', 'mainAgentContextSource'])(
+    'host integration rejects the removed key %s',
+    async (key) => {
+      asSystemSettingsTestUser();
+      const response = await app.request('/api/config/host-integration', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ [key]: 'managed' }),
+      });
+      expect(response.status).toBe(400);
+    },
+  );
+
+  test('compact update quiesces only default Agent workspaces without discarding work', async () => {
     const now = new Date().toISOString();
     for (const [id, role] of [
       ['settings-admin-owner', 'admin'],
@@ -185,7 +198,6 @@ describe('system settings capability boundaries', () => {
     const adminCustom = db.createAgentProfile({
       ownerUserId: 'settings-admin-owner',
       name: 'Admin Custom Host',
-      runtimePolicy: { context: { source: 'host_claude' } },
     });
     db.getOrCreateDefaultAgentProfile('settings-member-owner');
     db.setRegisteredGroup('web:settings-admin-custom', {
@@ -213,20 +225,18 @@ describe('system settings capability boundaries', () => {
       created_by: 'settings-member-owner',
     });
 
-    const nextClaudeDir = path.join(tmpDir, 'next-claude');
-    fs.mkdirSync(nextClaudeDir);
+    db.setSession('settings-member-default', 'sdk-session-default');
     stopGroup.mockClear();
     asSystemSettingsTestUser();
     const response = await app.request('/api/config/host-integration', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        externalClaudeDir: nextClaudeDir,
         mainAgentAutoCompactWindow: 360_000,
       }),
     });
     expect(response.status).toBe(200);
-    expect(stopGroup).toHaveBeenCalledWith(
+    expect(stopGroup).not.toHaveBeenCalledWith(
       'web:settings-admin-custom',
       expect.objectContaining({ force: true, preserveQueuedWork: true }),
     );
@@ -234,28 +244,8 @@ describe('system settings capability boundaries', () => {
       'web:settings-member-default',
       expect.objectContaining({ force: true, preserveQueuedWork: true }),
     );
-    expect(db.getSession('settings-admin-custom')).toBeUndefined();
-    expect(
-      db.listWorkspaceRuntimeSessionsByWorkspace('web:settings-admin-custom'),
-    ).toEqual([]);
-
-    db.setSession('settings-admin-custom', 'sdk-session-dir-b', null, {
-      agentProfileId: adminCustom.id,
-      agentProfileVersion: adminCustom.version,
-      identityHash: adminCustom.identity_hash,
-    });
-    const finalClaudeDir = path.join(tmpDir, 'final-claude');
-    fs.mkdirSync(finalClaudeDir);
-    const secondResponse = await app.request('/api/config/host-integration', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ externalClaudeDir: finalClaudeDir }),
-    });
-    expect(secondResponse.status).toBe(200);
-    expect(db.getSession('settings-admin-custom')).toBeUndefined();
-    expect(
-      db.listWorkspaceRuntimeSessionsByWorkspace('web:settings-admin-custom'),
-    ).toEqual([]);
+    expect(db.getSession('settings-member-default')).toBeUndefined();
+    expect(db.getSession('settings-admin-custom')).toBe('sdk-session-dir-a');
   });
 
   test('host-only mode migrates every active owner runtime', async () => {

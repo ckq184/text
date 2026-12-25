@@ -75,17 +75,12 @@ export interface SystemSettings {
 
 export interface HostIntegrationSettings {
   adminHostOnlyMode: boolean;
-  mainAgentContextSource: 'managed' | 'host_claude';
-  mainAgentAutoCompactWindow: number;
-  mainAgentAutoCompactPercentage: number;
-  externalClaudeDir: string;
 }
 
 export type SettingsTab =
   | 'claude'
   | 'system'
   | 'main-agent'
-  | 'host-integration'
   | 'profile'
   | 'preferences'
   | 'my-channels'

@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from '@/components/ui/switch';
 import type { McpServer } from '../../stores/mcp-servers';
@@ -20,7 +19,6 @@ export function McpServerCard({
   const [toggling, setToggling] = useState(false);
 
   const isHttpType = server.type === 'http' || server.type === 'sse';
-  const isImported = server.importedFromHost || server.syncedFromHost;
   const preview = isHttpType
     ? `${server.type?.toUpperCase()} ${server.url || ''}`
     : [server.command, ...(server.args || [])].join(' ');
@@ -64,12 +62,6 @@ export function McpServerCard({
             {isHttpType && (
               <span className="px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
                 {server.type?.toUpperCase()}
-              </span>
-            )}
-            {isImported && (
-              <span className="px-2 py-0.5 rounded text-xs font-medium bg-warning-bg text-warning inline-flex items-center gap-1">
-                <Download size={10} />
-                宿主机副本
               </span>
             )}
           </div>

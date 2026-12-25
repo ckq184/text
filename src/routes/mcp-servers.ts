@@ -3,11 +3,8 @@
 import { Hono } from 'hono';
 import fs from 'fs/promises';
 import type { Variables } from '../web-context.js';
-import type { AuthUser } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { listAgentProfiles } from '../db.js';
-import { getEffectiveExternalDir } from '../runtime-config.js';
-import { loadHostClaudeMcpServers } from '../mcp-context.js';
 import {
   getMcpSecretsFilePath,
   getMcpServersDir,
@@ -213,8 +210,6 @@ function toMcpServerSummary(
     ...(entry.description !== undefined
       ? { description: entry.description }
       : {}),
-    ...(entry.importedFromHost ? { importedFromHost: true } : {}),
-    ...(entry.syncedFromHost ? { syncedFromHost: true } : {}),
     addedAt: entry.addedAt,
     envKeys: Object.keys(secrets?.env ?? {}),
     headerKeys: Object.keys(secrets?.headers ?? {}),
@@ -600,128 +595,6 @@ mcpServersRoutes.delete('/:id', authMiddleware, async (c) => {
     });
   } catch (error) {
     const failure = runtimeMutationFailure(error, 'MCP deletion');
-    if (failure) return c.json(failure, 503);
-    throw error;
-  }
-});
-
-// POST /sync-host — explicitly import copies from the configured host Claude
-// directory (admin only). Despite the legacy route name this is intentionally
-// not a live sync: existing managed definitions are never overwritten or
-// deleted when the host changes.
-mcpServersRoutes.post('/sync-host', authMiddleware, async (c) => {
-  const authUser = c.get('user') as AuthUser;
-  if (authUser.role !== 'admin') {
-    return c.json({ error: 'Only admin can sync host MCP servers' }, 403);
-  }
-  try {
-    await repairPreviousMcpCleanup(undefined, 'Import host MCP');
-  } catch (error) {
-    const failure = runtimeMutationFailure(error, 'Host MCP import cleanup');
-    if (failure) return c.json(failure, 503);
-    throw error;
-  }
-
-  const externalClaudeDir = getEffectiveExternalDir();
-  const hostServers = loadHostClaudeMcpServers(externalClaudeDir);
-
-  if (Object.keys(hostServers).length === 0) {
-    return c.json({
-      added: 0,
-      updated: 0,
-      deleted: 0,
-      skipped: 0,
-      importedFrom: externalClaudeDir,
-      message: 'No MCP servers found in the configured host Claude directory',
-    });
-  }
-
-  const store = await readMcpServersFile();
-  const stats = { added: 0, updated: 0, deleted: 0, skipped: 0 };
-  for (const [id, hostEntry] of Object.entries(hostServers)) {
-    if (!validateServerId(id)) {
-      stats.skipped++;
-      continue;
-    }
-    if (store.definitions.servers[id]) {
-      stats.skipped++;
-      continue;
-    }
-
-    const isHttpType = hostEntry.type === 'http' || hostEntry.type === 'sse';
-    const entry: McpServerEntry = {
-      enabled: true,
-      importedFromHost: true,
-      syncedFromHost: true,
-      addedAt: new Date().toISOString(),
-    };
-    if (isHttpType) {
-      if (
-        (hostEntry.type !== 'http' && hostEntry.type !== 'sse') ||
-        typeof hostEntry.url !== 'string' ||
-        !hostEntry.url
-      ) {
-        stats.skipped++;
-        continue;
-      }
-      const headersResult = hostEntry.headers
-        ? validateMcpKeyValueRecord(
-            hostEntry.headers,
-            'headers',
-            MAX_MCP_HEADERS,
-          )
-        : { ok: true as const };
-      if (!headersResult.ok) {
-        stats.skipped++;
-        continue;
-      }
-      entry.type = hostEntry.type;
-      entry.url = hostEntry.url;
-    } else {
-      if (typeof hostEntry.command !== 'string' || !hostEntry.command) {
-        stats.skipped++;
-        continue;
-      }
-      const argsResult = hostEntry.args
-        ? validateMcpStringArrayLikeArgs(hostEntry.args)
-        : { ok: true as const };
-      const envResult = hostEntry.env
-        ? validateMcpKeyValueRecord(hostEntry.env, 'env', MAX_MCP_ENV_ENTRIES)
-        : { ok: true as const };
-      if (!argsResult.ok || !envResult.ok) {
-        stats.skipped++;
-        continue;
-      }
-      entry.command = hostEntry.command;
-      if (Array.isArray(hostEntry.args))
-        entry.args = hostEntry.args as string[];
-    }
-    store.definitions.servers[id] = entry;
-    const secretEntry: StoredMcpServerSecrets = {};
-    if (hostEntry.env && typeof hostEntry.env === 'object') {
-      secretEntry.env = hostEntry.env as Record<string, string>;
-    }
-    if (hostEntry.headers && typeof hostEntry.headers === 'object') {
-      secretEntry.headers = hostEntry.headers as Record<string, string>;
-    }
-    if (secretEntry.env || secretEntry.headers)
-      store.secrets.servers[id] = secretEntry;
-    stats.added++;
-  }
-
-  try {
-    const result = await mutateCapabilityAroundRuntimeQuiesce(
-      mcpMutationImpact(),
-      'Host MCP copies imported into managed MCP list',
-      () => writeMcpServersFile(store.definitions, store.secrets),
-    );
-    return c.json({
-      ...stats,
-      importedFrom: externalClaudeDir,
-      invalidated_runtime_jids: result.invalidatedRuntimeJids,
-    });
-  } catch (error) {
-    const failure = runtimeMutationFailure(error, 'Host MCP import');
     if (failure) return c.json(failure, 503);
     throw error;
   }

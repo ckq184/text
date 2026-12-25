@@ -3,7 +3,7 @@
  *
  * 结构：左侧档案列表 + 右侧编辑器；`?agent=<id>` 查询参数同步选中项。
  * 编辑器分块：四段提示词（identity/soul/agents/tools，支持版本历史回滚）、
- * 运行时策略（reasoning effort / context source / 技能与
+ * 运行时策略（reasoning effort / 技能与
  * MCP 引用）、生效能力预览（EffectiveCapabilitiesPreview）与治理区
  * （AgentGovernanceSection）。仅自定义档案可编辑（getCustomAgentProfiles，
  * 主 CKQClaw 不可自改）；dirty 状态经 useBlocker + beforeunload 拦截
@@ -44,7 +44,6 @@ import { acceptAvatarFile } from '../utils/avatar-file';
 import { buildAgentPromptPatch } from '../utils/agent-prompts';
 import { useUnsavedNavigationGuard } from '../hooks/useUnsavedNavigationGuard';
 import { useAgentRuntimePolicy } from '../hooks/useAgentRuntimePolicy';
-import { useHostSkillAutosave } from '../hooks/useHostSkillAutosave';
 import { useAgentProfileForm } from '../hooks/useAgentProfileForm';
 import {
   asApiError,
@@ -63,6 +62,7 @@ export function AgentProfilesPage() {
     profilesError,
     loadProfiles,
     loadProfileGovernance,
+    retryRuntimeCleanup,
     loadPromptVersions,
     restorePromptVersion,
     governanceByProfile,
@@ -106,35 +106,26 @@ export function AgentProfilesPage() {
   const mcpError = useMcpServersStore((state) => state.error);
   const loadMcpServers = useMcpServersStore((state) => state.loadServers);
 
-  const policy = useAgentRuntimePolicy();
   const {
     effort,
     setEffort,
-    contextSource,
-    setContextSource,
     skillsMode,
     setSkillsMode,
     skillIds,
     setSkillIds,
-    hostSkillsMode,
-    hostSkillIds,
-    hostSkillsSaving,
     runtimeCleanupRepairing,
-    hostSkillsSaveStatus,
+    setRuntimeCleanupRepairing,
     selectedIdRef,
     mcpMode,
     setMcpMode,
     mcpIds,
     setMcpIds,
     applyRuntimePolicyToForm,
-    managedSkillsError,
-    hostSkillsError,
     capabilityError,
     currentRuntimePolicy,
     skillOptions,
-    hostSkillOptions,
     mcpOptions,
-  } = policy;
+  } = useAgentRuntimePolicy();
 
   // 必须在下方 selection 效应（消费 setAllowedSearchParams）之前调用。
   const requestBlankDraft = useCallback(() => setBlankDraftRequested(true), []);
@@ -246,17 +237,23 @@ export function AgentProfilesPage() {
   const governance = selected ? governanceByProfile[selected.id] : undefined;
   const governanceBusy = selected ? !!governanceLoading[selected.id] : false;
   const governanceError = selected ? governanceErrors[selected.id] : undefined;
-  const {
-    handleRetryProfileRuntimeCleanup,
-    handleRetryHostSkillSave,
-    handleHostSkillsModeChange,
-    handleHostSkillIdsChange,
-  } = useHostSkillAutosave({
-    selected,
-    draftMode,
-    governance,
-    policy,
-  });
+  const handleRetryProfileRuntimeCleanup = async () => {
+    if (!selected || draftMode || runtimeCleanupRepairing) return;
+    const profileId = selected.id;
+    setRuntimeCleanupRepairing(true);
+    try {
+      await retryRuntimeCleanup(profileId);
+      if (selectedIdRef.current === profileId) {
+        toast.success('工作区运行时清理已完成');
+      }
+    } catch (err) {
+      if (selectedIdRef.current === profileId) {
+        toast.error(extractErrorMessage(err, '工作区运行时清理失败'));
+      }
+    } finally {
+      setRuntimeCleanupRepairing(false);
+    }
+  };
   const confirmDiscardUnsavedChanges = () =>
     !hasUnsavedChanges ||
     confirm('当前智能体有未保存修改，继续会丢失。是否继续？');
@@ -617,9 +614,8 @@ export function AgentProfilesPage() {
                     {[
                       [1, '基本信息'],
                       [2, '四段提示词'],
-                      [3, '宿主机配置'],
-                      [4, 'Skills / MCP'],
-                      [5, '确认创建'],
+                      [3, 'Skills / MCP'],
+                      [4, '确认创建'],
                     ].map(([step, label]) => (
                       <li key={step} className="min-w-0 flex-1">
                         <button
@@ -662,58 +658,7 @@ export function AgentProfilesPage() {
                     avatarInputRef={avatarInputRef}
                     handleAvatarUpload={handleAvatarUpload}
                     handleInheritMainAvatar={handleInheritMainAvatar}
-                    contextSource={contextSource}
-                    setContextSource={setContextSource}
                   />
-
-                  {draftMode && draftStep === 3 && (
-                    <section className="overflow-hidden rounded-xl border border-border bg-card">
-                      <div className="border-b px-5 py-4">
-                        <h2 className="text-sm font-semibold">宿主机配置</h2>
-                        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                          决定是否使用宿主机 ~/.claude 配置的 MCP。CKQClaw MCP
-                          与宿主机 Skills 在“能力配置”中独立设置。
-                        </p>
-                      </div>
-                      <div
-                        className="grid gap-3 p-5 sm:grid-cols-2"
-                        role="radiogroup"
-                        aria-label="宿主机配置"
-                      >
-                        <button
-                          type="button"
-                          role="radio"
-                          aria-checked={contextSource === 'managed'}
-                          onClick={() => setContextSource('managed')}
-                          className={`rounded-lg border p-4 text-left ${contextSource === 'managed' ? 'border-primary bg-primary/5' : 'hover:bg-muted'}`}
-                        >
-                          <span className="block text-sm font-medium">
-                            CKQClaw 托管
-                          </span>
-                          <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                            不加载宿主机 MCP。Skills 与 MCP
-                            仍按下一步的独立能力策略加载。
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          role="radio"
-                          aria-checked={contextSource === 'host_claude'}
-                          onClick={() => setContextSource('host_claude')}
-                          className={`rounded-lg border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${contextSource === 'host_claude' ? 'border-primary bg-primary/5' : 'hover:bg-muted'}`}
-                        >
-                          <span className="block text-sm font-medium">
-                            使用宿主机 MCP
-                          </span>
-                          <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                            加载宿主机 ~/.claude 配置的 MCP。
-                            CLAUDE.md、Rules、Agents、Commands、Hooks
-                            和设置不会传给智能体。
-                          </span>
-                        </button>
-                      </div>
-                    </section>
-                  )}
 
                   <div hidden={draftMode && draftStep !== 2}>
                     <AgentPromptEditor
@@ -746,7 +691,7 @@ export function AgentProfilesPage() {
                     </>
                   )}
 
-                  {draftMode && draftStep === 5 && (
+                  {draftMode && draftStep === 4 && (
                     <AgentDraftSummary
                       name={name}
                       currentPrompts={currentPrompts}
@@ -754,11 +699,8 @@ export function AgentProfilesPage() {
                       defaultModelConfigId={defaultModelConfigId}
                       modelConfigs={modelConfigs}
                       effort={effort}
-                      contextSource={contextSource}
                       skillsMode={skillsMode}
                       skillIds={skillIds}
-                      hostSkillsMode={hostSkillsMode}
-                      hostSkillIds={hostSkillIds}
                       mcpMode={mcpMode}
                       mcpIds={mcpIds}
                       capabilityError={capabilityError}
@@ -773,19 +715,9 @@ export function AgentProfilesPage() {
                     skillIds={skillIds}
                     setSkillIds={setSkillIds}
                     skillOptions={skillOptions}
-                    hostSkillsMode={hostSkillsMode}
-                    hostSkillIds={hostSkillIds}
-                    handleHostSkillsModeChange={handleHostSkillsModeChange}
-                    handleHostSkillIdsChange={handleHostSkillIdsChange}
-                    hostSkillOptions={hostSkillOptions}
                     skillsLoading={skillsLoading}
                     skillsError={skillsError}
-                    hostSkillsSaving={hostSkillsSaving}
-                    runtimeCleanupRepairing={runtimeCleanupRepairing}
-                    hostSkillsSaveStatus={hostSkillsSaveStatus}
-                    handleRetryHostSkillSave={handleRetryHostSkillSave}
-                    managedSkillsError={managedSkillsError}
-                    hostSkillsError={hostSkillsError}
+                    capabilityError={capabilityError}
                     mcpMode={mcpMode}
                     setMcpMode={setMcpMode}
                     mcpOptions={mcpOptions}
@@ -849,10 +781,10 @@ export function AgentProfilesPage() {
                           上一步
                         </Button>
                       )}
-                      {draftStep < 5 ? (
+                      {draftStep < 4 ? (
                         <Button
                           onClick={() =>
-                            setDraftStep((step) => Math.min(5, step + 1))
+                            setDraftStep((step) => Math.min(4, step + 1))
                           }
                         >
                           下一步
@@ -881,7 +813,6 @@ export function AgentProfilesPage() {
                         disabled={
                           !dirty ||
                           saving ||
-                          hostSkillsSaving ||
                           runtimeCleanupRepairing ||
                           !name.trim() ||
                           !!capabilityError

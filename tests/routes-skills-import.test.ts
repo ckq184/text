@@ -8,9 +8,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'routes-skills-import-'));
 const dataDir = path.join(tempDir, 'data');
 
 vi.mock('../src/config.js', () => ({ DATA_DIR: dataDir }));
-vi.mock('../src/runtime-config.js', () => ({
-  getEffectiveExternalDir: () => path.join(tempDir, '.claude'),
-}));
+vi.mock('../src/runtime-config.js', () => ({}));
 vi.mock('../src/middleware/auth.js', () => ({
   authMiddleware: async (c: any, next: () => Promise<void>) => {
     c.set('user', { id: 'skill-user', role: 'admin' });

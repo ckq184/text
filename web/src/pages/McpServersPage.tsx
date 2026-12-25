@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Plus, RefreshCw, Server, Download, Loader2 } from 'lucide-react';
+import { Plus, RefreshCw, Server, Loader2 } from 'lucide-react';
 import { SearchInput } from '@/components/common';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SkeletonCardList } from '@/components/common/Skeletons';
@@ -7,25 +7,14 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useMcpServersStore } from '../stores/mcp-servers';
-import { useAuthStore } from '../stores/auth';
 import { McpServerCard } from '../components/mcp-servers/McpServerCard';
 import { McpServerDetail } from '../components/mcp-servers/McpServerDetail';
 import { AddMcpServerDialog } from '../components/mcp-servers/AddMcpServerDialog';
 import type { McpServer } from '../stores/mcp-servers';
 
 export function McpServersPage() {
-  const {
-    servers,
-    loading,
-    error,
-    syncing,
-    loadServers,
-    addServer,
-    getServer,
-    syncHostServers,
-  } = useMcpServersStore();
-
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin');
+  const { servers, loading, error, loadServers, addServer, getServer } =
+    useMcpServersStore();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedServer, setSelectedServer] = useState<McpServer | null>(null);
@@ -33,7 +22,6 @@ export function McpServersPage() {
   const [selectedError, setSelectedError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddDialog, setShowAddDialog] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   useEffect(() => {
     loadServers();
@@ -50,10 +38,6 @@ export function McpServersPage() {
         (s.description && s.description.toLowerCase().includes(q)),
     );
   }, [servers, searchQuery]);
-
-  const importedCount = servers.filter(
-    (server) => server.importedFromHost || server.syncedFromHost,
-  ).length;
 
   const enabledCount = servers.filter((s) => s.enabled).length;
   const selectedSummary =
@@ -92,20 +76,6 @@ export function McpServersPage() {
     };
   }, [getServer, selectedId, selectedSummary]);
 
-  const handleSync = async () => {
-    setSyncMessage(null);
-    try {
-      const result = await syncHostServers();
-      const { added, skipped } = result;
-      setSyncMessage(
-        `导入完成：新增 ${added}，跳过 ${skipped}。已导入的是独立副本，不会覆盖现有配置。`,
-      );
-      setTimeout(() => setSyncMessage(null), 5000);
-    } catch {
-      // error handled by store
-    }
-  };
-
   const handleAdd = async (server: Parameters<typeof addServer>[0]) => {
     await addServer(server);
   };
@@ -138,22 +108,9 @@ export function McpServersPage() {
         <div className="bg-background border-b border-border px-6 py-4">
           <PageHeader
             title="MCP 服务器"
-            subtitle={`共 ${servers.length} · 启用 ${enabledCount}${importedCount > 0 ? ` · 宿主机副本 ${importedCount}` : ''}`}
+            subtitle={`共 ${servers.length} · 启用 ${enabledCount}`}
             actions={
               <div className="flex items-center gap-3">
-                {isAdmin && (
-                  <Button
-                    variant="outline"
-                    onClick={handleSync}
-                    disabled={syncing}
-                  >
-                    <Download
-                      size={18}
-                      className={syncing ? 'animate-pulse' : ''}
-                    />
-                    {syncing ? '导入中...' : '导入宿主机副本'}
-                  </Button>
-                )}
                 <Button
                   variant="outline"
                   onClick={loadServers}
@@ -176,17 +133,8 @@ export function McpServersPage() {
 
         <div className="mx-6 mt-4 rounded-lg border border-warning/20 bg-warning-bg px-4 py-3 text-xs leading-5 text-warning">
           这里管理 CKQClaw 额外提供的 MCP，再由各智能体决定是否允许使用。
-          继承宿主机 ~/.claude 的智能体会自动获得宿主机全部
-          MCP，无需导入或勾选。 密钥写入后不会再次显示；STDIO 命令会在智能体
-          的实际运行环境中执行。
+          密钥写入后不会再次显示；STDIO 命令会在智能体 的实际运行环境中执行。
         </div>
-
-        {/* Sync message toast */}
-        {syncMessage && (
-          <div className="mx-6 mt-4 p-3 bg-success-bg border border-success/20 rounded-lg text-sm text-success">
-            {syncMessage}
-          </div>
-        )}
 
         {/* Content */}
         <div className="flex gap-6 p-4">

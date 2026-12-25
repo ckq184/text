@@ -282,7 +282,6 @@ export const AgentProfileRuntimePolicySchema = z
       .optional(),
     context: z
       .object({
-        source: z.enum(['managed', 'host_claude']).optional(),
         auto_compact_window: z
           .number()
           .int()
@@ -305,12 +304,6 @@ export const AgentProfileRuntimePolicySchema = z
       .object({
         mode: AgentProfileRuntimePolicyModeSchema.optional(),
         ids: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
-        host: z
-          .object({
-            mode: AgentProfileRuntimePolicyModeSchema.optional(),
-            ids: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
-          })
-          .optional(),
       })
       .optional(),
     mcp: z
@@ -555,9 +548,7 @@ export const SystemSettingsSchema = z
 
 export const HostIntegrationSettingsSchema = z
   .object({
-    externalClaudeDir: z.string().max(512).optional(),
     adminHostOnlyMode: z.boolean().optional(),
-    mainAgentContextSource: z.enum(['managed', 'host_claude']).optional(),
     mainAgentAutoCompactWindow: z
       .number()
       .int()

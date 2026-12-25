@@ -1,4 +1,3 @@
-import fs from 'fs';
 import path from 'path';
 
 import type { ClaudeContextAudit } from './run-context-snapshot.js';
@@ -13,17 +12,9 @@ import {
 interface ClaudeContextPlanArgs {
   executionMode: 'host' | 'container';
   group: RegisteredGroup;
-  externalClaudeDir: string;
   projectRoot: string;
   dataDir: string;
   groupSessionsDir?: string;
-  /**
-   * Explicit Agent policy opt-in for the administrator's ~/.claude. Here it
-   * only sets the default host Skill policy; host MCP is resolved elsewhere.
-   */
-  includeHostClaudeContext?: boolean;
-  /** Host ~/.claude/skills policy. */
-  hostSkillPolicy?: ManagedSkillPolicy;
   mountUserSkills?: boolean;
   userSkillsDirOverride?: string;
   managedSkillPolicy?: ManagedSkillPolicy;
@@ -31,8 +22,6 @@ interface ClaudeContextPlanArgs {
 
 interface ClaudeContextPlan {
   executionMode: 'host' | 'container';
-  externalClaudeDir: string;
-  externalSkillsDir?: string;
   userSkillsDir?: string;
   effectiveSkills: EffectiveSkillManifest;
   audit: ClaudeContextAudit;
@@ -50,27 +39,9 @@ interface SyncHostClaudeContextOptions {
   materializeLinks?: boolean;
 }
 
-function exists(p: string | undefined): p is string {
-  return !!p && fs.existsSync(p);
-}
-
 export function buildClaudeContextPlan(
   args: ClaudeContextPlanArgs,
 ): ClaudeContextPlan {
-  // `host_claude` is authorized when the Agent policy is written: only an
-  // admin can persist it, and workspaces can only bind an Agent owned by the
-  // same user. Do not infer the role from folder === "main" here: additional
-  // admins have owner-specific home folders and must receive the same policy.
-  const includeHostClaudeContext = args.includeHostClaudeContext === true;
-  const hostSkillPolicy =
-    args.hostSkillPolicy ??
-    (includeHostClaudeContext
-      ? { mode: 'inherit' as const, ids: [] }
-      : { mode: 'disabled' as const, ids: [] });
-  const includeHostSkills = hostSkillPolicy.mode !== 'disabled';
-  const externalSkillsDir = includeHostSkills
-    ? path.join(args.externalClaudeDir, 'skills')
-    : undefined;
   const builtinSkillsDir = path.join(args.dataDir, 'builtin-skills');
   const projectSkillsDir = path.join(args.projectRoot, 'container', 'skills');
   const userSkillsDir =
@@ -90,9 +61,6 @@ export function buildClaudeContextPlan(
   const effectiveSkills = resolveEffectiveSkills({
     layers: [
       { source: 'builtin', root: builtinSkillsDir },
-      ...(externalSkillsDir
-        ? [{ source: 'host' as const, root: externalSkillsDir }]
-        : []),
       { source: 'project', root: projectSkillsDir },
       ...(userSkillsDir
         ? [{ source: 'managed' as const, root: userSkillsDir }]
@@ -100,11 +68,9 @@ export function buildClaudeContextPlan(
       { source: 'workspace', root: workspaceSkillsDir },
     ],
     managedPolicy: args.managedSkillPolicy,
-    hostPolicy: hostSkillPolicy,
   });
   const skillAuditNames = {
     builtin: 'builtin',
-    host: 'external',
     project: 'project',
     managed: 'managed',
     workspace: 'workspace',
@@ -119,7 +85,6 @@ export function buildClaudeContextPlan(
     Record<keyof typeof skillAuditNames, string[]>
   > = {
     builtin: [builtinSkillsDir],
-    ...(externalSkillsDir ? { host: [externalSkillsDir] } : {}),
     project: [projectSkillsDir],
     ...(userSkillsDir ? { managed: [userSkillsDir] } : {}),
     workspace: [workspaceSkillsDir],
@@ -143,17 +108,9 @@ export function buildClaudeContextPlan(
     };
   });
 
-  const warnings: string[] = [];
-  if (includeHostSkills && !exists(externalSkillsDir))
-    warnings.push('external skills missing');
-
   const audit: ClaudeContextAudit = {
     executionMode: args.executionMode,
     projectRoot: args.projectRoot,
-    externalClaudeDir:
-      includeHostClaudeContext || includeHostSkills
-        ? args.externalClaudeDir
-        : undefined,
     skills: {
       totalSkills: effectiveSkills.candidates.length,
       includedSkills: effectiveSkills.selected.length,
@@ -161,13 +118,11 @@ export function buildClaudeContextPlan(
       selectedSkillIds: effectiveSkills.selected.map((skill) => skill.id),
       sources: skillAuditSources,
     },
-    warnings,
+    warnings: [],
   };
 
   return {
     executionMode: args.executionMode,
-    externalClaudeDir: args.externalClaudeDir,
-    externalSkillsDir,
     userSkillsDir,
     effectiveSkills,
     audit,

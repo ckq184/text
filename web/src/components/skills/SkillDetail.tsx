@@ -175,11 +175,7 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
                     : 'bg-muted text-muted-foreground'
                 }`}
               >
-                {detail.source === 'user'
-                  ? '我的 Skills'
-                  : detail.source === 'external'
-                    ? '宿主机'
-                    : 'CKQClaw 内置'}
+                {detail.source === 'user' ? '我的 Skills' : 'CKQClaw 内置'}
               </span>
               {(listedEnabled ?? detail.enabled) && detail.userInvocable && (
                 <span className="px-2 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
@@ -195,12 +191,10 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
           {detail.source !== 'user' ? (
             <div
               className="flex items-center gap-1.5 text-xs text-muted-foreground"
-              title="此来源由系统或宿主机管理"
+              title="此来源由系统管理"
             >
               <Lock size={16} className="text-muted-foreground" />
-              <Badge variant="outline">
-                只读 · 由{detail.source === 'external' ? '宿主机' : '系统'}管理
-              </Badge>
+              <Badge variant="outline">只读 · 由系统管理</Badge>
             </div>
           ) : (
             <div className="flex items-center gap-2">
@@ -405,9 +399,7 @@ export function SkillDetail({ skillId, onDeleted }: SkillDetailProps) {
             ? detail.packageName
               ? `通过 ${detail.packageName} 安装，可重新安装以获取最新版本`
               : '用户级技能可启用/禁用或删除，也可在对话中让 AI 安装或卸载技能'
-            : detail.source === 'external'
-              ? '宿主机技能为只读，来自 ~/.claude/skills/'
-              : '项目级技能为只读，不可修改或删除'}
+            : '项目级技能为只读，不可修改或删除'}
         </p>
       </div>
     </Card>

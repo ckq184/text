@@ -4,16 +4,9 @@ const MAX_SNAPSHOTS = 500;
 
 /** 单个技能来源的审计快照。 */
 interface ClaudeContextSkillsSourceAudit {
-  /** 来源类别：builtin=内置，external=外部，project=项目，managed=托管，
+  /** 来源类别：builtin=内置，project=项目，managed=托管，
    *  workspace=工作区，user=用户，unknown=未知。 */
-  name:
-    | 'builtin'
-    | 'external'
-    | 'project'
-    | 'managed'
-    | 'workspace'
-    | 'user'
-    | 'unknown';
+  name: 'builtin' | 'project' | 'managed' | 'workspace' | 'user' | 'unknown';
   /** 源头路径（宿主/仓库侧）。 */
   sourcePath?: string;
   /** 运行时实际生效路径。 */
@@ -58,8 +51,6 @@ export interface ClaudeContextAudit {
   projectRoot?: string;
   /** Claude 配置目录（CLAUDE_CONFIG_DIR）。 */
   claudeConfigDir?: string;
-  /** 外部 Claude 数据目录。 */
-  externalClaudeDir?: string;
   /** 技能装配审计。 */
   skills: ClaudeContextSkillsAudit;
   /** MCP 清单哈希与本轮启用的服务 ID。 */

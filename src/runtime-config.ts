@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 
 import { ASSISTANT_NAME, DATA_DIR } from './config.js';
 import { logger } from './logger.js';
@@ -1556,13 +1555,9 @@ export interface SystemSettings {
   maxConcurrentContainers: number;
   maxLoginAttempts: number;
   loginLockoutMinutes: number;
-  // External Claude directory (admin only)
-  externalClaudeDir: string;
   // 管理员纯宿主机模式：开启后，所有 active admin 拥有的 Workspace/任务
   // 都必须使用 host；普通成员仍保持 container 隔离。
   adminHostOnlyMode: boolean;
-  // 默认主 Agent 是否继承宿主机 Claude 配置（仅 admin 生效）。
-  mainAgentContextSource: 'managed' | 'host_claude';
   // 兼容旧版固定 token 阈值；新配置使用模型感知的百分比策略。
   mainAgentAutoCompactWindow: number;
   // 0 = 交给 SDK；50-90 = 按当前模型上下文窗口的百分比压缩。
@@ -1591,9 +1586,7 @@ const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   maxConcurrentContainers: 20,
   maxLoginAttempts: 5,
   loginLockoutMinutes: 15,
-  externalClaudeDir: '',
   adminHostOnlyMode: false,
-  mainAgentContextSource: 'host_claude',
   mainAgentAutoCompactWindow: 0,
   mainAgentAutoCompactPercentage: 0,
   fallbackModel: '',
@@ -1691,42 +1684,6 @@ function normalizeSystemSettings(
     }
   }
 
-  let externalClaudeDir = DEFAULT_SYSTEM_SETTINGS.externalClaudeDir;
-  if (raw.externalClaudeDir !== undefined) {
-    if (typeof raw.externalClaudeDir !== 'string') {
-      invalidFields.add('externalClaudeDir');
-    } else {
-      const candidate = raw.externalClaudeDir.trim();
-      if (candidate) {
-        try {
-          const resolved = fs.realpathSync(candidate);
-          if (
-            !path.isAbsolute(candidate) ||
-            !fs.statSync(resolved).isDirectory()
-          ) {
-            invalidFields.add('externalClaudeDir');
-          } else {
-            externalClaudeDir = resolved;
-          }
-        } catch {
-          invalidFields.add('externalClaudeDir');
-        }
-      }
-    }
-  }
-
-  let mainAgentContextSource = DEFAULT_SYSTEM_SETTINGS.mainAgentContextSource;
-  if (raw.mainAgentContextSource !== undefined) {
-    if (
-      raw.mainAgentContextSource === 'managed' ||
-      raw.mainAgentContextSource === 'host_claude'
-    ) {
-      mainAgentContextSource = raw.mainAgentContextSource;
-    } else {
-      invalidFields.add('mainAgentContextSource');
-    }
-  }
-
   const normalized: SystemSettings = {
     containerTimeout: numberField(
       'containerTimeout',
@@ -1764,12 +1721,10 @@ function normalizeSystemSettings(
       1,
       MAX_LOGIN_LOCKOUT_MINUTES,
     ),
-    externalClaudeDir,
     adminHostOnlyMode: booleanField(
       'adminHostOnlyMode',
       DEFAULT_SYSTEM_SETTINGS.adminHostOnlyMode,
     ),
-    mainAgentContextSource,
     mainAgentAutoCompactWindow:
       mainAgentAutoCompactPercentage > 0 ? 0 : mainAgentAutoCompactWindow,
     mainAgentAutoCompactPercentage,
@@ -1810,9 +1765,7 @@ function buildEnvFallbackSettings(): SystemSettings {
       maxConcurrentContainers: process.env.MAX_CONCURRENT_CONTAINERS,
       maxLoginAttempts: process.env.MAX_LOGIN_ATTEMPTS,
       loginLockoutMinutes: process.env.LOGIN_LOCKOUT_MINUTES,
-      externalClaudeDir: process.env.EXTERNAL_CLAUDE_DIR,
       adminHostOnlyMode: process.env.ADMIN_HOST_ONLY_MODE,
-      mainAgentContextSource: process.env.MAIN_AGENT_CONTEXT_SOURCE,
       mainAgentAutoCompactWindow:
         process.env.MAIN_AGENT_AUTO_COMPACT_WINDOW ??
         process.env.AUTO_COMPACT_WINDOW,
@@ -1888,12 +1841,6 @@ export function getLegacySystemAutoCompactWindow(): number | undefined {
         : NaN;
   if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
   return Math.min(1_000_000, Math.max(100_000, Math.floor(parsed)));
-}
-
-/** 获取生效的外部 Claude 目录（externalClaudeDir 空时 fallback 到 ~/.claude） */
-export function getEffectiveExternalDir(): string {
-  const settings = getSystemSettings();
-  return settings.externalClaudeDir || path.join(os.homedir(), '.claude');
 }
 
 export function saveSystemSettings(

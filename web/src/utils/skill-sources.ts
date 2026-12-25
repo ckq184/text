@@ -3,16 +3,11 @@ import type { Skill } from '../stores/skills';
 export const SKILL_SOURCE_LABELS: Record<Skill['source'], string> = {
   user: '我的 Skills',
   project: 'CKQClaw 内置',
-  external: '宿主机',
 };
 
-const SKILL_SOURCE_PRIORITY: Skill['source'][] = [
-  'external',
-  'project',
-  'user',
-];
+const SKILL_SOURCE_PRIORITY: Skill['source'][] = ['project', 'user'];
 
-/** Runtime order is host -> CKQClaw project -> managed user. */
+/** Runtime order is CKQClaw project -> managed user. */
 export function effectiveSkillSource(skill: Skill): Skill['source'] | null {
   if (skill.effectiveSource !== undefined) return skill.effectiveSource;
   const sources = new Set<Skill['source']>([

@@ -17,7 +17,6 @@ import {
   repairCapabilityRuntimeSafetyBlock,
   runtimeMutationFailure,
 } from '../capability-runtime-mutation.js';
-import { getEffectiveExternalDir } from '../runtime-config.js';
 import { validateSafeHttpsUrl } from '../url-safety.js';
 import {
   skillArchiveUploadBodyLimit,
@@ -55,11 +54,11 @@ interface Skill {
   id: string;
   name: string;
   description: string;
-  source: 'user' | 'project' | 'external';
+  source: 'user' | 'project';
   sourceKey: string;
-  conflictSources: Array<'user' | 'project' | 'external'>;
+  conflictSources: Array<'user' | 'project'>;
   /** The highest-precedence enabled definition, or null when none are enabled. */
-  effectiveSource: 'user' | 'project' | 'external' | null;
+  effectiveSource: 'user' | 'project' | null;
   effective: boolean;
   readonly: boolean;
   enabled: boolean;
@@ -239,19 +238,6 @@ function discoverSkills(): Skill[] {
   const userSkills = scanDirectory(getUserSkillsDir(), 'user');
   const projectSkills = scanDirectory(getProjectSkillsDir(), 'project');
 
-  // 宿主机 ~/.claude/skills
-  const externalSkills: Skill[] = [];
-  const extSkillsDir = path.join(getEffectiveExternalDir(), 'skills');
-  if (fs.existsSync(extSkillsDir)) {
-    const scanned = scanDirectory(extSkillsDir, 'project');
-    for (const s of scanned) {
-      s.source = 'external';
-      s.sourceKey = `external:${s.id}`;
-      s.readonly = true;
-    }
-    externalSkills.push(...scanned);
-  }
-
   // 读取 skills manifest 补充安装元数据
   const skillsManifest = readSkillsManifest();
 
@@ -263,15 +249,11 @@ function discoverSkills(): Skill[] {
   }
 
   // Preserve every source instead of silently dropping name collisions.
-  // Runtime order is host → project → managed-user. Disabled definitions
+  // Runtime order is project → managed-user. Disabled definitions
   // remain inspectable, but cannot shadow an enabled lower-precedence source.
-  const result = [...externalSkills, ...projectSkills, ...userSkills];
+  const result = [...projectSkills, ...userSkills];
   const effectiveManifest = resolveEffectiveSkills({
     layers: [
-      {
-        source: 'host' as const,
-        root: path.join(getEffectiveExternalDir(), 'skills'),
-      },
       { source: 'project', root: getProjectSkillsDir() },
       { source: 'managed', root: getUserSkillsDir() },
     ],
@@ -293,11 +275,9 @@ function discoverSkills(): Skill[] {
     const effectiveSource =
       effective?.source === 'managed'
         ? 'user'
-        : effective?.source === 'host'
-          ? 'external'
-          : effective?.source === 'project'
-            ? 'project'
-            : null;
+        : effective?.source === 'project'
+          ? 'project'
+          : null;
     skill.effectiveSource = effectiveSource;
     skill.effective = effectiveSource === skill.source && skill.enabled;
   }
@@ -312,17 +292,13 @@ function getSkillDetail(
 
   let searchDirs: Array<{
     rootDir: string;
-    source: 'user' | 'project' | 'external';
+    source: 'user' | 'project';
   }> = [
     { rootDir: getUserSkillsDir(), source: 'user' },
     { rootDir: getProjectSkillsDir(), source: 'project' },
   ];
-  const extSkillsDir = path.join(getEffectiveExternalDir(), 'skills');
-  if (fs.existsSync(extSkillsDir)) {
-    searchDirs.push({ rootDir: extSkillsDir, source: 'external' });
-  }
   if (requestedSource) {
-    if (!['user', 'project', 'external'].includes(requestedSource)) return null;
+    if (!['user', 'project'].includes(requestedSource)) return null;
     searchDirs = searchDirs.filter(({ source }) => source === requestedSource);
   }
 

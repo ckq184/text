@@ -43,7 +43,6 @@ import {
 } from '../capability-lock.js';
 import { promptModeFromLegacyPreset } from '../agent-profile-prompts.js';
 import {
-  hasEmptyCustomHostSkillSelection,
   hasInvalidRuntimePolicyReferences,
   validateRuntimePolicyReferences,
 } from '../agent-profile-policy.js';
@@ -118,13 +117,6 @@ agentProfileRoutes.post('/', authMiddleware, async (c) => {
   const runtimePolicy = normalizeAgentProfileRuntimePolicy(
     parsed.data.runtime_policy,
   );
-  runtimePolicy.skills.host ??= { mode: 'disabled', ids: [] };
-  if (hasEmptyCustomHostSkillSelection(runtimePolicy)) {
-    return c.json(
-      { error: 'Custom host skills require at least one selected skill' },
-      400,
-    );
-  }
   return withCapabilityScopeLocks([ACCOUNT_CAPABILITY_LOCK_KEY], () => {
     const invalidReferences = validateRuntimePolicyReferences(runtimePolicy);
     if (hasInvalidRuntimePolicyReferences(invalidReferences)) {
@@ -188,12 +180,6 @@ agentProfileRoutes.post(
             existing.runtime_policy,
             parsedPolicy.data,
           );
-    if (hasEmptyCustomHostSkillSelection(previewRuntimePolicy)) {
-      return c.json(
-        { error: 'Custom host skills require at least one selected skill' },
-        400,
-      );
-    }
 
     const previewProfile = resolveEffectiveAgentProfile({
       ...existing,
@@ -336,12 +322,6 @@ agentProfileRoutes.patch('/:id', authMiddleware, async (c) => {
               existing.runtime_policy,
               parsed.data.runtime_policy,
             );
-      if (hasEmptyCustomHostSkillSelection(effectiveRuntimePolicy)) {
-        return c.json(
-          { error: 'Custom host skills require at least one selected skill' },
-          400,
-        );
-      }
       const invalidReferences = validateRuntimePolicyReferences(
         effectiveRuntimePolicy,
       );

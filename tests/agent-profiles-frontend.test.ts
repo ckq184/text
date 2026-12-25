@@ -45,7 +45,7 @@ const profile: AgentProfile = {
   avatar_color: null,
   avatar_url: null,
   runtime_policy: {
-    context: { source: 'managed' },
+    context: {},
     skills: { mode: 'inherit', ids: [] },
     mcp: { mode: 'inherit', ids: [] },
   },
@@ -110,15 +110,15 @@ describe('Agent profile frontend write contract', () => {
     );
   });
 
-  test('supports a minimal host Skills policy PATCH for immediate apply', async () => {
+  test('supports a minimal Skills policy PATCH for immediate apply', async () => {
     useAgentProfilesStore.setState({ profiles: [profile] });
     const updated = {
       ...profile,
       runtime_policy: {
         ...profile.runtime_policy,
         skills: {
-          ...profile.runtime_policy.skills,
-          host: { mode: 'inherit' as const, ids: [] },
+          mode: 'disabled' as const,
+          ids: [],
         },
       },
       version: 2,
@@ -127,9 +127,7 @@ describe('Agent profile frontend write contract', () => {
 
     await useAgentProfilesStore.getState().updateProfile(profile.id, {
       runtime_policy: {
-        skills: {
-          host: { mode: 'inherit', ids: [] },
-        },
+        skills: { mode: 'disabled', ids: [] },
       },
     });
 
@@ -137,17 +135,15 @@ describe('Agent profile frontend write contract', () => {
       '/api/agent-profiles/profile-1',
       {
         runtime_policy: {
-          skills: {
-            host: { mode: 'inherit', ids: [] },
-          },
+          skills: { mode: 'disabled', ids: [] },
         },
         prompt_schema_version: 2,
       },
       120_000,
     );
     expect(
-      useAgentProfilesStore.getState().profiles[0]?.runtime_policy.skills.host,
-    ).toEqual({ mode: 'inherit', ids: [] });
+      useAgentProfilesStore.getState().profiles[0]?.runtime_policy.skills,
+    ).toEqual({ mode: 'disabled', ids: [] });
   });
 
   test('does not report a committed profile PATCH as failed when list refresh fails', async () => {
@@ -175,8 +171,8 @@ describe('Agent profile frontend write contract', () => {
       runtime_policy: {
         ...profile.runtime_policy,
         skills: {
-          ...profile.runtime_policy.skills,
-          host: { mode: 'inherit' as const, ids: [] },
+          mode: 'disabled' as const,
+          ids: [],
         },
       },
       version: 2,
@@ -191,13 +187,13 @@ describe('Agent profile frontend write contract', () => {
     await expect(
       useAgentProfilesStore.getState().updateProfile(profile.id, {
         runtime_policy: {
-          skills: { host: { mode: 'inherit', ids: [] } },
+          skills: { mode: 'disabled', ids: [] },
         },
       }),
     ).rejects.toBe(error);
     expect(
-      useAgentProfilesStore.getState().profiles[0]?.runtime_policy.skills.host,
-    ).toEqual({ mode: 'inherit', ids: [] });
+      useAgentProfilesStore.getState().profiles[0]?.runtime_policy.skills,
+    ).toEqual({ mode: 'disabled', ids: [] });
   });
 
   test('retries runtime cleanup through the owner-scoped endpoint', async () => {

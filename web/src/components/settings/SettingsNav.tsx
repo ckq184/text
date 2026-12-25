@@ -5,7 +5,6 @@ import {
   Shield,
   ShieldCheck,
   Bot,
-  ServerCog,
   Settings2,
   SlidersHorizontal,
   User,
@@ -56,11 +55,6 @@ const systemItems: NavItem[] = [
     key: 'system',
     label: '执行与容量',
     icon: <SlidersHorizontal className="size-4" />,
-  },
-  {
-    key: 'host-integration',
-    label: '宿主机集成',
-    icon: <ServerCog className="size-4" />,
   },
 ];
 

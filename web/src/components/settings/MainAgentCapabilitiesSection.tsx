@@ -22,7 +22,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  getHostSkillPolicy,
   skillSelectionError,
   type RuntimePolicyMode,
 } from '../../utils/agent-runtime-policy';
@@ -54,9 +53,6 @@ export function MainAgentCapabilitiesSection() {
 
   const [skillsMode, setSkillsMode] = useState<RuntimePolicyMode>('inherit');
   const [skillIds, setSkillIds] = useState<string[]>([]);
-  const [hostSkillsMode, setHostSkillsMode] =
-    useState<RuntimePolicyMode>('disabled');
-  const [hostSkillIds, setHostSkillIds] = useState<string[]>([]);
   const [mcpMode, setMcpMode] = useState<RuntimePolicyMode>('inherit');
   const [mcpIds, setMcpIds] = useState<string[]>([]);
   const [modelConfigId, setModelConfigId] = useState('inherit');
@@ -71,9 +67,6 @@ export function MainAgentCapabilitiesSection() {
     if (!profile) return;
     setSkillsMode(profile.runtime_policy.skills.mode);
     setSkillIds(profile.runtime_policy.skills.ids);
-    const hostPolicy = getHostSkillPolicy(profile.runtime_policy);
-    setHostSkillsMode(hostPolicy.mode);
-    setHostSkillIds(hostPolicy.ids);
     setMcpMode(profile.runtime_policy.mcp.mode);
     setMcpIds(profile.runtime_policy.mcp.ids);
     setModelConfigId(profile.model_config_id ?? 'inherit');
@@ -85,24 +78,12 @@ export function MainAgentCapabilitiesSection() {
     void loadProfileGovernance(profile.id).catch(() => undefined);
   }, [loadProfileGovernance, profile?.id]);
 
-  const { skillOptions, hostSkillOptions, mcpOptions } = useCapabilityOptions(
-    skillIds,
-    hostSkillIds,
-    mcpIds,
-  );
+  const { skillOptions, mcpOptions } = useCapabilityOptions(skillIds, mcpIds);
 
-  const persistedHostPolicy = profile
-    ? getHostSkillPolicy(profile.runtime_policy)
-    : null;
-  const managedSkillsError = skillSelectionError(' CKQClaw Skill', {
+  const capabilityError = skillSelectionError(' CKQClaw Skill', {
     mode: skillsMode,
     ids: skillIds,
   });
-  const hostSkillsError = skillSelectionError('宿主机 Skill', {
-    mode: hostSkillsMode,
-    ids: hostSkillIds,
-  });
-  const capabilityError = managedSkillsError ?? hostSkillsError;
 
   const dirty =
     !!profile &&
@@ -112,9 +93,6 @@ export function MainAgentCapabilitiesSection() {
       skillsMode !== profile.runtime_policy.skills.mode ||
       JSON.stringify(skillIds) !==
         JSON.stringify(profile.runtime_policy.skills.ids) ||
-      hostSkillsMode !== persistedHostPolicy?.mode ||
-      JSON.stringify(hostSkillIds) !==
-        JSON.stringify(persistedHostPolicy?.ids ?? []) ||
       mcpMode !== profile.runtime_policy.mcp.mode ||
       JSON.stringify(mcpIds) !==
         JSON.stringify(profile.runtime_policy.mcp.ids));
@@ -128,21 +106,11 @@ export function MainAgentCapabilitiesSection() {
             skills: {
               mode: skillsMode,
               ids: skillIds,
-              host: { mode: hostSkillsMode, ids: hostSkillIds },
             },
             mcp: { mode: mcpMode, ids: mcpIds },
           }
         : null,
-    [
-      effort,
-      hostSkillIds,
-      hostSkillsMode,
-      mcpIds,
-      mcpMode,
-      profile,
-      skillIds,
-      skillsMode,
-    ],
+    [effort, mcpIds, mcpMode, profile, skillIds, skillsMode],
   );
 
   const save = async () => {
@@ -156,7 +124,6 @@ export function MainAgentCapabilitiesSection() {
           skills: {
             mode: skillsMode,
             ids: skillIds,
-            host: { mode: hostSkillsMode, ids: hostSkillIds },
           },
           mcp: { mode: mcpMode, ids: mcpIds },
         } satisfies Partial<AgentProfileRuntimePolicy>,
@@ -194,7 +161,7 @@ export function MainAgentCapabilitiesSection() {
         </h3>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
           为主智能体选择完整模型网关环境，并按来源控制 Skills 与 CKQClaw 附加的
-          MCP。宿主机 Skills 可独立于宿主机 Prompt 与 Rules 启用。
+          MCP。
         </p>
       </div>
 
@@ -247,14 +214,9 @@ export function MainAgentCapabilitiesSection() {
         onManagedModeChange={setSkillsMode}
         onManagedIdsChange={setSkillIds}
         managedOptions={skillOptions}
-        hostPolicy={{ mode: hostSkillsMode, ids: hostSkillIds }}
-        onHostModeChange={setHostSkillsMode}
-        onHostIdsChange={setHostSkillIds}
-        hostOptions={hostSkillOptions}
         loading={skillsLoading}
         error={skillsError}
-        managedError={managedSkillsError}
-        hostError={hostSkillsError}
+        managedError={capabilityError}
       />
 
       <div className="max-w-xl border-t border-border pt-5">
@@ -277,6 +239,15 @@ export function MainAgentCapabilitiesSection() {
             />
           )}
         </CapabilityPicker>
+      </div>
+
+      <div className="border-t border-border pt-5">
+        <p className="text-xs font-medium text-foreground">自动压缩</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          全局作用于默认 CKQClaw。Pi 运行时在上下文接近窗口
+          上限时自动压缩；历史百分比与固定阈值配置已于 Pi 运行时下线
+          （存量值仅保留存储兼容），实际压缩时机由运行时决定。
+        </p>
       </div>
 
       <div className="flex justify-end">

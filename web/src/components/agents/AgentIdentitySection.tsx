@@ -9,17 +9,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { EmojiAvatar } from '@/components/common/EmojiAvatar';
 import { EmojiPicker } from '@/components/common/EmojiPicker';
 import { ColorPicker } from '@/components/common/ColorPicker';
 import { AGENT_EFFORT_OPTIONS } from '@/utils/agent-runtime-policy-form';
-import type { AgentContextSource, AgentEffortLevel } from '@/types';
+import type { AgentEffortLevel } from '@/types';
 import { useAgentProfilesStore } from '@/stores/agent-profiles';
 import { useAuthStore } from '@/stores/auth';
 import { ModelConfigOptions } from './ModelConfigOptions';
 
-// 身份区：名称、模型配置与推理档位、头像与宿主机配置开关。
+// 身份区：名称、模型配置与推理档位、头像。
 
 type Store = ReturnType<typeof useAgentProfilesStore.getState>;
 type ModelConfigRow = Store['modelConfigs'];
@@ -50,8 +49,6 @@ export interface AgentIdentitySectionProps {
     event: React.ChangeEvent<HTMLInputElement>,
   ) => void | Promise<void>;
   handleInheritMainAvatar: () => void | Promise<void>;
-  contextSource: AgentContextSource;
-  setContextSource: Dispatch<SetStateAction<AgentContextSource>>;
 }
 
 export function AgentIdentitySection(props: AgentIdentitySectionProps) {
@@ -78,8 +75,6 @@ export function AgentIdentitySection(props: AgentIdentitySectionProps) {
     avatarInputRef,
     handleAvatarUpload,
     handleInheritMainAvatar,
-    contextSource,
-    setContextSource,
   } = props;
 
   return (
@@ -262,28 +257,6 @@ export function AgentIdentitySection(props: AgentIdentitySectionProps) {
             </p>
           )}
         </div>
-        {!draftMode && (
-          <div className="flex items-start justify-between gap-4 rounded-lg border bg-muted/20 px-3 py-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium text-foreground">
-                使用宿主机 Claude Code 的 MCP
-              </div>
-              <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                开启后，智能体可以使用宿主机 ~/.claude 配置的 MCP。
-                CLAUDE.md、Rules、Agents、Commands、Hooks
-                和设置不会传给智能体。CKQClaw MCP 与宿主机 Skills
-                由“能力配置”独立控制（宿主机 Skills 未单独设置过时跟随此开关）。
-              </div>
-            </div>
-            <Switch
-              checked={contextSource === 'host_claude'}
-              onCheckedChange={(checked) =>
-                setContextSource(checked ? 'host_claude' : 'managed')
-              }
-              aria-label="使用宿主机 Claude Code 的 MCP"
-            />
-          </div>
-        )}
       </div>
     </section>
   );

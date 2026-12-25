@@ -30,11 +30,7 @@ import {
 import { DirectoryBrowser } from '../shared/DirectoryBrowser';
 import { useChatStore } from '../../stores/chat';
 import { useAgentProfilesStore } from '../../stores/agent-profiles';
-import {
-  getAgentContextSource,
-  type CreateWorkspaceOptions,
-  type InteractionMode,
-} from '../../types';
+import { type CreateWorkspaceOptions, type InteractionMode } from '../../types';
 import { workspaceCreationBlockReason } from '../../utils/agent-product';
 import { extractErrorMessage } from '../../utils/error';
 import { InteractionModeSelector } from './InteractionModeSelector';
@@ -130,15 +126,6 @@ export function CreateContainerDialog({
   const selectedProfile = profiles.find(
     (profile) => profile.id === selectedAgentProfileId,
   );
-  const inheritsHostClaude =
-    getAgentContextSource(
-      selectedProfile?.effective_runtime_policy ??
-        selectedProfile?.runtime_policy,
-    ) === 'host_claude';
-  const hostSkillsMode =
-    selectedProfile?.runtime_policy.skills.host?.mode ??
-    (inheritsHostClaude ? 'inherit' : 'disabled');
-
   useEffect(() => {
     if (open) void loadProfiles();
   }, [open, loadProfiles]);
@@ -366,7 +353,7 @@ export function CreateContainerDialog({
 
           {selectedProfile && (
             <div className="rounded-lg border bg-muted/20 p-3">
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-muted-foreground">
                     运行位置
@@ -378,14 +365,6 @@ export function CreateContainerDialog({
                       <Box className="h-3.5 w-3.5 text-muted-foreground" />
                     )}
                     {executionMode === 'host' ? '宿主机' : 'Docker 容器'}
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-muted-foreground">
-                    智能体上下文
-                  </div>
-                  <div className="mt-1 text-sm font-medium text-foreground">
-                    {inheritsHostClaude ? '宿主机 MCP' : 'CKQClaw 管理'}
                   </div>
                 </div>
                 <div className="min-w-0">
@@ -403,9 +382,7 @@ export function CreateContainerDialog({
                 {executionMode === 'container' &&
                   hostMounts.length === 0 &&
                   'Docker 未运行时，工作区会建在宿主机上。'}
-                {inheritsHostClaude
-                  ? `运行位置只决定命令在哪里执行。该智能体会使用宿主机 ~/.claude 配置的 MCP；宿主机 Skills：${hostSkillsMode === 'inherit' ? '全部使用' : hostSkillsMode === 'custom' ? `选择 ${selectedProfile?.runtime_policy.skills.host?.ids.length ?? 0} 项` : '不使用'}。`
-                  : '运行位置只决定命令在哪里执行。该智能体使用 CKQClaw 管理的上下文与附加能力。'}
+                运行位置只决定命令在哪里执行。
               </p>
             </div>
           )}

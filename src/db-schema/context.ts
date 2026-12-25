@@ -14,13 +14,7 @@ import type {
 type RuntimePolicyInput = Partial<{
   reasoning: Partial<AgentProfileRuntimePolicy['reasoning']> | null;
   context: Partial<AgentProfileRuntimePolicy['context']> | null;
-  skills:
-    | (Partial<Omit<AgentProfileRuntimePolicy['skills'], 'host'>> & {
-        host?: Partial<
-          NonNullable<AgentProfileRuntimePolicy['skills']['host']>
-        > | null;
-      })
-    | null;
+  skills: Partial<AgentProfileRuntimePolicy['skills']> | null;
   mcp: Partial<AgentProfileRuntimePolicy['mcp']> | null;
 }>;
 

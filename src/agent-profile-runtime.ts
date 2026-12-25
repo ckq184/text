@@ -5,11 +5,9 @@ import {
   computeAgentProfileIdentityHash,
   getAllRegisteredGroups,
   getJidsByFolder,
-  getActiveAccount,
   getOrCreateDefaultAgentProfile,
   getWorkspaceAgentProfileId,
 } from './db.js';
-import { canExecuteOnHost } from './host-execution-policy.js';
 import { getSystemSettings } from './runtime-config.js';
 import type { AgentProfile, RegisteredGroup } from './types.js';
 import { logger } from './logger.js';
@@ -42,50 +40,24 @@ export interface WorkspaceRuntimeQuiesceTarget {
   primaryJid?: string;
 }
 
-/**
- * Resolve security-sensitive policy at execution time. Persisted profile data
- * is never sufficient authorization: account status changes must take effect
- * without rewriting every historical profile. Host resources follow the
- * single CKQClaw account, not the profile's legacy owner_user_id column.
- */
+/** Apply the main Agent's system-level settings to its persisted policy. */
 export function resolveEffectiveAgentProfile(
   profile: AgentProfile | undefined,
 ): AgentProfile | undefined {
   if (!profile) return undefined;
-  const canUseHostResources = canExecuteOnHost(getActiveAccount());
-  const contextSource = !canUseHostResources
-    ? 'managed'
-    : profile.is_default
-      ? getSystemSettings().mainAgentContextSource
-      : profile.runtime_policy.context.source;
   const autoCompactWindow = profile.is_default
     ? getSystemSettings().mainAgentAutoCompactWindow
     : profile.runtime_policy.context.auto_compact_window;
   const autoCompactPercentage = profile.is_default
     ? getSystemSettings().mainAgentAutoCompactPercentage
     : profile.runtime_policy.context.auto_compact_percentage;
-  const effectiveSkills =
-    !canUseHostResources &&
-    profile.runtime_policy.skills.host &&
-    profile.runtime_policy.skills.host.mode !== 'disabled'
-      ? {
-          ...profile.runtime_policy.skills,
-          host: {
-            mode: 'disabled' as const,
-            // Retain requested ids for audit/editing while failing closed.
-            ids: profile.runtime_policy.skills.host.ids,
-          },
-        }
-      : profile.runtime_policy.skills;
   const effectiveRuntimePolicy = {
     ...profile.runtime_policy,
     context: {
       ...profile.runtime_policy.context,
-      source: contextSource,
       auto_compact_window: autoCompactWindow,
       auto_compact_percentage: autoCompactPercentage,
     },
-    skills: effectiveSkills,
   };
   const effectiveIdentityHash = computeAgentProfileIdentityHash(
     profile,

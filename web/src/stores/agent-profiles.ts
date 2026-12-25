@@ -31,7 +31,6 @@ interface AgentProfilesState {
   loading: boolean;
   profilesError: string | null;
   loadProfiles: () => Promise<void>;
-  refreshProfile: (id: string) => Promise<AgentProfile>;
   loadProfileGovernance: (id: string) => Promise<AgentProfileGovernance>;
   retryRuntimeCleanup: (id: string) => Promise<void>;
   loadPromptVersions: (id: string) => Promise<AgentProfilePromptVersion[]>;
@@ -108,30 +107,6 @@ export const useAgentProfilesStore = create<AgentProfilesState>((set, get) => ({
         profilesError: message,
       });
     }
-  },
-
-  refreshProfile: async (id) => {
-    const data = await api.get<{
-      profiles: AgentProfile[];
-      model_configs: ModelConfigOption[];
-      default_model_config_id: string | null;
-    }>('/api/agent-profiles');
-    const profile = data.profiles.find((candidate) => candidate.id === id);
-    if (!profile) throw new Error('智能体配置不存在');
-    set((state) => ({
-      profiles: state.profiles.map((candidate) =>
-        candidate.id === id ? profile : candidate,
-      ),
-      modelConfigs: data.model_configs ?? [],
-      defaultModelConfigId: data.default_model_config_id ?? null,
-      governanceByProfile: {
-        ...state.governanceByProfile,
-        [id]: state.governanceByProfile[id]
-          ? { ...state.governanceByProfile[id], profile }
-          : undefined,
-      },
-    }));
-    return profile;
   },
 
   loadProfileGovernance: async (id) => {
