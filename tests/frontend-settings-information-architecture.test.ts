@@ -125,9 +125,7 @@ describe('settings information architecture', () => {
     expect(system).not.toMatch(
       /id="main-agent-auto-compact-percentage"|id="main-agent-auto-compact-default"/,
     );
-    expect(system).toMatch(
-      /当前目录同时作为提示词、Rules、Skills 与 MCP 的来源/,
-    );
+    expect(system).toMatch(/这里只作为\s+Skills 与 MCP 的来源/);
     // V-E5：单账号下「普通成员仍固定使用 Docker」不再成立，文案已改写。
     expect(system).toContain(
       '<Label htmlFor="admin-host-only-mode">纯宿主机模式</Label>',

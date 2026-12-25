@@ -585,8 +585,8 @@ export function HostIntegrationSettingsSection({
                 className="mt-1.5 text-xs leading-5 text-muted-foreground"
               >
                 留空时使用当前服务用户的
-                ~/.claude；自定义目录必须是宿主机上的绝对路径。
-                当前目录同时作为提示词、Rules、Skills 与 MCP 的来源。
+                ~/.claude；自定义目录必须是宿主机上的绝对路径。 这里只作为
+                Skills 与 MCP 的来源，不读取提示词和 Rules。
               </p>
             </div>
 
