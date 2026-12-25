@@ -311,8 +311,6 @@ PATCH 修改 `chat_jid` 时会同时更新任务的具体 `delivery_route_jid`�
 Skills：
 
 - `GET /api/skills`
-- `GET /api/skills/search`
-- `GET /api/skills/search/detail`
 - `POST /api/skills/import/git`
 - `POST /api/skills/import/archive`
 - `GET|PATCH|DELETE /api/skills/:id`
