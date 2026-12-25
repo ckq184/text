@@ -15,7 +15,6 @@ interface ProviderConnectionFieldsProps {
   disabled?: boolean;
   idPrefix: string;
   showSecrets?: boolean;
-  showGuide?: boolean;
   showOptions?: boolean;
 }
 
@@ -26,16 +25,14 @@ export function ProviderConnectionFields({
   disabled = false,
   idPrefix,
   showSecrets = true,
-  showGuide,
   showOptions = true,
 }: ProviderConnectionFieldsProps) {
   const definition = providerDefinition(provider);
-  const shouldShowGuide = showGuide ?? showSecrets;
 
   if (definition.authMode === 'qr_session') {
     return (
       <div className="space-y-4">
-        {shouldShowGuide && (
+        {showSecrets && (
           <ProviderSetupGuide
             id={`${idPrefix}-setup-guide`}
             guide={definition.setupGuide}
@@ -64,7 +61,7 @@ export function ProviderConnectionFields({
 
   return (
     <div className="space-y-4">
-      {shouldShowGuide && (
+      {showSecrets && (
         <ProviderSetupGuide
           id={`${idPrefix}-setup-guide`}
           guide={definition.setupGuide}

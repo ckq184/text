@@ -438,7 +438,6 @@ export interface ChannelOutboxRetryWorkerDeps {
     options: { presentation?: 'native' },
   ): Promise<void>;
   isChannelAvailable(jid: string): boolean;
-  maxAgeMs?: number;
   limit?: number;
   leaseMs?: number;
   now?: () => Date | string;
@@ -525,7 +524,6 @@ export async function runChannelOutboxRetryPass(
     skipped: 0,
   };
   const clock = (): Date | string => deps.now?.() ?? new Date();
-  const maxAgeMs = deps.maxAgeMs ?? CHANNEL_OUTBOX_RETRY_MAX_AGE_MS;
   const candidates = listRetryableChannelOutboxForTerminalTurns(
     clock(),
     deps.limit ?? 50,
@@ -535,8 +533,8 @@ export async function runChannelOutboxRetryPass(
     const ageMs = new Date(now).getTime() - new Date(item.createdAt).getTime();
     let rejection: string | null = null;
     let rebuilt: RebuiltTextPayload | null = null;
-    if (ageMs > maxAgeMs) {
-      rejection = `row is older than ${Math.round(maxAgeMs / 60_000)} minutes`;
+    if (ageMs > CHANNEL_OUTBOX_RETRY_MAX_AGE_MS) {
+      rejection = `row is older than ${Math.round(CHANNEL_OUTBOX_RETRY_MAX_AGE_MS / 60_000)} minutes`;
     } else if (item.kind !== 'text') {
       rejection = `${item.kind} rows cannot be rebuilt from the persisted payload`;
     } else {

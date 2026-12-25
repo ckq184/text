@@ -128,7 +128,6 @@ interface StoredMessageMeta {
   deliveryMode?: FollowUpMode | null;
   deliveryStatus?: FollowUpStatus | null;
   deliveryRunId?: string | null;
-  deliveryPriority?: number | null;
   deliveryUpdatedAt?: string | null;
   taskId?: string | null;
 }
@@ -300,14 +299,12 @@ export function storeMessageDirect(
   isFromMe: boolean,
   opts?: {
     attachments?: string;
-    tokenUsage?: string;
     sourceJid?: string;
     channelContext?: ChannelTurnContext;
     meta?: StoredMessageMeta;
   },
 ): string {
-  const { attachments, tokenUsage, sourceJid, channelContext, meta } =
-    opts ?? {};
+  const { attachments, sourceJid, channelContext, meta } = opts ?? {};
   // SDK/continuation/scheduled terminals share one logical final-answer row.
   // A scheduled terminal must upgrade an earlier held sdk_final checkpoint,
   // while replay of scheduled_task_result must remain idempotent.
@@ -331,7 +328,7 @@ export function storeMessageDirect(
     timestamp,
     isFromMe ? 1 : 0,
     attachments ?? null,
-    tokenUsage ?? null,
+    null,
     channelContext ? JSON.stringify(channelContext) : null,
     meta?.turnId ?? null,
     meta?.sessionId ?? null,
@@ -341,7 +338,7 @@ export function storeMessageDirect(
     meta?.deliveryMode ?? null,
     meta?.deliveryStatus ?? null,
     meta?.deliveryRunId ?? null,
-    meta?.deliveryPriority ?? 0,
+    0,
     meta?.deliveryUpdatedAt ?? null,
   );
   return effectiveMsgId;

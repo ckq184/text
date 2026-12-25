@@ -11,9 +11,7 @@
 
 /**
  * 文件结构导览：① 事件类型词汇表（StreamEventType 联合类型）→
- * ② Claude 上下文审计快照（ClaudeContext* 系列，宿主构造后经
- * `recordRunContextSnapshot` 直记，不再上事件流）→ ③ `StreamEvent`
- * 统一信封（所有运行时事件跨 Runner/Host/Web 三侧流转的载体）。
+ * ② `StreamEvent` 统一信封（所有运行时事件跨 Runner/Host/Web 三侧流转的载体）。
  */
 
 /**
@@ -40,72 +38,6 @@ export type StreamEventType =
 export type StreamAgentScope = 'main' | 'task' | 'subagent' | 'system';
 /** 前端展示层级：primary 内联展示，detail 进轨迹面板，debug 仅开发者轨迹。 */
 export type StreamDisplayLevel = 'primary' | 'detail' | 'debug';
-
-/** 单个技能来源的审计快照。 */
-export interface ClaudeContextSkillsSourceAudit {
-  /** 来源类别：builtin=内置，external=外部，project=项目，managed=托管，
-   *  workspace=工作区，user=用户，unknown=未知。 */
-  name:
-    | 'builtin'
-    | 'external'
-    | 'project'
-    | 'managed'
-    | 'workspace'
-    | 'user'
-    | 'unknown';
-  /** 源头路径（宿主/仓库侧）。 */
-  sourcePath?: string;
-  /** 运行时实际生效路径。 */
-  runtimePath?: string;
-  /** 该来源的技能数量。 */
-  count?: number;
-  /** 该来源的 token 占用估算。 */
-  tokens?: number;
-}
-
-/** 技能装配的整体审计。 */
-export interface ClaudeContextSkillsAudit {
-  /** 发现的技能总数。 */
-  totalSkills?: number;
-  /** 实际纳入上下文的技能数。 */
-  includedSkills?: number;
-  /** 技能占用的 token 估算。 */
-  tokens?: number;
-  /** 技能清单哈希。 */
-  manifestHash?: string;
-  /** 本轮实际选中的技能 ID。 */
-  selectedSkillIds?: string[];
-  /** 各来源明细。 */
-  sources: ClaudeContextSkillsSourceAudit[];
-}
-
-/** 一次运行的 Claude 上下文装配总审计（宿主构造后经
- * `recordRunContextSnapshot` 直记快照，供预览接口读取）。 */
-export interface ClaudeContextAudit {
-  /** 执行环境：宿主或容器。 */
-  executionMode: 'host' | 'container';
-  /** 命中的智能体档案及其身份/运行时策略哈希。 */
-  agentProfile?: {
-    id: string;
-    version: number;
-    identityHash: string;
-    runtimePolicyHash?: string;
-  };
-  /** 工作目录。 */
-  cwd?: string;
-  /** CKQClaw repository root used to distinguish platform memory from workspace memory. */
-  projectRoot?: string;
-  /** Claude 配置目录（CLAUDE_CONFIG_DIR）。 */
-  claudeConfigDir?: string;
-  /** 外部 Claude 数据目录。 */
-  externalClaudeDir?: string;
-  /** 技能装配审计。 */
-  skills: ClaudeContextSkillsAudit;
-  /** MCP 清单哈希与本轮启用的服务 ID。 */
-  mcp?: { manifestHash: string; serverIds: string[] };
-  /** 装配警告列表。 */
-  warnings: string[];
-}
 
 /**
  * 三侧流转的事件统一信封：Runner 产出 → Host 转发/持久化 → Web 渲染。

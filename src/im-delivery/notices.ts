@@ -85,8 +85,6 @@ export async function deliverIndependentChannelSystemNotice(input: {
   presentation?: 'default' | 'native';
   /** Override the dedupe key; defaults to `${originalInputTurnId}:system-notice:${noticeKey}`. */
   externalMessageId?: string;
-  /** Outbox operation prefix; defaults to 'system-notice'. */
-  operationPrefix?: string;
   /** Store a web-chat copy of the notice; default true. */
   storeMessage?: boolean;
   messageMeta?: {
@@ -104,7 +102,6 @@ export async function deliverIndependentChannelSystemNotice(input: {
     threadId?: string | null;
   };
 }): Promise<boolean> {
-  const operationPrefix = input.operationPrefix ?? 'system-notice';
   const noticeRuntime = ChannelTurnRuntime.start({
     ...input.route,
     externalMessageId:
@@ -137,8 +134,8 @@ export async function deliverIndependentChannelSystemNotice(input: {
         {
           scopeKey: input.scopeKey,
           scopeToken: scope.token,
-          operationKey: `${operationPrefix}:${input.noticeKey}`,
-          ordinalSlot: `${operationPrefix}:${input.noticeKey}`,
+          operationKey: `system-notice:${input.noticeKey}`,
+          ordinalSlot: `system-notice:${input.noticeKey}`,
         },
         input.presentation === 'native'
           ? { presentation: 'native' }

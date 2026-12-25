@@ -1,8 +1,72 @@
 import { createHash } from 'node:crypto';
 
-import type { ClaudeContextAudit } from './stream-event.types.js';
-
 const MAX_SNAPSHOTS = 500;
+
+/** 单个技能来源的审计快照。 */
+interface ClaudeContextSkillsSourceAudit {
+  /** 来源类别：builtin=内置，external=外部，project=项目，managed=托管，
+   *  workspace=工作区，user=用户，unknown=未知。 */
+  name:
+    | 'builtin'
+    | 'external'
+    | 'project'
+    | 'managed'
+    | 'workspace'
+    | 'user'
+    | 'unknown';
+  /** 源头路径（宿主/仓库侧）。 */
+  sourcePath?: string;
+  /** 运行时实际生效路径。 */
+  runtimePath?: string;
+  /** 该来源的技能数量。 */
+  count?: number;
+  /** 该来源的 token 占用估算。 */
+  tokens?: number;
+}
+
+/** 技能装配的整体审计。 */
+interface ClaudeContextSkillsAudit {
+  /** 发现的技能总数。 */
+  totalSkills?: number;
+  /** 实际纳入上下文的技能数。 */
+  includedSkills?: number;
+  /** 技能占用的 token 估算。 */
+  tokens?: number;
+  /** 技能清单哈希。 */
+  manifestHash?: string;
+  /** 本轮实际选中的技能 ID。 */
+  selectedSkillIds?: string[];
+  /** 各来源明细。 */
+  sources: ClaudeContextSkillsSourceAudit[];
+}
+
+/** 一次运行的 Claude 上下文装配总审计（宿主构造后经
+ * `recordRunContextSnapshot` 直记快照，供预览接口读取）。 */
+export interface ClaudeContextAudit {
+  /** 执行环境：宿主或容器。 */
+  executionMode: 'host' | 'container';
+  /** 命中的智能体档案及其身份/运行时策略哈希。 */
+  agentProfile?: {
+    id: string;
+    version: number;
+    identityHash: string;
+    runtimePolicyHash?: string;
+  };
+  /** 工作目录。 */
+  cwd?: string;
+  /** CKQClaw repository root used to distinguish platform memory from workspace memory. */
+  projectRoot?: string;
+  /** Claude 配置目录（CLAUDE_CONFIG_DIR）。 */
+  claudeConfigDir?: string;
+  /** 外部 Claude 数据目录。 */
+  externalClaudeDir?: string;
+  /** 技能装配审计。 */
+  skills: ClaudeContextSkillsAudit;
+  /** MCP 清单哈希与本轮启用的服务 ID。 */
+  mcp?: { manifestHash: string; serverIds: string[] };
+  /** 装配警告列表。 */
+  warnings: string[];
+}
 
 export interface RunContextSnapshot {
   chatJid: string;

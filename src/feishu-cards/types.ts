@@ -33,8 +33,6 @@ export interface AgentCardInput {
   status: CardStatus;
   /** Override auto-extracted title. */
   title?: string;
-  /** Optional title prefix (e.g. AI name). */
-  titlePrefix?: string;
   /** Optional header subtitle (short summary shown under title). */
   subtitle?: string;
   /** Optional metadata block (duration / model / turns / tools). */

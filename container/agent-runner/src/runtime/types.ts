@@ -131,13 +131,10 @@ export type RuntimeSessionOptions = {
     | 'xhigh'
     | 'max';
   allowedTools?: string[];
-  excludedTools?: string[];
   /** Runtime-native custom tools. The Pi adapter accepts Pi ToolDefinitions. */
   customTools?: unknown[];
   /** Extra Agent Skills directories exposed through the runtime loader. */
   skillPaths?: string[];
-  /** Extra extensions, including optional third-party adapters. */
-  extensionPaths?: string[];
   /** Runtime-specific provider configuration. */
   provider?: {
     endpointKind?: 'official' | 'custom';

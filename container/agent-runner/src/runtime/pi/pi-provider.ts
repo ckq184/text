@@ -8,7 +8,6 @@ import {
 
 export type PiProviderResolution = {
   providerId: string;
-  modelId: string;
   model: Model<any>;
 };
 
@@ -186,7 +185,6 @@ export async function resolvePiProvider(
   }
   return {
     providerId,
-    modelId: rawModel,
     model,
   };
 }

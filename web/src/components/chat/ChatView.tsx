@@ -84,10 +84,9 @@ const EMPTY_FOLLOW_UPS: QueuedFollowUp[] = [];
 interface ChatViewProps {
   groupJid: string;
   onBack?: () => void;
-  headerLeft?: React.ReactNode;
 }
 
-export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
+export function ChatView({ groupJid, onBack }: ChatViewProps) {
   const { mode: displayMode, toggle: toggleDisplayMode } = useDisplayMode();
   const { theme, toggle: toggleTheme } = useTheme();
   const [panelOpen, setPanelOpen] = useState(false);
@@ -984,7 +983,6 @@ export function ChatView({ groupJid, onBack, headerLeft }: ChatViewProps) {
               <ArrowLeft className="w-5 h-5 text-foreground/70" />
             </button>
           )}
-          {headerLeft}
           <div className="flex-1 min-w-0">
             <h2 className="font-semibold text-foreground text-[15px] truncate">
               {workspaceDisplayName}

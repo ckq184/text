@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import type { ClaudeContextAudit } from './stream-event.types.js';
+import type { ClaudeContextAudit } from './run-context-snapshot.js';
 import type { RegisteredGroup } from './types.js';
 import {
   reconcileSessionSkills,
@@ -27,17 +27,13 @@ interface ClaudeContextPlanArgs {
   mountUserSkills?: boolean;
   userSkillsDirOverride?: string;
   managedSkillPolicy?: ManagedSkillPolicy;
-  workspaceSkillsDirOverride?: string;
 }
 
 interface ClaudeContextPlan {
   executionMode: 'host' | 'container';
   externalClaudeDir: string;
   externalSkillsDir?: string;
-  builtinSkillsDir: string;
-  projectSkillsDir: string;
   userSkillsDir?: string;
-  workspaceSkillsDir: string;
   effectiveSkills: EffectiveSkillManifest;
   audit: ClaudeContextAudit;
 }
@@ -81,9 +77,13 @@ export function buildClaudeContextPlan(
     args.mountUserSkills !== false
       ? (args.userSkillsDirOverride ?? path.join(args.dataDir, 'skills'))
       : undefined;
-  const workspaceSkillsDir =
-    args.workspaceSkillsDirOverride ??
-    path.join(args.dataDir, 'groups', args.group.folder, '.claude', 'skills');
+  const workspaceSkillsDir = path.join(
+    args.dataDir,
+    'groups',
+    args.group.folder,
+    '.claude',
+    'skills',
+  );
   const hostSkillsRuntime = args.groupSessionsDir
     ? path.join(args.groupSessionsDir, 'skills')
     : undefined;
@@ -168,10 +168,7 @@ export function buildClaudeContextPlan(
     executionMode: args.executionMode,
     externalClaudeDir: args.externalClaudeDir,
     externalSkillsDir,
-    builtinSkillsDir,
-    projectSkillsDir,
     userSkillsDir,
-    workspaceSkillsDir,
     effectiveSkills,
     audit,
   };

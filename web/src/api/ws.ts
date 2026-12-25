@@ -59,14 +59,6 @@ class WsManager {
     };
   }
 
-  disconnect() {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = null;
-    const ws = this.ws;
-    this.ws = null;
-    ws?.close();
-  }
-
   isConnected() {
     return this.ws?.readyState === WebSocket.OPEN;
   }
@@ -86,14 +78,17 @@ class WsManager {
   }
 
   private emit(type: string, data: any) {
-    this.handlers.get(type)?.forEach(h => h(data));
+    this.handlers.get(type)?.forEach((h) => h(data));
   }
 
   private scheduleReconnect() {
     if (this.reconnectTimer) return;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
-      this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.maxReconnectDelay);
+      this.reconnectDelay = Math.min(
+        this.reconnectDelay * 2,
+        this.maxReconnectDelay,
+      );
       this.connect();
     }, this.reconnectDelay);
   }

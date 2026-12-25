@@ -21,9 +21,7 @@ type PiQueryRunResult = {
   newSessionId?: string;
   closedDuringQuery: boolean;
   interruptedDuringQuery: boolean;
-  cancelledIpcReceipts?: IpcDeliveryReceipt[];
   pipedMessagesDuringQuery: IpcInputMessage[];
-  durableInputTurnCompleted?: boolean;
   /**
    * Task AI: the provider stream ended before the pending input turn(s) got a
    * result. No throw, nothing acked — main's requeue path retries the turn,
@@ -92,7 +90,6 @@ type PiQueryRunOptions = {
   shouldInterrupt: () => boolean;
   onSessionId: (sessionId: string) => void;
   onTurnCompleted: () => void;
-  sourceKindOverride?: ContainerOutput['sourceKind'];
   /** Test seams only; production uses FINAL_MESSAGE_STALL_MS and
    *  STALLED_PROMPT_SETTLE_MS. */
   finalMessageStallMs?: number;
@@ -382,7 +379,7 @@ export async function runPiQueryAttempt(
       status: inputTurnCompleted ? 'success' : 'error',
       result: result.text || null,
       newSessionId: result.sessionId,
-      sourceKind: options.sourceKindOverride ?? 'sdk_final',
+      sourceKind: 'sdk_final',
       finalizationReason: result.finalizationReason,
       inputTurnCompleted,
       queryIdle: !options.hasWaitingInput(),
@@ -539,7 +536,7 @@ export async function runPiQueryAttempt(
           status: 'error',
           result: null,
           newSessionId: session.sessionId,
-          sourceKind: options.sourceKindOverride ?? 'sdk_final',
+          sourceKind: 'sdk_final',
           finalizationReason: 'error',
           inputTurnCompleted: false,
           queryIdle: !options.hasWaitingInput(),
@@ -617,9 +614,7 @@ export async function runPiQueryAttempt(
     newSessionId: session.sessionId,
     closedDuringQuery,
     interruptedDuringQuery,
-    ...(cancelledIpcReceipts.length > 0 ? { cancelledIpcReceipts } : {}),
     pipedMessagesDuringQuery: options.tracker.unacknowledgedMessages,
-    durableInputTurnCompleted: completionPublished && !interruptedDuringQuery,
     ...(prematureEnded ? { prematureEnd: true } : {}),
     ...(prematureTerminal ? { prematureTerminal: true } : {}),
   };

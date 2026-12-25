@@ -57,10 +57,7 @@ export function buildAgentReplyCard(input: AgentCardInput): FeishuCardV2 {
   // was the root cause of the header/first-line duplication (issue #488). Using
   // a fixed status word for `done` keeps issue #488 fixed while still giving the
   // completed reply a clear status anchor.
-  const headlineTitle = explicitTitle ?? statusHeadline(input.status);
-  const summaryTitle = input.titlePrefix
-    ? `${input.titlePrefix}${headlineTitle}`
-    : headlineTitle;
+  const summaryTitle = explicitTitle ?? statusHeadline(input.status);
 
   const normalizedInput: AgentCardInput = {
     ...input,

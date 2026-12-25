@@ -105,7 +105,6 @@ interface AssistantPrimaryProjectionInput {
   ipcReceiptCount?: number;
   inputTurnCompleted?: boolean;
   finalizationReason?: string;
-  pendingBgTasks?: number;
   /** A non-held, physically acknowledged primary answer already exists. */
   primaryAlreadyProjected: boolean;
   /** Some answer/checkpoint has already been persisted for this input. */
@@ -146,8 +145,7 @@ export function decideAssistantPrimaryProjection(
     (input.ipcReceiptCount ?? 0) === 0 &&
     input.sourceKind == null &&
     input.inputTurnCompleted === undefined &&
-    input.finalizationReason === undefined &&
-    input.pendingBgTasks === undefined;
+    input.finalizationReason === undefined;
   if (isUncorrelatedLifecycleSuccess && input.anyReplyProjected) {
     return {
       project: false,

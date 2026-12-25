@@ -85,14 +85,6 @@ interface AvatarReapOptions {
   prefix: string;
   /** Basenames never to delete (the just-written file, another field's file). */
   keep?: Iterable<string>;
-  /**
-   * Basename prefixes of the other avatar fields' files. Skipped
-   * structurally (not just via `keep`): a concurrent upload of the other
-   * field may have already written its file while its DB url is not yet
-   * visible to the caller, so a prefix skip is what prevents reaping that
-   * concurrent upload out from under its own dangling url.
-   */
-  skipPrefixes?: string[];
 }
 
 /** Delete stale avatar files according to the route's reap policy. */
@@ -101,9 +93,6 @@ export function reapAvatarFiles(options: AvatarReapOptions): void {
   const keep = new Set(options.keep ?? []);
   for (const filename of fs.readdirSync(AVATARS_DIR)) {
     if (!filename.startsWith(options.prefix) || keep.has(filename)) continue;
-    if (options.skipPrefixes?.some((skip) => filename.startsWith(skip))) {
-      continue;
-    }
     fs.rmSync(path.join(AVATARS_DIR, filename), { force: true });
   }
 }

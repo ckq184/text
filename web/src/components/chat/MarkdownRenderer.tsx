@@ -20,8 +20,6 @@ interface MarkdownRendererProps {
   variant?: 'chat' | 'docs';
   /** When true, skip expensive plugins (KaTeX, sanitize) for faster streaming render */
   streaming?: boolean;
-  /** When true, force images to load eagerly. Required for offscreen render contexts (e.g. share-image export) where lazy-loaded images would otherwise never start fetching. */
-  eagerImages?: boolean;
 }
 
 /** Image lightbox for markdown images */
@@ -252,7 +250,6 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   groupJid,
   variant = 'chat',
   streaming = false,
-  eagerImages = false,
 }: MarkdownRendererProps) {
   const textSizeClass =
     variant === 'chat'
@@ -310,7 +307,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         <MarkdownImage
           src={src ? resolveMarkdownImageSrc(src, groupJid) : undefined}
           alt={alt}
-          loading={eagerImages ? 'eager' : 'lazy'}
+          loading="lazy"
         />
       ),
       a: ({ href, children }) => (
@@ -385,7 +382,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         </blockquote>
       ),
     }),
-    [variant, groupJid, eagerImages, tableTextClass],
+    [variant, groupJid, tableTextClass],
   );
 
   return (

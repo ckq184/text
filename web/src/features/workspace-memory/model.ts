@@ -108,26 +108,22 @@ export interface RevisionConflict {
 
 export const KIND_META: Record<
   WorkspaceMemoryKind,
-  { label: string; singular: string; description: string }
+  { label: string; description: string }
 > = {
   fact: {
     label: '事实',
-    singular: '事实',
     description: '工作区中稳定、可验证的信息',
   },
   decision: {
     label: '决策',
-    singular: '决策',
     description: '已经做出的选择及其背景',
   },
   lesson: {
     label: '经验',
-    singular: '经验',
     description: '可复用的做法、反例和教训',
   },
   open_loop: {
     label: '待跟进',
-    singular: '待跟进',
     description: '尚未关闭的问题、承诺与下一步',
   },
 };

@@ -443,16 +443,12 @@ export function buildWorkspaceMountUpdate(
   };
 }
 
-export function buildUnmountUpdate(
-  group: RegisteredGroup,
-  options: { resetActivation?: boolean } = {},
-): RegisteredGroup {
+export function buildUnmountUpdate(group: RegisteredGroup): RegisteredGroup {
   return {
     ...group,
     target_agent_id: undefined,
     target_main_jid: undefined,
     binding_mode: 'single_context',
-    ...(options.resetActivation ? { activation_mode: 'auto' as const } : {}),
   };
 }
 

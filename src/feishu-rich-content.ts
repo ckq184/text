@@ -73,7 +73,6 @@ interface NormalizedItem {
   imageRefs: Array<{ messageId: string; imageKey: string }>;
   parentId?: string;
   rootId?: string;
-  timestampMs?: number;
   senderLabel?: string;
 }
 
@@ -307,9 +306,6 @@ function normalizeItem(
     imageRefs: imageKeys.map((imageKey) => ({ messageId, imageKey })),
     ...(item.parent_id ? { parentId: item.parent_id } : {}),
     ...(item.root_id ? { rootId: item.root_id } : {}),
-    ...(item.create_time
-      ? { timestampMs: Number(item.create_time) || undefined }
-      : {}),
     ...(item.sender?.name || item.sender?.id
       ? { senderLabel: item.sender.name || item.sender.id }
       : {}),
@@ -366,9 +362,6 @@ function normalizeFetchedMessage(
       imageRefs: children.flatMap((child) => child.imageRefs),
       ...(exact.parent_id ? { parentId: exact.parent_id } : {}),
       ...(exact.root_id ? { rootId: exact.root_id } : {}),
-      ...(exact.create_time
-        ? { timestampMs: Number(exact.create_time) || undefined }
-        : {}),
       ...(exact.sender?.name || exact.sender?.id
         ? { senderLabel: exact.sender.name || exact.sender.id }
         : {}),

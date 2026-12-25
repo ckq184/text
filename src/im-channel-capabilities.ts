@@ -6,8 +6,6 @@ export interface ImChannelCapabilities {
   supports_thread_map: boolean;
   supports_activation_modes: boolean;
   supports_owner_mention: boolean;
-  supports_streaming_updates: boolean;
-  supports_file_send: boolean;
 }
 
 export const IM_CHANNEL_CAPABILITIES: Record<string, ImChannelCapabilities> = {
@@ -19,8 +17,6 @@ export const IM_CHANNEL_CAPABILITIES: Record<string, ImChannelCapabilities> = {
     supports_thread_map: true,
     supports_activation_modes: true,
     supports_owner_mention: true,
-    supports_streaming_updates: true,
-    supports_file_send: true,
   },
   qq: {
     channel_type: 'qq',
@@ -30,8 +26,6 @@ export const IM_CHANNEL_CAPABILITIES: Record<string, ImChannelCapabilities> = {
     supports_thread_map: false,
     supports_activation_modes: false,
     supports_owner_mention: true,
-    supports_streaming_updates: true,
-    supports_file_send: true,
   },
   wechat: {
     channel_type: 'wechat',
@@ -41,8 +35,6 @@ export const IM_CHANNEL_CAPABILITIES: Record<string, ImChannelCapabilities> = {
     supports_thread_map: false,
     supports_activation_modes: false,
     supports_owner_mention: false,
-    supports_streaming_updates: false,
-    supports_file_send: false,
   },
 };
 

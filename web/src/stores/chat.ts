@@ -458,7 +458,6 @@ export interface ChatState {
   // Draft persistence across route navigation
   drafts: Record<string, string>;
   saveDraft: (jid: string, text: string) => void;
-  clearDraft: (jid: string) => void;
   // Unread agent replies (incremented when page is hidden or a different chat is active)
   unreadReplies: Record<string, number>;
   markChatRead: (chatJid: string) => void;
@@ -1363,19 +1362,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           apiErr.body?.bound_main_im_groups ||
           apiErr.body?.bound_thread_contexts)
       ) {
-        const e = new Error(
-          apiErr.message || 'IM binding conflict',
-        ) as Error & {
-          boundSessions?: unknown;
-          boundAgents?: unknown;
-          boundMainImGroups?: unknown;
-          boundThreadContexts?: unknown;
-        };
-        e.boundSessions = apiErr.body.bound_sessions;
-        e.boundAgents = apiErr.body.bound_agents;
-        e.boundMainImGroups = apiErr.body.bound_main_im_groups;
-        e.boundThreadContexts = apiErr.body.bound_thread_contexts;
-        throw e;
+        throw new Error(apiErr.message || 'IM binding conflict');
       }
       const message =
         apiErr.message || (err instanceof Error ? err.message : String(err));
@@ -1610,15 +1597,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
         if (s.drafts[jid] === text) return s;
         return { drafts: { ...s.drafts, [jid]: text } };
       }
-      if (!(jid in s.drafts)) return s;
-      const next = { ...s.drafts };
-      delete next[jid];
-      return { drafts: next };
-    });
-  },
-
-  clearDraft: (jid) => {
-    set((s) => {
       if (!(jid in s.drafts)) return s;
       const next = { ...s.drafts };
       delete next[jid];

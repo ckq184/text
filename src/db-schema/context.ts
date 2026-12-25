@@ -40,7 +40,6 @@ export interface DbMigrationContext {
     forbiddenColumns?: string[],
   ) => void;
   tableExists: (tableName: string) => boolean;
-  hasColumn: (tableName: string, columnName: string) => boolean;
   getRouterStateInternal: (key: string) => string | undefined;
   /** v68→v69 迁移专用。 */
   migrateAgentProfileEffortPolicy: () => number;

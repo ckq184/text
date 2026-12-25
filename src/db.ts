@@ -376,7 +376,6 @@ export function initDatabase(): void {
     ensureColumn,
     assertSchema,
     tableExists,
-    hasColumn,
     getRouterStateInternal,
     migrateAgentProfileEffortPolicy,
     parseAgentProfileRuntimePolicy,

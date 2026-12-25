@@ -263,7 +263,6 @@ export interface ChannelAccountPublic extends Omit<
   has_credentials: boolean;
   options?: {
     bypassProxy?: boolean;
-    streamingMode?: 'card' | 'text' | 'edit' | 'off';
   };
 }
 

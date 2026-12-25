@@ -24,7 +24,6 @@ import type { ImCommandRuntime } from './types.js';
 
 interface SpawnWorkspace {
   homeChatJid: string;
-  homeGroup: RegisteredGroup;
   effectiveGroup: RegisteredGroup;
 }
 
@@ -83,7 +82,7 @@ function resolveSpawnWorkspace(
   }
 
   const { effectiveGroup } = runtime.resolveEffectiveGroup(homeGroup);
-  return { homeChatJid, homeGroup, effectiveGroup };
+  return { homeChatJid, effectiveGroup };
 }
 
 export async function handleSpawnCommand(

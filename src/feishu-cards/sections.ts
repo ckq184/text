@@ -119,10 +119,7 @@ export function statusHeadline(status: AgentCardInput['status']): string {
 export function buildHeader(input: AgentCardInput): El {
   const theme = resolveStatusTheme(input.status);
   const explicitTitle = input.title?.trim();
-  const baseTitle = explicitTitle || statusHeadline(input.status);
-  const displayTitle = input.titlePrefix
-    ? `${input.titlePrefix}${baseTitle}`
-    : baseTitle;
+  const displayTitle = explicitTitle || statusHeadline(input.status);
 
   const header: El = {
     title: { tag: 'plain_text', content: displayTitle },
@@ -517,7 +514,6 @@ export interface StreamingPanelsInit {
   expandProgress?: boolean;
   expandTools?: boolean;
   expandThinking?: boolean;
-  expandTimeline?: boolean;
   /**
    * THESIS-39: omit the tools-timeline and call-trace panels entirely (Feishu
    * group chats). CardKit streaming mode cannot remove a panel later, so the
@@ -585,7 +581,7 @@ export function buildStreamingPanels(init: StreamingPanelsInit): El[] {
           elementId: CARD_ELEMENT_IDS.TIMELINE_PANEL,
           contentElementId: CARD_ELEMENT_IDS.TIMELINE_CONTENT,
           title: '**📝 调用轨迹**',
-          expanded: init.expandTimeline ?? false,
+          expanded: false,
           content:
             init.timelineContent ?? "<font color='grey'>暂无调用记录</font>",
         }),

@@ -98,11 +98,7 @@ export class PiRuntimeAdapter implements AgentRuntime {
     });
 
     const eventBus = createEventBus();
-    const extensionPaths = [...(options.extensionPaths ?? [])];
     const subagentsExtension = resolveSubagentsExtension();
-    if (subagentsExtension && !extensionPaths.includes(subagentsExtension)) {
-      extensionPaths.push(subagentsExtension);
-    }
     // ISSUE-22: every endpoint is custom, so pin every subagent to the parent
     // model. A builder, not a shared array: each loader gets fresh factory
     // closures.
@@ -129,7 +125,7 @@ export class PiRuntimeAdapter implements AgentRuntime {
       systemPrompt: options.systemPrompt,
       agentsFilesOverride,
       additionalSkillPaths: options.skillPaths,
-      additionalExtensionPaths: extensionPaths,
+      additionalExtensionPaths: subagentsExtension ? [subagentsExtension] : [],
       // External MCP servers from the host-injected env config. SDK sessions
       // do not load built-in extensions, so the MCP extension must be added
       // explicitly.
@@ -142,12 +138,7 @@ export class PiRuntimeAdapter implements AgentRuntime {
       // incompatible. Do not silently downgrade to Claude; retrying without
       // only the optional subagent extension keeps the selected runtime
       // explicit and lets the regular tools fail visibly if requested.
-      if (!subagentsExtension || !extensionPaths.includes(subagentsExtension)) {
-        throw error;
-      }
-      const withoutSubagents = extensionPaths.filter(
-        (entry) => entry !== subagentsExtension,
-      );
+      if (!subagentsExtension) throw error;
       resourceLoader = new DefaultResourceLoader({
         cwd: options.cwd,
         agentDir,
@@ -156,7 +147,7 @@ export class PiRuntimeAdapter implements AgentRuntime {
         systemPrompt: options.systemPrompt,
         agentsFilesOverride,
         additionalSkillPaths: options.skillPaths,
-        additionalExtensionPaths: withoutSubagents,
+        additionalExtensionPaths: [],
         extensionFactories: extensionFactories(),
       });
       await resourceLoader.reload({ resolveProjectTrust: async () => true });
@@ -206,9 +197,6 @@ export class PiRuntimeAdapter implements AgentRuntime {
             name.startsWith('mcp__'),
         )
       : undefined;
-    const excludedTools = options.excludedTools?.map(
-      (name) => toolAliases[name] || name,
-    );
 
     const { session } = await createAgentSession({
       cwd: options.cwd,
@@ -218,7 +206,6 @@ export class PiRuntimeAdapter implements AgentRuntime {
       thinkingLevel:
         options.thinkingLevel === 'off' ? 'minimal' : options.thinkingLevel,
       ...(selectedTools ? { tools: selectedTools } : {}),
-      ...(excludedTools ? { excludeTools: excludedTools } : {}),
       customTools,
       resourceLoader,
       sessionManager,

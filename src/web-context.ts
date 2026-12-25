@@ -26,30 +26,15 @@ export interface WebDeps {
   getRegisteredGroups: () => Record<string, RegisteredGroup>;
   sessions: Record<string, string>;
   getSessions: () => Record<string, string>;
-  processGroupMessages: (chatJid: string) => Promise<boolean>;
   ensureTerminalContainerStarted: (chatJid: string) => boolean;
   formatMessages: (messages: NewMessage[]) => string;
-  getLastAgentTimestamp: () => Record<string, MessageCursor>;
   setLastAgentTimestamp: (jid: string, cursor: MessageCursor) => void;
-  /**
-   * Lex-max-merge advance for BOTH cursors (lastAgentTimestamp +
-   * lastCommittedCursor). Comparison uses lexicographic (timestamp, id) so a
-   * later candidate never regresses the cursor below the current value —
-   * direct overwrite (`setLastAgentTimestamp`) on same-millisecond batches
-   * with a smaller-UUID candidate would regress the cursor (#27 round-17
-   * P2-2).
-   */
-  advanceCursors: (jid: string, cursor: MessageCursor) => void;
   /**
    * Advance only the next-pull cursor (lastAgentTimestamp). lastCommittedCursor
    * stays put so a crash before earlier same-batch messages reach the agent
    * still surfaces them on recovery.
    */
   advanceNextPullCursorOnly: (jid: string, cursor: MessageCursor) => void;
-  /** Production single chokepoint for direct replies/drops. It advances only
-   * next-pull when an earlier unreceipted message exists. Optional solely for
-   * compatibility with focused route-test fixtures. */
-  completeOutOfBandMessage?: (jid: string, cursor: MessageCursor) => void;
   advanceGlobalCursor: (cursor: MessageCursor) => void;
   reloadChannelAccount?: (accountId: string) => Promise<boolean>;
   disconnectChannelAccount?: (accountId: string) => Promise<void>;

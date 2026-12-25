@@ -1,17 +1,13 @@
 import { useRef, useCallback, useEffect } from 'react';
 import { useMediaQuery } from './useMediaQuery';
 
-interface SwipeBackOptions {
-  edgeWidth?: number;
-  threshold?: number;
-}
+const EDGE_WIDTH_PX = 20;
+const SWIPE_OUT_RATIO = 0.4;
 
 export function useSwipeBack(
   containerRef: React.RefObject<HTMLElement | null>,
   onBack: () => void,
-  options: SwipeBackOptions = {}
 ) {
-  const { edgeWidth = 20, threshold = 0.4 } = options;
   const isMobile = useMediaQuery('(max-width: 1023px)');
   const isStandalone = useMediaQuery('(display-mode: standalone)');
   const touchRef = useRef({
@@ -54,7 +50,7 @@ export function useSwipeBack(
     if (target?.closest('[data-swipe-back-ignore="true"]')) return;
 
     const touch = e.touches[0];
-    if (touch.clientX < edgeWidth) {
+    if (touch.clientX < EDGE_WIDTH_PX) {
       touchRef.current = {
         startX: touch.clientX,
         startY: touch.clientY,
@@ -63,32 +59,36 @@ export function useSwipeBack(
         isHorizontal: null,
       };
     }
-  }, [edgeWidth]);
+  }, []);
 
-  const handleTouchMove = useCallback((e: TouchEvent) => {
-    if (!touchRef.current.active) return;
-    const touch = e.touches[0];
-    const deltaX = touch.clientX - touchRef.current.startX;
-    const deltaY = touch.clientY - touchRef.current.startY;
+  const handleTouchMove = useCallback(
+    (e: TouchEvent) => {
+      if (!touchRef.current.active) return;
+      const touch = e.touches[0];
+      const deltaX = touch.clientX - touchRef.current.startX;
+      const deltaY = touch.clientY - touchRef.current.startY;
 
-    // Direction detection after minimal movement.
-    if (touchRef.current.isHorizontal === null) {
-      if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
-      touchRef.current.isHorizontal = Math.abs(deltaX) > Math.abs(deltaY) * 1.2;
-      if (!touchRef.current.isHorizontal) {
-        touchRef.current.active = false;
-        resetTransformNow();
-        return;
+      // Direction detection after minimal movement.
+      if (touchRef.current.isHorizontal === null) {
+        if (Math.abs(deltaX) < 8 && Math.abs(deltaY) < 8) return;
+        touchRef.current.isHorizontal =
+          Math.abs(deltaX) > Math.abs(deltaY) * 1.2;
+        if (!touchRef.current.isHorizontal) {
+          touchRef.current.active = false;
+          resetTransformNow();
+          return;
+        }
       }
-    }
 
-    if (deltaX > 0 && containerRef.current) {
-      touchRef.current.currentX = deltaX;
-      containerRef.current.style.transition = 'none';
-      containerRef.current.style.transform = `translateX(${deltaX}px)`;
-      containerRef.current.style.willChange = 'transform';
-    }
-  }, [containerRef, resetTransformNow]);
+      if (deltaX > 0 && containerRef.current) {
+        touchRef.current.currentX = deltaX;
+        containerRef.current.style.transition = 'none';
+        containerRef.current.style.transform = `translateX(${deltaX}px)`;
+        containerRef.current.style.willChange = 'transform';
+      }
+    },
+    [containerRef, resetTransformNow],
+  );
 
   const handleTouchEnd = useCallback(() => {
     if (!touchRef.current.active) return;
@@ -106,7 +106,7 @@ export function useSwipeBack(
     const swipeDistance = touchRef.current.currentX;
     const screenWidth = window.innerWidth;
 
-    if (swipeDistance > screenWidth * threshold) {
+    if (swipeDistance > screenWidth * SWIPE_OUT_RATIO) {
       // Swipe out
       el.style.transition = 'transform 250ms cubic-bezier(0.4, 0, 0.2, 1)';
       el.style.transform = `translateX(${screenWidth}px)`;
@@ -118,7 +118,7 @@ export function useSwipeBack(
     } else {
       snapBack();
     }
-  }, [containerRef, threshold, onBack, clearTimer, resetTransformNow, snapBack]);
+  }, [containerRef, onBack, clearTimer, resetTransformNow, snapBack]);
 
   const handleTouchCancel = useCallback(() => {
     if (!touchRef.current.active && touchRef.current.currentX <= 0) return;
@@ -145,5 +145,15 @@ export function useSwipeBack(
       clearTimer();
       resetTransformNow();
     };
-  }, [containerRef, isMobile, isStandalone, handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, clearTimer, resetTransformNow]);
+  }, [
+    containerRef,
+    isMobile,
+    isStandalone,
+    handleTouchStart,
+    handleTouchMove,
+    handleTouchEnd,
+    handleTouchCancel,
+    clearTimer,
+    resetTransformNow,
+  ]);
 }

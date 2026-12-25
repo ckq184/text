@@ -75,25 +75,11 @@ async function isBinaryAvailable(binary: string): Promise<boolean> {
   }
 }
 
-/** Resolve the actual path of a host capability binary. */
-async function resolveBinaryPath(binary: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync('which', [binary], {
-      timeout: 5_000,
-    });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
-}
-
 interface CapabilityCheckResult {
   available: AgentCapability[];
   missing: AgentCapability[];
   /** Env vars to inject into the host process (only for available tools) */
   envVars: Record<string, string>;
-  /** Resolved paths for specific binaries (keyed by binary name) */
-  resolvedPaths: Record<string, string>;
 }
 
 let cachedCheck: Promise<CapabilityCheckResult> | null = null;
@@ -121,7 +107,6 @@ async function doCheckHostCapabilities(): Promise<CapabilityCheckResult> {
   const available: AgentCapability[] = [];
   const missing: AgentCapability[] = [];
   const envVars: Record<string, string> = {};
-  const resolvedPaths: Record<string, string> = {};
 
   for (const { cap, available: ok } of results) {
     if (ok) {
@@ -129,19 +114,12 @@ async function doCheckHostCapabilities(): Promise<CapabilityCheckResult> {
       if (cap.envVars) Object.assign(envVars, cap.envVars);
       const platformVars = cap.platformEnvVars?.[os.platform()];
       if (platformVars) Object.assign(envVars, platformVars);
-
-      if (cap.binary === 'node') {
-        const resolvedPath = await resolveBinaryPath(cap.binary);
-        if (resolvedPath) {
-          resolvedPaths[cap.binary] = resolvedPath;
-        }
-      }
     } else {
       missing.push(cap);
     }
   }
 
-  return { available, missing, envVars, resolvedPaths };
+  return { available, missing, envVars };
 }
 
 /** Log preflight results — warnings for missing, nothing for available. */
